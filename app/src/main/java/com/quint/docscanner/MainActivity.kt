@@ -21,12 +21,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
 import com.quint.docscanner.ui.theme.DocScannerTheme
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.RESULT_FORMAT_PDF
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.SCANNER_MODE_FULL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 class
@@ -45,19 +49,26 @@ MainActivity : ComponentActivity() {
             return@registerForActivityResult
         }
 
-        try {
-            contentResolver.openInputStream(sourceUri).use { input ->
-                contentResolver.openOutputStream(destinationUri).use { output ->
-                    requireNotNull(input) { "Could not open scanned PDF" }
-                    requireNotNull(output) { "Could not open destination" }
-                    input.copyTo(output)
+        isLoading = true
+        status = "Saving document…"
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    contentResolver.openInputStream(sourceUri).use { input ->
+                        contentResolver.openOutputStream(destinationUri).use { output ->
+                            requireNotNull(input) { "Could not open scanned PDF" }
+                            requireNotNull(output) { "Could not open destination" }
+                            input.copyTo(output)
+                        }
+                    }
                 }
+                status = "Document saved"
+            } catch (error: Exception) {
+                status = "Saving failed: ${error.message ?: "unknown error"}"
+            } finally {
+                isLoading = false
+                pendingPdfUri = null
             }
-            status = "Document saved"
-        } catch (error: Exception) {
-            status = "Saving failed: ${error.message ?: "unknown error"}"
-        } finally {
-            pendingPdfUri = null
         }
     }
 
