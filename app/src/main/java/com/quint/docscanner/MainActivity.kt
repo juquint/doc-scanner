@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +43,7 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
+import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.ui.theme.DocScannerTheme
 
 class MainActivity : ComponentActivity() {
@@ -81,7 +83,7 @@ class MainActivity : ComponentActivity() {
             archiveViewModel.showMessage("The scanner did not return a PDF")
             return@registerForActivityResult
         }
-        archiveViewModel.saveScannedPdf(pdfUri)
+        archiveViewModel.prepareScannedPdf(pdfUri)
     }
 
     private val scanner by lazy {
@@ -96,7 +98,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        archiveViewModel = ViewModelProvider(this)[ArchiveViewModel::class.java]
+        archiveViewModel = ViewModelProvider(
+            this,
+            ArchiveViewModel.Factory(ArchiveRepository(applicationContext))
+        )[ArchiveViewModel::class.java]
         enableEdgeToEdge()
 
         setContent {
@@ -110,6 +115,11 @@ class MainActivity : ComponentActivity() {
                         onSelectFolder = archiveViewModel::selectFolder,
                         onScan = ::startScan,
                         onOpenDocument = ::openDocument,
+                        onBeginRename = archiveViewModel::beginRename,
+                        onSavePendingScan = archiveViewModel::savePendingScan,
+                        onCancelPendingScan = archiveViewModel::cancelPendingScan,
+                        onRenameDocument = archiveViewModel::renameDocument,
+                        onCancelRename = archiveViewModel::cancelRename,
                         modifier = Modifier.padding(innerPadding)
                     )
                 }
@@ -151,7 +161,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ArchiveScreen(
+fun ArchiveScreen(
     state: ArchiveUiState,
     isScannerOpening: Boolean,
     onChooseRoot: () -> Unit,
@@ -159,6 +169,11 @@ private fun ArchiveScreen(
     onSelectFolder: (ArchiveFolder) -> Unit,
     onScan: () -> Unit,
     onOpenDocument: (ArchiveDocument) -> Unit,
+    onBeginRename: (ArchiveDocument) -> Unit,
+    onSavePendingScan: (String) -> Unit,
+    onCancelPendingScan: () -> Unit,
+    onRenameDocument: (String) -> Unit,
+    onCancelRename: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var newFolderName by rememberSaveable { mutableStateOf("") }
@@ -253,11 +268,22 @@ private fun ArchiveScreen(
                 Text("No PDF documents in this folder yet.")
             } else {
                 state.documents.forEach { document ->
-                    TextButton(
-                        onClick = { onOpenDocument(document) },
-                        modifier = Modifier.fillMaxWidth()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(document.name, modifier = Modifier.fillMaxWidth())
+                        TextButton(
+                            onClick = { onOpenDocument(document) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(document.name, modifier = Modifier.fillMaxWidth())
+                        }
+                        TextButton(
+                            onClick = { onBeginRename(document) },
+                            enabled = !busy
+                        ) {
+                            Text("Rename")
+                        }
                     }
                 }
             }
@@ -269,5 +295,66 @@ private fun ArchiveScreen(
         state.message?.let { message ->
             Text(message, color = MaterialTheme.colorScheme.primary)
         }
+    }
+
+    val isNamingScan = state.pendingScanUri != null
+    val isRenaming = state.documentBeingRenamed != null
+    if (isNamingScan || isRenaming) {
+        var documentName by rememberSaveable(
+            state.pendingScanUri,
+            state.documentBeingRenamed?.uri
+        ) {
+            mutableStateOf(state.suggestedDocumentName.orEmpty())
+        }
+
+        AlertDialog(
+            onDismissRequest = {
+                if (!busy) {
+                    if (isNamingScan) onCancelPendingScan() else onCancelRename()
+                }
+            },
+            title = {
+                Text(if (isNamingScan) "Name scanned document" else "Rename document")
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = documentName,
+                        onValueChange = { documentName = it },
+                        label = { Text("PDF name") },
+                        singleLine = true,
+                        enabled = !busy,
+                        supportingText = { Text(".pdf is added automatically if omitted") }
+                    )
+                    state.message?.let { message ->
+                        Text(message, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (isNamingScan) {
+                            onSavePendingScan(documentName)
+                        } else {
+                            onRenameDocument(documentName)
+                        }
+                    },
+                    enabled = documentName.isNotBlank() && !busy
+                ) {
+                    Text(if (isNamingScan) "Save" else "Rename")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        if (isNamingScan) onCancelPendingScan() else onCancelRename()
+                    },
+                    enabled = !busy
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

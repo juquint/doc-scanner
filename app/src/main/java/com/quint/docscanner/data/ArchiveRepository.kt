@@ -16,11 +16,11 @@ import java.io.IOException
 
 private val Context.archiveDataStore by preferencesDataStore(name = "archive_settings")
 
-class ArchiveRepository(context: Context) {
+class ArchiveRepository(context: Context) : ArchiveDataSource {
     private val appContext = context.applicationContext
     private val contentResolver = appContext.contentResolver
 
-    val archiveRootUri: Flow<Uri?> = appContext.archiveDataStore.data
+    override val archiveRootUri: Flow<Uri?> = appContext.archiveDataStore.data
         .catch { error ->
             if (error is IOException) emit(emptyPreferences()) else throw error
         }
@@ -28,17 +28,17 @@ class ArchiveRepository(context: Context) {
             preferences[ARCHIVE_ROOT_URI]?.let(Uri::parse)
         }
 
-    suspend fun selectArchiveRoot(uri: Uri) {
+    override suspend fun selectArchiveRoot(uri: Uri) {
         appContext.archiveDataStore.edit { preferences ->
             preferences[ARCHIVE_ROOT_URI] = uri.toString()
         }
     }
 
-    suspend fun rootName(rootUri: Uri): String = withContext(Dispatchers.IO) {
+    override suspend fun rootName(rootUri: Uri): String = withContext(Dispatchers.IO) {
         root(rootUri).name ?: "Selected archive"
     }
 
-    suspend fun listFolders(rootUri: Uri): List<ArchiveFolder> = withContext(Dispatchers.IO) {
+    override suspend fun listFolders(rootUri: Uri): List<ArchiveFolder> = withContext(Dispatchers.IO) {
         root(rootUri)
             .listFiles()
             .asSequence()
@@ -48,7 +48,7 @@ class ArchiveRepository(context: Context) {
             .toList()
     }
 
-    suspend fun createFolder(rootUri: Uri, requestedName: String): ArchiveFolder =
+    override suspend fun createFolder(rootUri: Uri, requestedName: String): ArchiveFolder =
         withContext(Dispatchers.IO) {
             val name = requestedName.trim()
             require(name.isNotEmpty()) { "Folder name cannot be empty" }
@@ -65,7 +65,7 @@ class ArchiveRepository(context: Context) {
             ArchiveFolder(name)
         }
 
-    suspend fun listDocuments(
+    override suspend fun listDocuments(
         rootUri: Uri,
         folder: ArchiveFolder
     ): List<ArchiveDocument> = withContext(Dispatchers.IO) {
@@ -85,14 +85,17 @@ class ArchiveRepository(context: Context) {
             .toList()
     }
 
-    suspend fun savePdf(
+    override suspend fun savePdf(
         sourceUri: Uri,
         rootUri: Uri,
         folder: ArchiveFolder,
-        fileName: String
-    ) = withContext(Dispatchers.IO) {
+        requestedName: String
+    ): String = withContext(Dispatchers.IO) {
+        val fileName = DocumentNamePolicy.normalizePdfName(requestedName)
+        val archiveFolder = resolveFolder(rootUri, folder)
+        checkNameAvailable(archiveFolder, fileName)
         val destination = checkNotNull(
-            resolveFolder(rootUri, folder).createFile(PDF_MIME_TYPE, fileName)
+            archiveFolder.createFile(PDF_MIME_TYPE, fileName)
         ) { "Could not create the destination PDF" }
 
         try {
@@ -107,6 +110,33 @@ class ArchiveRepository(context: Context) {
             destination.delete()
             throw error
         }
+        destination.name ?: fileName
+    }
+
+    override suspend fun renameDocument(
+        rootUri: Uri,
+        folder: ArchiveFolder,
+        document: ArchiveDocument,
+        requestedName: String
+    ): String = withContext(Dispatchers.IO) {
+        val fileName = DocumentNamePolicy.normalizePdfName(requestedName)
+        if (fileName == document.name) return@withContext document.name
+        val archiveFolder = resolveFolder(rootUri, folder)
+        checkNameAvailable(archiveFolder, fileName, document.uri)
+
+        val target = DocumentFile.fromSingleUri(appContext, document.uri)
+        checkNotNull(target) { "The document no longer exists" }
+
+        val nativeRenameSucceeded = runCatching { target.renameTo(fileName) }.getOrDefault(false)
+        if (nativeRenameSucceeded) return@withContext target.name ?: fileName
+
+        // Some document providers allow create/read/delete but do not implement native rename.
+        // If rename actually succeeded despite reporting failure, the refreshed folder reveals it.
+        archiveFolder.listFiles()
+            .firstOrNull { it.name.equals(fileName, ignoreCase = true) }
+            ?.let { renamed -> return@withContext renamed.name ?: fileName }
+
+        copyDocumentAndDeleteOriginal(archiveFolder, document.uri, target, fileName)
     }
 
     private fun root(rootUri: Uri): DocumentFile {
@@ -121,6 +151,50 @@ class ArchiveRepository(context: Context) {
         checkNotNull(result) { "Folder '${folder.name}' no longer exists" }
         check(result.isDirectory) { "'${folder.name}' is not a folder" }
         return result
+    }
+
+    private fun checkNameAvailable(
+        folder: DocumentFile,
+        fileName: String,
+        currentDocumentUri: Uri? = null
+    ) {
+        val duplicate = folder.listFiles().firstOrNull { candidate ->
+            candidate.name.equals(fileName, ignoreCase = true) && candidate.uri != currentDocumentUri
+        }
+        require(duplicate == null) { "A document named '$fileName' already exists" }
+    }
+
+    private fun copyDocumentAndDeleteOriginal(
+        folder: DocumentFile,
+        sourceUri: Uri,
+        source: DocumentFile,
+        fileName: String
+    ): String {
+        val destination = checkNotNull(folder.createFile(PDF_MIME_TYPE, fileName)) {
+            "This storage provider supports neither renaming nor creating a replacement PDF"
+        }
+
+        try {
+            contentResolver.openInputStream(sourceUri).use { input ->
+                contentResolver.openOutputStream(destination.uri).use { output ->
+                    requireNotNull(input) { "Could not open the original PDF" }
+                    requireNotNull(output) { "Could not open the renamed PDF" }
+                    input.copyTo(output)
+                }
+            }
+        } catch (error: Exception) {
+            destination.delete()
+            throw IOException("Could not copy the PDF while renaming", error)
+        }
+
+        if (!source.delete()) {
+            destination.delete()
+            throw IOException(
+                "The provider cannot rename or delete the original PDF; the original was preserved"
+            )
+        }
+
+        return destination.name ?: fileName
     }
 
     private companion object {

@@ -1,13 +1,14 @@
 package com.quint.docscanner
 
-import android.app.Application
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.quint.docscanner.data.ArchiveDocument
+import com.quint.docscanner.data.ArchiveDataSource
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
 import kotlinx.coroutines.CancellationException
@@ -22,12 +23,17 @@ data class ArchiveUiState(
     val folders: List<ArchiveFolder> = emptyList(),
     val selectedFolder: ArchiveFolder? = null,
     val documents: List<ArchiveDocument> = emptyList(),
+    val pendingScanUri: Uri? = null,
+    val documentBeingRenamed: ArchiveDocument? = null,
+    val suggestedDocumentName: String? = null,
     val isLoading: Boolean = true,
     val message: String? = null
 )
 
-class ArchiveViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = ArchiveRepository(application)
+class ArchiveViewModel(
+    private val repository: ArchiveDataSource,
+    private val currentTime: () -> LocalDateTime = LocalDateTime::now
+) : ViewModel() {
 
     var uiState by mutableStateOf(ArchiveUiState())
         private set
@@ -80,24 +86,70 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun saveScannedPdf(sourceUri: Uri) {
+    fun prepareScannedPdf(sourceUri: Uri) {
+        uiState = uiState.copy(
+            pendingScanUri = sourceUri,
+            documentBeingRenamed = null,
+            suggestedDocumentName = "${FILE_NAME_FORMAT.format(currentTime())}_document.pdf",
+            message = null
+        )
+    }
+
+    fun savePendingScan(requestedName: String) {
         val rootUri = uiState.rootUri
         val folder = uiState.selectedFolder
-        if (rootUri == null || folder == null) {
+        val sourceUri = uiState.pendingScanUri
+        if (rootUri == null || folder == null || sourceUri == null) {
             showMessage("Select a folder before scanning")
             return
         }
 
         viewModelScope.launch {
             runOperation("Could not save document") {
-                val fileName = "${FILE_NAME_FORMAT.format(LocalDateTime.now())}_document.pdf"
-                repository.savePdf(sourceUri, rootUri, folder, fileName)
+                val savedName = repository.savePdf(sourceUri, rootUri, folder, requestedName)
                 uiState = uiState.copy(
                     documents = repository.listDocuments(rootUri, folder),
-                    message = "Document saved as $fileName"
+                    pendingScanUri = null,
+                    suggestedDocumentName = null,
+                    message = "Document saved as $savedName"
                 )
             }
         }
+    }
+
+    fun cancelPendingScan() {
+        uiState = uiState.copy(pendingScanUri = null, suggestedDocumentName = null)
+    }
+
+    fun beginRename(document: ArchiveDocument) {
+        uiState = uiState.copy(
+            documentBeingRenamed = document,
+            pendingScanUri = null,
+            suggestedDocumentName = document.name,
+            message = null
+        )
+    }
+
+    fun renameDocument(requestedName: String) {
+        val rootUri = uiState.rootUri ?: return
+        val folder = uiState.selectedFolder ?: return
+        val document = uiState.documentBeingRenamed ?: return
+
+        viewModelScope.launch {
+            runOperation("Could not rename document") {
+                val renamedTo = repository.renameDocument(rootUri, folder, document, requestedName)
+                uiState = uiState.copy(
+                    documents = repository.listDocuments(rootUri, folder),
+                    documentBeingRenamed = null,
+                    suggestedDocumentName = null,
+                    message = "Document renamed to $renamedTo"
+                )
+            }
+        }
+    }
+
+    fun cancelRename() {
+        uiState = uiState.copy(documentBeingRenamed = null, suggestedDocumentName = null)
     }
 
     fun showMessage(message: String) {
@@ -128,7 +180,8 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            uiState = uiState.copy(message = "$errorPrefix: ${error.message ?: "unknown error"}")
+            val detail = error.message?.takeIf(String::isNotBlank) ?: error.javaClass.simpleName
+            uiState = uiState.copy(message = "$errorPrefix: $detail")
         } finally {
             uiState = uiState.copy(isLoading = false)
         }
@@ -136,5 +189,15 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
 
     private companion object {
         val FILE_NAME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss")
+    }
+
+    class Factory(private val repository: ArchiveDataSource) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            require(modelClass.isAssignableFrom(ArchiveViewModel::class.java)) {
+                "Unknown ViewModel class: ${modelClass.name}"
+            }
+            return ArchiveViewModel(repository) as T
+        }
     }
 }
