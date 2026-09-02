@@ -2,6 +2,7 @@ package com.quint.docscanner.data
 
 import android.net.Uri
 import kotlinx.coroutines.flow.Flow
+import java.time.LocalDate
 
 interface ArchiveDataSource {
     val archiveRootUri: Flow<Uri?>
@@ -15,7 +16,8 @@ interface ArchiveDataSource {
         sourceUri: Uri,
         rootUri: Uri,
         folder: ArchiveFolder,
-        requestedName: String
+        requestedName: String,
+        documentDate: LocalDate?
     ): String
 
     suspend fun renameDocument(
@@ -30,4 +32,12 @@ interface ArchiveDataSource {
         folder: ArchiveFolder,
         document: ArchiveDocument
     )
+
+    suspend fun updateDocumentDate(
+        rootUri: Uri,
+        document: ArchiveDocument,
+        documentDate: LocalDate?
+    )
+
+    suspend fun reconcileArchive(rootUri: Uri, existingDocumentUris: Set<String>)
 }

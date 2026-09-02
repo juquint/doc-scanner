@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFolderUpload
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
@@ -41,6 +43,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -54,12 +58,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -83,7 +89,11 @@ import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.ui.theme.DocScannerTheme
 import java.time.Instant
+import java.time.LocalDate
+import java.time.Month
+import java.time.YearMonth
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 class MainActivity : ComponentActivity() {
@@ -154,13 +164,20 @@ class MainActivity : ComponentActivity() {
                     onScan = ::startScan,
                     onOpenDocument = ::openDocument,
                     onBeginRename = archiveViewModel::beginRename,
+                    onBeginEditDetails = archiveViewModel::beginEditDetails,
                     onRequestDelete = archiveViewModel::requestDelete,
                     onSavePendingScan = archiveViewModel::savePendingScan,
                     onCancelPendingScan = archiveViewModel::cancelPendingScan,
                     onRenameDocument = archiveViewModel::renameDocument,
                     onCancelRename = archiveViewModel::cancelRename,
+                    onUpdateDocumentDate = archiveViewModel::updateDocumentDate,
+                    onCancelEditDetails = archiveViewModel::cancelEditDetails,
                     onConfirmDelete = archiveViewModel::confirmDelete,
-                    onCancelDelete = archiveViewModel::cancelDelete
+                    onCancelDelete = archiveViewModel::cancelDelete,
+                    onSearchQueryChange = archiveViewModel::updateSearchQuery,
+                    onFolderFilterChange = archiveViewModel::updateFolderFilter,
+                    onSortOrderChange = archiveViewModel::updateSortOrder,
+                    onDateFilterChange = archiveViewModel::updateDateFilter
                 )
             }
         }
@@ -200,13 +217,6 @@ class MainActivity : ComponentActivity() {
 
 private enum class ArchiveDestination { LIBRARY, FOLDERS }
 
-internal enum class DocumentSortOrder(val label: String) {
-    NEWEST_FIRST("Newest first"),
-    OLDEST_FIRST("Oldest first"),
-    NAME_ASCENDING("Name A–Z"),
-    NAME_DESCENDING("Name Z–A")
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArchiveScreen(
@@ -218,19 +228,23 @@ fun ArchiveScreen(
     onScan: () -> Unit,
     onOpenDocument: (ArchiveDocument) -> Unit,
     onBeginRename: (ArchiveDocument) -> Unit,
+    onBeginEditDetails: (ArchiveDocument) -> Unit,
     onRequestDelete: (ArchiveDocument) -> Unit,
-    onSavePendingScan: (String) -> Unit,
+    onSavePendingScan: (String, LocalDate?) -> Unit,
     onCancelPendingScan: () -> Unit,
     onRenameDocument: (String) -> Unit,
     onCancelRename: () -> Unit,
+    onUpdateDocumentDate: (LocalDate?) -> Unit,
+    onCancelEditDetails: () -> Unit,
     onConfirmDelete: () -> Unit,
     onCancelDelete: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onFolderFilterChange: (String?) -> Unit,
+    onSortOrderChange: (DocumentSortOrder) -> Unit,
+    onDateFilterChange: (DocumentDateFilter?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var destination by rememberSaveable { mutableStateOf(ArchiveDestination.LIBRARY) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var folderFilter by rememberSaveable { mutableStateOf<String?>(null) }
-    var sortOrder by rememberSaveable { mutableStateOf(DocumentSortOrder.NEWEST_FIRST) }
     var newFolderName by rememberSaveable { mutableStateOf("") }
     val busy = state.isLoading || isScannerOpening
     val snackbarHostState = remember { SnackbarHostState() }
@@ -307,14 +321,14 @@ fun ArchiveScreen(
                 } else when (destination) {
                     ArchiveDestination.LIBRARY -> LibraryContent(
                         state = state,
-                        query = query,
-                        onQueryChange = { query = it },
-                        folderFilter = folderFilter,
-                        onFolderFilterChange = { folderFilter = it },
-                        sortOrder = sortOrder,
-                        onSortOrderChange = { sortOrder = it },
+                        filter = state.searchFilter,
+                        onQueryChange = onSearchQueryChange,
+                        onFolderFilterChange = onFolderFilterChange,
+                        onSortOrderChange = onSortOrderChange,
+                        onDateFilterChange = onDateFilterChange,
                         onOpenDocument = onOpenDocument,
                         onBeginRename = onBeginRename,
+                        onBeginEditDetails = onBeginEditDetails,
                         onRequestDelete = onRequestDelete
                     )
                     ArchiveDestination.FOLDERS -> FolderContent(
@@ -327,7 +341,6 @@ fun ArchiveScreen(
                         },
                         onSelectFolder = { folder ->
                             onSelectFolder(folder)
-                            folderFilter = folder.name
                             destination = ArchiveDestination.LIBRARY
                         }
                     )
@@ -350,6 +363,12 @@ fun ArchiveScreen(
         onCancelPendingScan = onCancelPendingScan,
         onRenameDocument = onRenameDocument,
         onCancelRename = onCancelRename
+    )
+    DocumentDetailsDialog(
+        document = state.documentBeingEdited,
+        busy = busy,
+        onSave = onUpdateDocumentDate,
+        onCancel = onCancelEditDetails
     )
     DeleteDocumentDialog(
         document = state.documentPendingDeletion,
@@ -437,26 +456,18 @@ private fun ArchiveSetupScreen(
 @Composable
 private fun LibraryContent(
     state: ArchiveUiState,
-    query: String,
+    filter: DocumentSearchFilter,
     onQueryChange: (String) -> Unit,
-    folderFilter: String?,
     onFolderFilterChange: (String?) -> Unit,
-    sortOrder: DocumentSortOrder,
     onSortOrderChange: (DocumentSortOrder) -> Unit,
+    onDateFilterChange: (DocumentDateFilter?) -> Unit,
     onOpenDocument: (ArchiveDocument) -> Unit,
     onBeginRename: (ArchiveDocument) -> Unit,
+    onBeginEditDetails: (ArchiveDocument) -> Unit,
     onRequestDelete: (ArchiveDocument) -> Unit
 ) {
-    val normalizedQuery = query.trim()
-    val visibleDocuments = sortDocuments(
-        documents = state.documents.filter { document ->
-            (folderFilter == null || document.folderName == folderFilter) &&
-                (normalizedQuery.isEmpty() ||
-                    document.name.contains(normalizedQuery, ignoreCase = true) ||
-                    document.folderName?.contains(normalizedQuery, ignoreCase = true) == true)
-        },
-        order = sortOrder
-    )
+    val visibleDocuments = filterAndSortDocuments(state.documents, filter)
+    var dateFilterOpen by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -470,13 +481,13 @@ private fun LibraryContent(
     ) {
         item {
             OutlinedTextField(
-                value = query,
+                value = filter.query,
                 onValueChange = onQueryChange,
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text("Search titles and folders") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = {
-                    if (query.isNotEmpty()) {
+                    if (filter.query.isNotEmpty()) {
                         IconButton(onClick = { onQueryChange("") }) {
                             Icon(Icons.Default.Clear, "Clear search")
                         }
@@ -492,16 +503,31 @@ private fun LibraryContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterChip(
-                    selected = folderFilter == null,
+                    selected = filter.folderName == null,
                     onClick = { onFolderFilterChange(null) },
                     label = { Text("All") }
                 )
                 state.folders.forEach { folder ->
                     FilterChip(
-                        selected = folderFilter == folder.name,
+                        selected = filter.folderName == folder.name,
                         onClick = { onFolderFilterChange(folder.name) },
                         label = { Text(folder.name) }
                     )
+                }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = filter.dateFilter != null,
+                    onClick = { dateFilterOpen = true },
+                    leadingIcon = { Icon(Icons.Default.CalendarMonth, null) },
+                    label = { Text(filter.dateFilter?.displayLabel() ?: "Date") }
+                )
+                if (filter.dateFilter != null) {
+                    TextButton(onClick = { onDateFilterChange(null) }) {
+                        Text("Clear date")
+                    }
                 }
             }
         }
@@ -512,7 +538,7 @@ private fun LibraryContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    folderFilter ?: "Documents",
+                    filter.folderName ?: "Documents",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
@@ -522,7 +548,7 @@ private fun LibraryContent(
                 Box {
                     TextButton(onClick = { sortMenuExpanded = true }) {
                         Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null)
-                        Text(sortOrder.label, modifier = Modifier.padding(start = 6.dp))
+                        Text(filter.sortOrder.label, modifier = Modifier.padding(start = 6.dp))
                     }
                     DropdownMenu(
                         expanded = sortMenuExpanded,
@@ -533,7 +559,7 @@ private fun LibraryContent(
                                 text = {
                                     Text(
                                         order.label,
-                                        fontWeight = if (order == sortOrder) {
+                                        fontWeight = if (order == filter.sortOrder) {
                                             FontWeight.SemiBold
                                         } else {
                                             FontWeight.Normal
@@ -553,34 +579,207 @@ private fun LibraryContent(
         if (visibleDocuments.isEmpty()) {
             item {
                 Text(
-                    if (query.isBlank()) "No documents here yet." else "No documents match your search.",
+                    if (filter.query.isBlank() && filter.dateFilter == null) {
+                        "No documents here yet."
+                    } else {
+                        "No documents match your filters."
+                    },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 32.dp)
                 )
             }
         } else {
             items(visibleDocuments, key = { it.uri.toString() }) { document ->
-                DocumentCard(document, onOpenDocument, onBeginRename, onRequestDelete)
+                DocumentCard(
+                    document,
+                    onOpenDocument,
+                    onBeginRename,
+                    onBeginEditDetails,
+                    onRequestDelete
+                )
             }
         }
     }
+
+    if (dateFilterOpen) {
+        DateFilterDialog(
+            currentFilter = filter.dateFilter,
+            onApply = {
+                onDateFilterChange(it)
+                dateFilterOpen = false
+            },
+            onDismiss = { dateFilterOpen = false }
+        )
+    }
 }
 
-internal fun sortDocuments(
-    documents: List<ArchiveDocument>,
-    order: DocumentSortOrder
-): List<ArchiveDocument> = when (order) {
-    DocumentSortOrder.NEWEST_FIRST -> documents.sortedByDescending(ArchiveDocument::lastModified)
-    DocumentSortOrder.OLDEST_FIRST -> documents.sortedBy(ArchiveDocument::lastModified)
-    DocumentSortOrder.NAME_ASCENDING -> documents.sortedBy { it.name.lowercase() }
-    DocumentSortOrder.NAME_DESCENDING -> documents.sortedByDescending { it.name.lowercase() }
+private enum class DateFilterMode { MONTH, CUSTOM_RANGE }
+
+@Composable
+private fun DateFilterDialog(
+    currentFilter: DocumentDateFilter?,
+    onApply: (DocumentDateFilter) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val initialMonth = currentFilter?.from?.let(YearMonth::from) ?: YearMonth.now()
+    var field by rememberSaveable {
+        mutableStateOf(currentFilter?.field ?: DocumentDateField.DOCUMENT_DATE)
+    }
+    var mode by rememberSaveable {
+        mutableStateOf(
+            if (currentFilter != null &&
+                currentFilter.from.dayOfMonth == 1 &&
+                currentFilter.untilExclusive == currentFilter.from.plusMonths(1)
+            ) DateFilterMode.MONTH else DateFilterMode.CUSTOM_RANGE
+        )
+    }
+    var month by rememberSaveable { mutableStateOf(initialMonth) }
+    var from by rememberSaveable { mutableStateOf(currentFilter?.from ?: LocalDate.now()) }
+    var through by rememberSaveable {
+        mutableStateOf(currentFilter?.untilExclusive?.minusDays(1) ?: LocalDate.now())
+    }
+    var pickingStart by rememberSaveable { mutableStateOf(false) }
+    var pickingEnd by rememberSaveable { mutableStateOf(false) }
+    val customRangeValid = through >= from
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Filter by date") },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Date field", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DocumentDateField.entries.forEach { option ->
+                        FilterChip(
+                            selected = field == option,
+                            onClick = { field = option },
+                            label = { Text(option.label) }
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = mode == DateFilterMode.MONTH,
+                        onClick = { mode = DateFilterMode.MONTH },
+                        label = { Text("Month") }
+                    )
+                    FilterChip(
+                        selected = mode == DateFilterMode.CUSTOM_RANGE,
+                        onClick = { mode = DateFilterMode.CUSTOM_RANGE },
+                        label = { Text("Custom range") }
+                    )
+                }
+                if (mode == DateFilterMode.MONTH) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        TextButton(onClick = { month = month.minusYears(1) }) {
+                            Text("Previous")
+                        }
+                        Text(month.year.toString(), fontWeight = FontWeight.SemiBold)
+                        TextButton(onClick = { month = month.plusYears(1) }) {
+                            Text("Next")
+                        }
+                    }
+                    Month.entries.chunked(3).forEach { months ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            months.forEach { option ->
+                                FilterChip(
+                                    selected = month.month == option,
+                                    onClick = { month = YearMonth.of(month.year, option) },
+                                    label = { Text(option.shortLabel()) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Text("From", style = MaterialTheme.typography.labelLarge)
+                    Button(onClick = { pickingStart = true }) {
+                        Text(from.format(DISPLAY_DATE_FORMAT))
+                    }
+                    Text("Through", style = MaterialTheme.typography.labelLarge)
+                    Button(onClick = { pickingEnd = true }) {
+                        Text(through.format(DISPLAY_DATE_FORMAT))
+                    }
+                    if (!customRangeValid) {
+                        Text(
+                            "The end date must not be before the start date.",
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onApply(
+                        if (mode == DateFilterMode.MONTH) {
+                            DocumentDateFilter(
+                                field,
+                                month.atDay(1),
+                                month.plusMonths(1).atDay(1)
+                            )
+                        } else {
+                            DocumentDateFilter(field, from, through.plusDays(1))
+                        }
+                    )
+                },
+                enabled = mode == DateFilterMode.MONTH || customRangeValid
+            ) { Text("Apply") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+
+    if (pickingStart) {
+        SingleDatePickerDialog(
+            initialDate = from,
+            onSelected = {
+                from = it
+                pickingStart = false
+            },
+            onDismiss = { pickingStart = false }
+        )
+    }
+    if (pickingEnd) {
+        SingleDatePickerDialog(
+            initialDate = through,
+            onSelected = {
+                through = it
+                pickingEnd = false
+            },
+            onDismiss = { pickingEnd = false }
+        )
+    }
 }
+
+private fun DocumentDateFilter.displayLabel(): String =
+    if (from.dayOfMonth == 1 && untilExclusive == from.plusMonths(1)) {
+        "${field.label}: ${YearMonth.from(from).format(MONTH_YEAR_FORMAT)}"
+    } else {
+        "${field.label}: ${from.format(SHORT_DATE_FORMAT)}–${untilExclusive.minusDays(1).format(SHORT_DATE_FORMAT)}"
+    }
+
+private fun Month.shortLabel(): String = name.lowercase().replaceFirstChar(Char::uppercase).take(3)
 
 @Composable
 private fun DocumentCard(
     document: ArchiveDocument,
     onOpenDocument: (ArchiveDocument) -> Unit,
     onBeginRename: (ArchiveDocument) -> Unit,
+    onBeginEditDetails: (ArchiveDocument) -> Unit,
     onRequestDelete: (ArchiveDocument) -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -608,7 +807,11 @@ private fun DocumentCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    listOfNotNull(document.folderName, formatDocumentDate(document.lastModified))
+                    listOfNotNull(
+                        document.folderName,
+                        document.documentDate?.let { "Document: ${it.format(DISPLAY_DATE_FORMAT)}" }
+                            ?: formatDocumentDate(document.lastModified)?.let { "File: $it" }
+                    )
                         .joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -636,6 +839,14 @@ private fun DocumentCard(
                         onClick = {
                             menuExpanded = false
                             onBeginRename(document)
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Edit details") },
+                        leadingIcon = { Icon(Icons.Default.CalendarMonth, null) },
+                        onClick = {
+                            menuExpanded = false
+                            onBeginEditDetails(document)
                         }
                     )
                     DropdownMenuItem(
@@ -758,7 +969,7 @@ private fun FolderContent(
 private fun DocumentNameDialog(
     state: ArchiveUiState,
     busy: Boolean,
-    onSavePendingScan: (String) -> Unit,
+    onSavePendingScan: (String, LocalDate?) -> Unit,
     onCancelPendingScan: () -> Unit,
     onRenameDocument: (String) -> Unit,
     onCancelRename: () -> Unit
@@ -771,6 +982,10 @@ private fun DocumentNameDialog(
         state.pendingScanUri,
         state.documentBeingRenamed?.uri
     ) { mutableStateOf(state.suggestedDocumentName.orEmpty()) }
+    var documentDate by rememberSaveable(state.pendingScanUri) {
+        mutableStateOf(state.pendingDocumentDate)
+    }
+    var datePickerOpen by rememberSaveable { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = {
@@ -789,6 +1004,26 @@ private fun DocumentNameDialog(
                     enabled = !busy,
                     supportingText = { Text(".pdf is added automatically if omitted") }
                 )
+                if (isNamingScan) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(onClick = { datePickerOpen = true }, enabled = !busy) {
+                            Icon(Icons.Default.CalendarMonth, null)
+                            Text(
+                                documentDate?.format(DISPLAY_DATE_FORMAT) ?: "Set document date",
+                                modifier = Modifier.padding(start = 6.dp)
+                            )
+                        }
+                        if (documentDate != null) {
+                            TextButton(
+                                onClick = { documentDate = null },
+                                enabled = !busy
+                            ) { Text("No date") }
+                        }
+                    }
+                }
                 state.message?.let { message ->
                     Text(message, color = MaterialTheme.colorScheme.error)
                 }
@@ -797,7 +1032,7 @@ private fun DocumentNameDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (isNamingScan) onSavePendingScan(documentName)
+                    if (isNamingScan) onSavePendingScan(documentName, documentDate)
                     else onRenameDocument(documentName)
                 },
                 enabled = documentName.isNotBlank() && !busy
@@ -810,7 +1045,127 @@ private fun DocumentNameDialog(
             ) { Text("Cancel") }
         }
     )
+
+    if (datePickerOpen) {
+        SingleDatePickerDialog(
+            initialDate = documentDate ?: LocalDate.now(),
+            onSelected = {
+                documentDate = it
+                datePickerOpen = false
+            },
+            onDismiss = { datePickerOpen = false }
+        )
+    }
 }
+
+@Composable
+private fun DocumentDetailsDialog(
+    document: ArchiveDocument?,
+    busy: Boolean,
+    onSave: (LocalDate?) -> Unit,
+    onCancel: () -> Unit
+) {
+    if (document == null) return
+    var documentDate by rememberSaveable(document.uri) { mutableStateOf(document.documentDate) }
+    var datePickerOpen by rememberSaveable { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onCancel() },
+        title = { Text("Edit document details") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(document.name, fontWeight = FontWeight.Medium)
+                document.createdAt?.let {
+                    Text(
+                        "Added ${formatTimestamp(it)}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                document.updatedAt?.let {
+                    Text(
+                        "Updated ${formatTimestamp(it)}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Button(
+                    onClick = { datePickerOpen = true },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.CalendarMonth, null)
+                    Text(
+                        documentDate?.format(DISPLAY_DATE_FORMAT) ?: "Set document date",
+                        modifier = Modifier.padding(start = 6.dp)
+                    )
+                }
+                if (documentDate != null) {
+                    OutlinedButton(
+                        onClick = { documentDate = null },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Clear, contentDescription = null)
+                        Text(
+                            "Clear document date",
+                            modifier = Modifier.padding(start = 6.dp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onSave(documentDate) }, enabled = !busy) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel, enabled = !busy) { Text("Cancel") }
+        }
+    )
+
+    if (datePickerOpen) {
+        SingleDatePickerDialog(
+            initialDate = documentDate ?: LocalDate.now(),
+            onSelected = {
+                documentDate = it
+                datePickerOpen = false
+            },
+            onDismiss = { datePickerOpen = false }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SingleDatePickerDialog(
+    initialDate: LocalDate,
+    onSelected: (LocalDate) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val pickerState = rememberDatePickerState(
+        initialSelectedDateMillis = initialDate.toUtcMillis()
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    pickerState.selectedDateMillis?.let { onSelected(it.toUtcLocalDate()) }
+                },
+                enabled = pickerState.selectedDateMillis != null
+            ) { Text("OK") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    ) {
+        DatePicker(state = pickerState)
+    }
+}
+
+private fun LocalDate.toUtcMillis(): Long =
+    atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+private fun Long.toUtcLocalDate(): LocalDate =
+    Instant.ofEpochMilli(this).atZone(ZoneOffset.UTC).toLocalDate()
 
 private fun formatDocumentDate(timestamp: Long): String? {
     if (timestamp <= 0L) return null
@@ -819,4 +1174,12 @@ private fun formatDocumentDate(timestamp: Long): String? {
     )
 }
 
+private fun formatTimestamp(timestamp: Long): String =
+    DISPLAY_DATE_FORMAT.format(
+        Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
+    )
+
 private val DOCUMENT_DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy")
+private val DISPLAY_DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy")
+private val SHORT_DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy")
+private val MONTH_YEAR_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM yyyy")

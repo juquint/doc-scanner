@@ -11,6 +11,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.ui.theme.DocScannerTheme
@@ -19,6 +22,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.time.LocalDate
 
 class ArchiveScreenTest {
     @get:Rule
@@ -50,7 +54,7 @@ class ArchiveScreenTest {
             DocScannerTheme {
                 TestArchiveScreen(
                     state = state,
-                    onSavePendingScan = { submittedName = it }
+                    onSavePendingScan = { name, _ -> submittedName = name }
                 )
             }
         }
@@ -196,10 +200,34 @@ class ArchiveScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Newest first").performClick()
+        composeRule.onNodeWithText("File: newest").performClick()
         composeRule.onNodeWithText("Name A–Z").performClick()
 
         composeRule.onNodeWithText("Name A–Z").assertIsDisplayed()
+    }
+
+    @Test
+    fun activeMonthFilter_isShownAndCanBeCleared() {
+        val state = populatedState().copy(
+            searchFilter = DocumentSearchFilter(
+                dateFilter = DocumentDateFilter(
+                    DocumentDateField.DOCUMENT_DATE,
+                    LocalDate.of(2025, 6, 1),
+                    LocalDate.of(2025, 7, 1)
+                )
+            )
+        )
+        composeRule.setContent {
+            DocScannerTheme {
+                TestArchiveScreen(state = state)
+            }
+        }
+
+        composeRule.onNodeWithText("Document date:", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Clear date").performClick()
+        composeRule.onNodeWithText("Date").assertIsDisplayed()
     }
 
     private fun populatedState() = ArchiveUiState(
@@ -215,12 +243,16 @@ class ArchiveScreenTest {
 private fun TestArchiveScreen(
     state: ArchiveUiState,
     onBeginRename: (ArchiveDocument) -> Unit = {},
+    onBeginEditDetails: (ArchiveDocument) -> Unit = {},
     onRequestDelete: (ArchiveDocument) -> Unit = {},
     onConfirmDelete: () -> Unit = {},
-    onSavePendingScan: (String) -> Unit = {}
+    onSavePendingScan: (String, java.time.LocalDate?) -> Unit = { _, _ -> }
 ) {
+    var screenState by androidx.compose.runtime.remember(state) {
+        androidx.compose.runtime.mutableStateOf(state)
+    }
     ArchiveScreen(
-        state = state,
+        state = screenState,
         isScannerOpening = false,
         onChooseRoot = {},
         onCreateFolder = {},
@@ -228,12 +260,35 @@ private fun TestArchiveScreen(
         onScan = {},
         onOpenDocument = {},
         onBeginRename = onBeginRename,
+        onBeginEditDetails = onBeginEditDetails,
         onRequestDelete = onRequestDelete,
         onSavePendingScan = onSavePendingScan,
         onCancelPendingScan = {},
         onRenameDocument = {},
         onCancelRename = {},
+        onUpdateDocumentDate = {},
+        onCancelEditDetails = {},
         onConfirmDelete = onConfirmDelete,
-        onCancelDelete = {}
+        onCancelDelete = {},
+        onSearchQueryChange = { query ->
+            screenState = screenState.copy(
+                searchFilter = screenState.searchFilter.copy(query = query)
+            )
+        },
+        onFolderFilterChange = { folder ->
+            screenState = screenState.copy(
+                searchFilter = screenState.searchFilter.copy(folderName = folder)
+            )
+        },
+        onSortOrderChange = { order ->
+            screenState = screenState.copy(
+                searchFilter = screenState.searchFilter.copy(sortOrder = order)
+            )
+        },
+        onDateFilterChange = { dateFilter ->
+            screenState = screenState.copy(
+                searchFilter = screenState.searchFilter.copy(dateFilter = dateFilter)
+            )
+        }
     )
 }

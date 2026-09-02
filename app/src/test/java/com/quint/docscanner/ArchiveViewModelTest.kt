@@ -20,6 +20,7 @@ import org.junit.Test
 import org.mockito.Mockito.mock
 import java.io.IOException
 import java.time.LocalDateTime
+import java.time.LocalDate
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ArchiveViewModelTest {
@@ -80,11 +81,12 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
             viewModel.prepareScannedPdf(scanUri)
 
-            viewModel.savePendingScan("Car policy")
+            viewModel.savePendingScan("Car policy", LocalDate.of(2026, 8, 20))
             advanceUntilIdle()
 
             assertEquals("Car policy", repository.lastRequestedSaveName)
             assertSame(scanUri, repository.lastSavedSource)
+            assertEquals(LocalDate.of(2026, 8, 20), repository.lastSavedDocumentDate)
             assertNull(viewModel.uiState.pendingScanUri)
             assertEquals("Document saved as Car policy.pdf", viewModel.uiState.message)
             assertEquals("Car policy.pdf", viewModel.uiState.documents.single().name)
@@ -100,7 +102,7 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
             viewModel.prepareScannedPdf(scanUri)
 
-            viewModel.savePendingScan("Duplicate")
+            viewModel.savePendingScan("Duplicate", null)
             advanceUntilIdle()
 
             assertSame(scanUri, viewModel.uiState.pendingScanUri)
@@ -218,21 +220,85 @@ class ArchiveViewModelTest {
 
         assertEquals(
             listOf(alpha, beta),
-            sortDocuments(documents, DocumentSortOrder.NEWEST_FIRST)
+            filterAndSortDocuments(
+                documents,
+                DocumentSearchFilter(sortOrder = DocumentSortOrder.FILE_NEWEST)
+            )
         )
         assertEquals(
             listOf(beta, alpha),
-            sortDocuments(documents, DocumentSortOrder.OLDEST_FIRST)
+            filterAndSortDocuments(
+                documents,
+                DocumentSearchFilter(sortOrder = DocumentSortOrder.FILE_OLDEST)
+            )
         )
         assertEquals(
             listOf(alpha, beta),
-            sortDocuments(documents, DocumentSortOrder.NAME_ASCENDING)
+            filterAndSortDocuments(
+                documents,
+                DocumentSearchFilter(sortOrder = DocumentSortOrder.NAME_ASCENDING)
+            )
         )
         assertEquals(
             listOf(beta, alpha),
-            sortDocuments(documents, DocumentSortOrder.NAME_DESCENDING)
+            filterAndSortDocuments(
+                documents,
+                DocumentSearchFilter(sortOrder = DocumentSortOrder.NAME_DESCENDING)
+            )
         )
     }
+
+    @Test
+    fun `editing document date refreshes metadata and closes details dialog`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val document = ArchiveDocument(
+                "Letter.pdf",
+                documentUri,
+                1L,
+                insurance.name
+            )
+            repository.folders = listOf(insurance)
+            repository.documents[insurance.name] = listOf(document)
+            repository.root.value = rootUri
+            val viewModel = viewModel()
+            advanceUntilIdle()
+
+            viewModel.beginEditDetails(document)
+            viewModel.updateDocumentDate(LocalDate.of(2025, 6, 12))
+            advanceUntilIdle()
+
+            assertNull(viewModel.uiState.documentBeingEdited)
+            assertEquals(
+                LocalDate.of(2025, 6, 12),
+                viewModel.uiState.documents.single().documentDate
+            )
+            assertEquals("Document details updated", viewModel.uiState.message)
+        }
+
+    @Test
+    fun `search filter changes are stored in view model state`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            val dateFilter = DocumentDateFilter(
+                DocumentDateField.CREATED_AT,
+                LocalDate.of(2025, 6, 1),
+                LocalDate.of(2025, 7, 1)
+            )
+
+            viewModel.updateSearchQuery("policy")
+            viewModel.updateFolderFilter("Insurance")
+            viewModel.updateSortOrder(DocumentSortOrder.UPDATED_NEWEST)
+            viewModel.updateDateFilter(dateFilter)
+
+            assertEquals("policy", viewModel.uiState.searchFilter.query)
+            assertEquals("Insurance", viewModel.uiState.searchFilter.folderName)
+            assertEquals(
+                DocumentSortOrder.UPDATED_NEWEST,
+                viewModel.uiState.searchFilter.sortOrder
+            )
+            assertEquals(dateFilter, viewModel.uiState.searchFilter.dateFilter)
+        }
 
     private fun viewModel() = ArchiveViewModel(
         repository = repository,
@@ -250,6 +316,7 @@ class ArchiveViewModelTest {
         var lastRequestedSaveName: String? = null
         var lastRequestedRenameName: String? = null
         var lastSavedSource: Uri? = null
+        var lastSavedDocumentDate: LocalDate? = null
         var lastRenamedDocument: ArchiveDocument? = null
         var lastDeletedDocument: ArchiveDocument? = null
 
@@ -274,11 +341,13 @@ class ArchiveViewModelTest {
             sourceUri: Uri,
             rootUri: Uri,
             folder: ArchiveFolder,
-            requestedName: String
+            requestedName: String,
+            documentDate: LocalDate?
         ): String {
             saveFailure?.let { throw it }
             lastSavedSource = sourceUri
             lastRequestedSaveName = requestedName
+            lastSavedDocumentDate = documentDate
             val savedName = "$requestedName.pdf"
             documents[folder.name] = listOf(
                 ArchiveDocument(savedName, mock(Uri::class.java), 2L)
@@ -310,5 +379,21 @@ class ArchiveViewModelTest {
             documents[folder.name] = documents[folder.name].orEmpty()
                 .filterNot { it.uri == document.uri }
         }
+
+        override suspend fun updateDocumentDate(
+            rootUri: Uri,
+            document: ArchiveDocument,
+            documentDate: LocalDate?
+        ) {
+            val folderName = requireNotNull(document.folderName)
+            documents[folderName] = documents[folderName].orEmpty().map {
+                if (it.uri == document.uri) it.copy(documentDate = documentDate) else it
+            }
+        }
+
+        override suspend fun reconcileArchive(
+            rootUri: Uri,
+            existingDocumentUris: Set<String>
+        ) = Unit
     }
 }

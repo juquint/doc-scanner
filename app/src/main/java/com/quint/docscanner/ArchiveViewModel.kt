@@ -15,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 data class ArchiveUiState(
@@ -25,8 +26,11 @@ data class ArchiveUiState(
     val documents: List<ArchiveDocument> = emptyList(),
     val pendingScanUri: Uri? = null,
     val documentBeingRenamed: ArchiveDocument? = null,
+    val documentBeingEdited: ArchiveDocument? = null,
     val documentPendingDeletion: ArchiveDocument? = null,
     val suggestedDocumentName: String? = null,
+    val pendingDocumentDate: LocalDate? = null,
+    val searchFilter: DocumentSearchFilter = DocumentSearchFilter(),
     val archiveLoadFailed: Boolean = false,
     val isLoading: Boolean = true,
     val message: String? = null
@@ -88,7 +92,8 @@ class ArchiveViewModel(
         viewModelScope.launch {
             runOperation("Could not open folder") {
                 uiState = uiState.copy(
-                    selectedFolder = folder
+                    selectedFolder = folder,
+                    searchFilter = uiState.searchFilter.copy(folderName = folder.name)
                 )
             }
         }
@@ -98,12 +103,14 @@ class ArchiveViewModel(
         uiState = uiState.copy(
             pendingScanUri = sourceUri,
             documentBeingRenamed = null,
+            documentBeingEdited = null,
             suggestedDocumentName = "${FILE_NAME_FORMAT.format(currentTime())}_document.pdf",
+            pendingDocumentDate = currentTime().toLocalDate(),
             message = null
         )
     }
 
-    fun savePendingScan(requestedName: String) {
+    fun savePendingScan(requestedName: String, documentDate: LocalDate?) {
         val rootUri = uiState.rootUri
         val folder = uiState.selectedFolder
         val sourceUri = uiState.pendingScanUri
@@ -114,11 +121,18 @@ class ArchiveViewModel(
 
         viewModelScope.launch {
             runOperation("Could not save document") {
-                val savedName = repository.savePdf(sourceUri, rootUri, folder, requestedName)
+                val savedName = repository.savePdf(
+                    sourceUri,
+                    rootUri,
+                    folder,
+                    requestedName,
+                    documentDate
+                )
                 uiState = uiState.copy(
                     documents = loadAllDocuments(rootUri, uiState.folders),
                     pendingScanUri = null,
                     suggestedDocumentName = null,
+                    pendingDocumentDate = null,
                     message = "Document saved as $savedName"
                 )
             }
@@ -126,13 +140,18 @@ class ArchiveViewModel(
     }
 
     fun cancelPendingScan() {
-        uiState = uiState.copy(pendingScanUri = null, suggestedDocumentName = null)
+        uiState = uiState.copy(
+            pendingScanUri = null,
+            suggestedDocumentName = null,
+            pendingDocumentDate = null
+        )
     }
 
     fun beginRename(document: ArchiveDocument) {
         uiState = uiState.copy(
             documentBeingRenamed = document,
             pendingScanUri = null,
+            documentBeingEdited = null,
             suggestedDocumentName = document.name,
             message = null
         )
@@ -160,6 +179,50 @@ class ArchiveViewModel(
 
     fun cancelRename() {
         uiState = uiState.copy(documentBeingRenamed = null, suggestedDocumentName = null)
+    }
+
+    fun beginEditDetails(document: ArchiveDocument) {
+        uiState = uiState.copy(
+            documentBeingEdited = document,
+            documentBeingRenamed = null,
+            pendingScanUri = null,
+            message = null
+        )
+    }
+
+    fun updateDocumentDate(documentDate: LocalDate?) {
+        val rootUri = uiState.rootUri ?: return
+        val document = uiState.documentBeingEdited ?: return
+        viewModelScope.launch {
+            runOperation("Could not update document details") {
+                repository.updateDocumentDate(rootUri, document, documentDate)
+                uiState = uiState.copy(
+                    documents = loadAllDocuments(rootUri, uiState.folders),
+                    documentBeingEdited = null,
+                    message = "Document details updated"
+                )
+            }
+        }
+    }
+
+    fun cancelEditDetails() {
+        uiState = uiState.copy(documentBeingEdited = null)
+    }
+
+    fun updateSearchQuery(query: String) {
+        uiState = uiState.copy(searchFilter = uiState.searchFilter.copy(query = query))
+    }
+
+    fun updateFolderFilter(folderName: String?) {
+        uiState = uiState.copy(searchFilter = uiState.searchFilter.copy(folderName = folderName))
+    }
+
+    fun updateSortOrder(sortOrder: DocumentSortOrder) {
+        uiState = uiState.copy(searchFilter = uiState.searchFilter.copy(sortOrder = sortOrder))
+    }
+
+    fun updateDateFilter(dateFilter: DocumentDateFilter?) {
+        uiState = uiState.copy(searchFilter = uiState.searchFilter.copy(dateFilter = dateFilter))
     }
 
     fun requestDelete(document: ArchiveDocument) {
@@ -194,6 +257,7 @@ class ArchiveViewModel(
     }
 
     private suspend fun loadArchive(rootUri: Uri) {
+        val currentSearchFilter = uiState.searchFilter
         uiState = uiState.copy(isLoading = true, message = null, archiveLoadFailed = false)
         try {
             val folders = repository.listFolders(rootUri)
@@ -206,6 +270,10 @@ class ArchiveViewModel(
                 folders = folders,
                 selectedFolder = selected,
                 documents = loadAllDocuments(rootUri, folders),
+                searchFilter = currentSearchFilter.copy(
+                    folderName = currentSearchFilter.folderName
+                        ?.takeIf { name -> folders.any { it.name == name } }
+                ),
                 isLoading = false
             )
         } catch (error: CancellationException) {
@@ -237,9 +305,13 @@ class ArchiveViewModel(
     private suspend fun loadAllDocuments(
         rootUri: Uri,
         folders: List<ArchiveFolder>
-    ): List<ArchiveDocument> = folders
-        .flatMap { folder -> repository.listDocuments(rootUri, folder) }
-        .sortedByDescending(ArchiveDocument::lastModified)
+    ): List<ArchiveDocument> {
+        val documents = folders
+            .flatMap { folder -> repository.listDocuments(rootUri, folder) }
+            .sortedByDescending(ArchiveDocument::lastModified)
+        repository.reconcileArchive(rootUri, documents.map { it.uri.toString() }.toSet())
+        return documents
+    }
 
     private companion object {
         val FILE_NAME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss")

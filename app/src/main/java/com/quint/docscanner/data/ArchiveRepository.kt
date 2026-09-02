@@ -13,10 +13,16 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.time.LocalDate
 
 private val Context.archiveDataStore by preferencesDataStore(name = "archive_settings")
 
-class ArchiveRepository(context: Context) : ArchiveDataSource {
+class ArchiveRepository(
+    context: Context,
+    private val metadataDao: DocumentMetadataDao =
+        ArchiveDatabase.getInstance(context).documentMetadataDao(),
+    private val currentTimeMillis: () -> Long = System::currentTimeMillis
+) : ArchiveDataSource {
     private val appContext = context.applicationContext
     private val contentResolver = appContext.contentResolver
 
@@ -69,17 +75,24 @@ class ArchiveRepository(context: Context) : ArchiveDataSource {
         rootUri: Uri,
         folder: ArchiveFolder
     ): List<ArchiveDocument> = withContext(Dispatchers.IO) {
+        val archiveUri = rootUri.toString()
         resolveFolder(rootUri, folder)
             .listFiles()
-            .asSequence()
             .filter { document ->
                 document.isFile &&
                     (document.type == PDF_MIME_TYPE || document.name?.endsWith(".pdf", true) == true)
             }
             .mapNotNull { document ->
-                document.name?.let { name ->
-                    ArchiveDocument(name, document.uri, document.lastModified(), folder.name)
-                }
+                val name = document.name ?: return@mapNotNull null
+                val lastModified = document.lastModified().takeIf { it > 0L }
+                val metadata = metadataFor(
+                    archiveUri = archiveUri,
+                    documentUri = document.uri.toString(),
+                    name = name,
+                    folderName = folder.name,
+                    fileLastModifiedAt = lastModified
+                )
+                metadata.toArchiveDocument(document.uri, lastModified ?: 0L)
             }
             .sortedByDescending(ArchiveDocument::lastModified)
             .toList()
@@ -89,7 +102,8 @@ class ArchiveRepository(context: Context) : ArchiveDataSource {
         sourceUri: Uri,
         rootUri: Uri,
         folder: ArchiveFolder,
-        requestedName: String
+        requestedName: String,
+        documentDate: LocalDate?
     ): String = withContext(Dispatchers.IO) {
         val fileName = DocumentNamePolicy.normalizePdfName(requestedName)
         val archiveFolder = resolveFolder(rootUri, folder)
@@ -110,7 +124,22 @@ class ArchiveRepository(context: Context) : ArchiveDataSource {
             destination.delete()
             throw error
         }
-        destination.name ?: fileName
+        val savedName = destination.name ?: fileName
+        val now = currentTimeMillis()
+        metadataDao.insert(
+            DocumentMetadataEntity(
+                archiveUri = rootUri.toString(),
+                documentUri = destination.uri.toString(),
+                name = savedName,
+                folderName = folder.name,
+                documentDateEpochDay = documentDate?.toEpochDay(),
+                createdAt = now,
+                createdAtFromFile = false,
+                updatedAt = now,
+                fileLastModifiedAt = destination.lastModified().takeIf { it > 0L }
+            )
+        )
+        savedName
     }
 
     override suspend fun renameDocument(
@@ -127,16 +156,19 @@ class ArchiveRepository(context: Context) : ArchiveDataSource {
         val target = DocumentFile.fromSingleUri(appContext, document.uri)
         checkNotNull(target) { "The document no longer exists" }
 
-        val nativeRenameSucceeded = runCatching { target.renameTo(fileName) }.getOrDefault(false)
-        if (nativeRenameSucceeded) return@withContext target.name ?: fileName
+        val renamedTarget = if (runCatching { target.renameTo(fileName) }.getOrDefault(false)) {
+            target
+        } else {
+            // Some document providers allow create/read/delete but do not implement native rename.
+            // If rename actually succeeded despite reporting failure, the refreshed folder reveals it.
+            archiveFolder.listFiles()
+                .firstOrNull { it.name.equals(fileName, ignoreCase = true) }
+                ?: copyDocumentAndDeleteOriginal(archiveFolder, document.uri, target, fileName)
+        }
 
-        // Some document providers allow create/read/delete but do not implement native rename.
-        // If rename actually succeeded despite reporting failure, the refreshed folder reveals it.
-        archiveFolder.listFiles()
-            .firstOrNull { it.name.equals(fileName, ignoreCase = true) }
-            ?.let { renamed -> return@withContext renamed.name ?: fileName }
-
-        copyDocumentAndDeleteOriginal(archiveFolder, document.uri, target, fileName)
+        val renamedName = renamedTarget.name ?: fileName
+        updateMetadataAfterRename(rootUri, folder, document, renamedTarget, renamedName)
+        renamedName
     }
 
     override suspend fun deleteDocument(
@@ -148,6 +180,31 @@ class ArchiveRepository(context: Context) : ArchiveDataSource {
         val target = archiveFolder.listFiles().firstOrNull { it.uri == document.uri }
         checkNotNull(target) { "The document no longer exists" }
         check(target.delete()) { "The storage provider could not delete the document" }
+        metadataDao.deleteByUri(rootUri.toString(), document.uri.toString())
+    }
+
+    override suspend fun updateDocumentDate(
+        rootUri: Uri,
+        document: ArchiveDocument,
+        documentDate: LocalDate?
+    ) = withContext(Dispatchers.IO) {
+        val existing = metadataDao.findByUri(rootUri.toString(), document.uri.toString())
+        checkNotNull(existing) { "Document metadata is unavailable" }
+        metadataDao.update(
+            existing.copy(
+                documentDateEpochDay = documentDate?.toEpochDay(),
+                updatedAt = currentTimeMillis()
+            )
+        )
+    }
+
+    override suspend fun reconcileArchive(
+        rootUri: Uri,
+        existingDocumentUris: Set<String>
+    ) = withContext(Dispatchers.IO) {
+        metadataDao.listForArchive(rootUri.toString())
+            .filterNot { it.documentUri in existingDocumentUris }
+            .forEach { metadataDao.deleteById(it.id) }
     }
 
     private fun root(rootUri: Uri): DocumentFile {
@@ -184,7 +241,7 @@ class ArchiveRepository(context: Context) : ArchiveDataSource {
         sourceUri: Uri,
         source: DocumentFile,
         fileName: String
-    ): String {
+    ): DocumentFile {
         val destination = checkNotNull(folder.createFile(PDF_MIME_TYPE, fileName)) {
             "This storage provider supports neither renaming nor creating a replacement PDF"
         }
@@ -209,8 +266,103 @@ class ArchiveRepository(context: Context) : ArchiveDataSource {
             )
         }
 
-        return destination.name ?: fileName
+        return destination
     }
+
+    private suspend fun metadataFor(
+        archiveUri: String,
+        documentUri: String,
+        name: String,
+        folderName: String,
+        fileLastModifiedAt: Long?
+    ): DocumentMetadataEntity {
+        val existing = metadataDao.findByUri(archiveUri, documentUri)
+        if (existing != null) {
+            val detailsChanged = existing.name != name || existing.folderName != folderName
+            val refreshed = existing.copy(
+                name = name,
+                folderName = folderName,
+                updatedAt = if (detailsChanged) currentTimeMillis() else existing.updatedAt,
+                fileLastModifiedAt = fileLastModifiedAt
+            )
+            if (refreshed != existing) metadataDao.update(refreshed)
+            return refreshed
+        }
+
+        val initialTimestamp = fileLastModifiedAt ?: currentTimeMillis()
+        val inserted = DocumentMetadataEntity(
+            archiveUri = archiveUri,
+            documentUri = documentUri,
+            name = name,
+            folderName = folderName,
+            documentDateEpochDay = null,
+            createdAt = initialTimestamp,
+            createdAtFromFile = fileLastModifiedAt != null,
+            updatedAt = initialTimestamp,
+            fileLastModifiedAt = fileLastModifiedAt
+        )
+        val id = metadataDao.insert(inserted)
+        return if (id > 0L) inserted.copy(id = id) else {
+            checkNotNull(metadataDao.findByUri(archiveUri, documentUri)) {
+                "Could not index document metadata"
+            }
+        }
+    }
+
+    private suspend fun updateMetadataAfterRename(
+        rootUri: Uri,
+        folder: ArchiveFolder,
+        original: ArchiveDocument,
+        renamedTarget: DocumentFile,
+        renamedName: String
+    ) {
+        val archiveUri = rootUri.toString()
+        val existing = metadataDao.findByUri(archiveUri, original.uri.toString())
+        val now = currentTimeMillis()
+        if (existing == null) {
+            metadataFor(
+                archiveUri,
+                renamedTarget.uri.toString(),
+                renamedName,
+                folder.name,
+                renamedTarget.lastModified().takeIf { it > 0L }
+            )
+            return
+        }
+
+        if (renamedTarget.uri != original.uri) {
+            metadataDao.update(
+                existing.copy(
+                    documentUri = renamedTarget.uri.toString(),
+                    name = renamedName,
+                    folderName = folder.name,
+                    updatedAt = now,
+                    fileLastModifiedAt = renamedTarget.lastModified().takeIf { it > 0L }
+                )
+            )
+        } else {
+            metadataDao.update(
+                existing.copy(
+                    name = renamedName,
+                    folderName = folder.name,
+                    updatedAt = now,
+                    fileLastModifiedAt = renamedTarget.lastModified().takeIf { it > 0L }
+                )
+            )
+        }
+    }
+
+    private fun DocumentMetadataEntity.toArchiveDocument(uri: Uri, lastModified: Long) =
+        ArchiveDocument(
+            name = name,
+            uri = uri,
+            lastModified = lastModified,
+            folderName = folderName,
+            metadataId = id,
+            documentDate = documentDateEpochDay?.let(LocalDate::ofEpochDay),
+            createdAt = createdAt,
+            updatedAt = updatedAt
+        )
 
     private companion object {
         val ARCHIVE_ROOT_URI = stringPreferencesKey("archive_root_uri")
