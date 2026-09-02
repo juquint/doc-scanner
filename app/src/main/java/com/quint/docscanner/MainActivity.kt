@@ -24,16 +24,18 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFolderUpload
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Scanner
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -559,6 +561,7 @@ private fun DocumentCard(
                 ) {
                     DropdownMenuItem(
                         text = { Text("Open") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) },
                         onClick = {
                             menuExpanded = false
                             onOpenDocument(document)
@@ -566,6 +569,7 @@ private fun DocumentCard(
                     )
                     DropdownMenuItem(
                         text = { Text("Rename") },
+                        leadingIcon = { Icon(Icons.Default.Edit, null) },
                         onClick = {
                             menuExpanded = false
                             onBeginRename(document)
