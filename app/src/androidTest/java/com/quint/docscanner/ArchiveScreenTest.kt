@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
+import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.ui.theme.DocScannerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -230,6 +231,29 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText("Date").assertIsDisplayed()
     }
 
+    @Test
+    fun folderColor_canBeSelectedFromFolderMenu() {
+        var selectedColor: FolderColor? = null
+        composeRule.setContent {
+            DocScannerTheme {
+                TestArchiveScreen(
+                    state = populatedState(),
+                    onUpdateFolderColor = { _, color -> selectedColor = color }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Folders").performClick()
+        composeRule.onNodeWithContentDescription(
+            "More options for folder Insurance"
+        ).performClick()
+        composeRule.onNodeWithText("Change color").performClick()
+        composeRule.onNodeWithContentDescription("Purple").performClick()
+        composeRule.onNodeWithText("Apply").performClick()
+
+        assertEquals(FolderColor.PURPLE, selectedColor)
+    }
+
     private fun populatedState() = ArchiveUiState(
         rootUri = Uri.parse("content://archive/root"),
         rootName = "My archive",
@@ -244,6 +268,7 @@ private fun TestArchiveScreen(
     state: ArchiveUiState,
     onBeginRename: (ArchiveDocument) -> Unit = {},
     onBeginEditDetails: (ArchiveDocument) -> Unit = {},
+    onUpdateFolderColor: (ArchiveFolder, FolderColor) -> Unit = { _, _ -> },
     onRequestDelete: (ArchiveDocument) -> Unit = {},
     onConfirmDelete: () -> Unit = {},
     onSavePendingScan: (String, java.time.LocalDate?) -> Unit = { _, _ -> }
@@ -257,6 +282,7 @@ private fun TestArchiveScreen(
         onChooseRoot = {},
         onCreateFolder = {},
         onSelectFolder = {},
+        onUpdateFolderColor = onUpdateFolderColor,
         onScan = {},
         onOpenDocument = {},
         onBeginRename = onBeginRename,

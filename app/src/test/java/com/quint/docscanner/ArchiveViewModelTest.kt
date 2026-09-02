@@ -4,6 +4,7 @@ import android.net.Uri
 import com.quint.docscanner.data.ArchiveDataSource
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
+import com.quint.docscanner.data.FolderColor
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -300,6 +301,22 @@ class ArchiveViewModelTest {
             assertEquals(dateFilter, viewModel.uiState.searchFilter.dateFilter)
         }
 
+    @Test
+    fun `changing folder color refreshes folder and selected folder`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.folders = listOf(insurance)
+            repository.root.value = rootUri
+            val viewModel = viewModel()
+            advanceUntilIdle()
+
+            viewModel.updateFolderColor(insurance, FolderColor.PURPLE)
+            advanceUntilIdle()
+
+            assertEquals(FolderColor.PURPLE, viewModel.uiState.folders.single().color)
+            assertEquals(FolderColor.PURPLE, viewModel.uiState.selectedFolder?.color)
+            assertEquals("Folder color updated", viewModel.uiState.message)
+        }
+
     private fun viewModel() = ArchiveViewModel(
         repository = repository,
         currentTime = { LocalDateTime.of(2026, 8, 30, 12, 34, 56) }
@@ -332,6 +349,16 @@ class ArchiveViewModelTest {
             val folder = ArchiveFolder(requestedName.trim())
             folders = folders + folder
             return folder
+        }
+
+        override suspend fun updateFolderColor(
+            rootUri: Uri,
+            folder: ArchiveFolder,
+            color: FolderColor
+        ) {
+            folders = folders.map { current ->
+                if (current.name == folder.name) current.copy(color = color) else current
+            }
         }
 
         override suspend fun listDocuments(rootUri: Uri, folder: ArchiveFolder) =

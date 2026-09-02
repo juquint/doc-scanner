@@ -21,6 +21,8 @@ class ArchiveRepository(
     context: Context,
     private val metadataDao: DocumentMetadataDao =
         ArchiveDatabase.getInstance(context).documentMetadataDao(),
+    private val folderMetadataDao: FolderMetadataDao =
+        ArchiveDatabase.getInstance(context).folderMetadataDao(),
     private val currentTimeMillis: () -> Long = System::currentTimeMillis
 ) : ArchiveDataSource {
     private val appContext = context.applicationContext
@@ -45,11 +47,15 @@ class ArchiveRepository(
     }
 
     override suspend fun listFolders(rootUri: Uri): List<ArchiveFolder> = withContext(Dispatchers.IO) {
+        val colors = folderMetadataDao.listForArchive(rootUri.toString())
+            .associate { it.folderName to it.color.toFolderColor() }
         root(rootUri)
             .listFiles()
             .asSequence()
             .filter(DocumentFile::isDirectory)
-            .mapNotNull { folder -> folder.name?.let(::ArchiveFolder) }
+            .mapNotNull { folder ->
+                folder.name?.let { name -> ArchiveFolder(name, colors[name] ?: FolderColor.BLUE) }
+            }
             .sortedBy { folder -> folder.name.lowercase() }
             .toList()
     }
@@ -70,6 +76,17 @@ class ArchiveRepository(
             checkNotNull(archiveRoot.createDirectory(name)) { "Could not create folder" }
             ArchiveFolder(name)
         }
+
+    override suspend fun updateFolderColor(
+        rootUri: Uri,
+        folder: ArchiveFolder,
+        color: FolderColor
+    ) = withContext(Dispatchers.IO) {
+        checkNotNull(root(rootUri).findFile(folder.name)) { "Folder '${folder.name}' no longer exists" }
+        folderMetadataDao.upsert(
+            FolderMetadataEntity(rootUri.toString(), folder.name, color.name)
+        )
+    }
 
     override suspend fun listDocuments(
         rootUri: Uri,
@@ -363,6 +380,9 @@ class ArchiveRepository(
             createdAt = createdAt,
             updatedAt = updatedAt
         )
+
+    private fun String.toFolderColor(): FolderColor =
+        runCatching { FolderColor.valueOf(this) }.getOrDefault(FolderColor.BLUE)
 
     private companion object {
         val ARCHIVE_ROOT_URI = stringPreferencesKey("archive_root_uri")

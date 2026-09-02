@@ -9,6 +9,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -37,6 +40,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Scanner
 import androidx.compose.material3.AlertDialog
@@ -51,6 +55,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -73,8 +78,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -87,6 +98,7 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
+import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.ui.theme.DocScannerTheme
 import java.time.Instant
 import java.time.LocalDate
@@ -161,6 +173,7 @@ class MainActivity : ComponentActivity() {
                     onChooseRoot = { archiveRootLauncher.launch(archiveViewModel.uiState.rootUri) },
                     onCreateFolder = archiveViewModel::createFolder,
                     onSelectFolder = archiveViewModel::selectFolder,
+                    onUpdateFolderColor = archiveViewModel::updateFolderColor,
                     onScan = ::startScan,
                     onOpenDocument = ::openDocument,
                     onBeginRename = archiveViewModel::beginRename,
@@ -225,6 +238,7 @@ fun ArchiveScreen(
     onChooseRoot: () -> Unit,
     onCreateFolder: (String) -> Unit,
     onSelectFolder: (ArchiveFolder) -> Unit,
+    onUpdateFolderColor: (ArchiveFolder, FolderColor) -> Unit,
     onScan: () -> Unit,
     onOpenDocument: (ArchiveDocument) -> Unit,
     onBeginRename: (ArchiveDocument) -> Unit,
@@ -342,7 +356,8 @@ fun ArchiveScreen(
                         onSelectFolder = { folder ->
                             onSelectFolder(folder)
                             destination = ArchiveDestination.LIBRARY
-                        }
+                        },
+                        onUpdateFolderColor = onUpdateFolderColor
                     )
                 }
                 if (busy) {
@@ -508,10 +523,25 @@ private fun LibraryContent(
                     label = { Text("All") }
                 )
                 state.folders.forEach { folder ->
+                    val accent = folderAccentColor(folder.color)
                     FilterChip(
                         selected = filter.folderName == folder.name,
                         onClick = { onFolderFilterChange(folder.name) },
-                        label = { Text(folder.name) }
+                        label = { Text(folder.name) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.Folder,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = accent.copy(alpha = 0.10f),
+                            selectedContainerColor = accent.copy(alpha = 0.28f),
+                            labelColor = MaterialTheme.colorScheme.onSurface,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSurface
+                        )
                     )
                 }
             }
@@ -897,8 +927,10 @@ private fun FolderContent(
     newFolderName: String,
     onNewFolderNameChange: (String) -> Unit,
     onCreateFolder: () -> Unit,
-    onSelectFolder: (ArchiveFolder) -> Unit
+    onSelectFolder: (ArchiveFolder) -> Unit,
+    onUpdateFolderColor: (ArchiveFolder, FolderColor) -> Unit
 ) {
+    var folderForColor by remember { mutableStateOf<ArchiveFolder?>(null) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -937,16 +969,45 @@ private fun FolderContent(
         ) {
             items(state.folders, key = { it.name }) { folder ->
                 val count = state.documents.count { it.folderName == folder.name }
+                val accent = folderAccentColor(folder.color)
                 Card(
                     modifier = Modifier.clickable { onSelectFolder(folder) },
                     colors = CardDefaults.cardColors(
                         containerColor = if (folder == state.selectedFolder) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else MaterialTheme.colorScheme.surfaceContainerLow
+                            accent.copy(alpha = 0.28f)
+                        } else accent.copy(alpha = 0.14f)
                     )
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
-                        Icon(Icons.Default.Folder, null, tint = MaterialTheme.colorScheme.primary)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Folder, null, tint = accent)
+                            Box {
+                                var menuExpanded by remember { mutableStateOf(false) }
+                                IconButton(onClick = { menuExpanded = true }) {
+                                    Icon(
+                                        Icons.Default.MoreVert,
+                                        "More options for folder ${folder.name}"
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = menuExpanded,
+                                    onDismissRequest = { menuExpanded = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Change color") },
+                                        leadingIcon = { Icon(Icons.Default.Palette, null) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            folderForColor = folder
+                                        }
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             folder.name,
                             style = MaterialTheme.typography.titleMedium,
@@ -962,6 +1023,81 @@ private fun FolderContent(
                 }
             }
         }
+    }
+
+    folderForColor?.let { folder ->
+        FolderColorDialog(
+            folder = folder,
+            onApply = { color ->
+                onUpdateFolderColor(folder, color)
+                folderForColor = null
+            },
+            onDismiss = { folderForColor = null }
+        )
+    }
+}
+
+@Composable
+private fun FolderColorDialog(
+    folder: ArchiveFolder,
+    onApply: (FolderColor) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedColor by remember(folder) { mutableStateOf(folder.color) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Folder color") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Choose a color for '${folder.name}'.")
+                FolderColor.entries.chunked(4).forEach { colors ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        colors.forEach { color ->
+                            val accent = folderAccentColor(color)
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(accent)
+                                    .then(
+                                        if (selectedColor == color) {
+                                            Modifier.border(
+                                                3.dp,
+                                                MaterialTheme.colorScheme.onSurface,
+                                                CircleShape
+                                            )
+                                        } else Modifier
+                                    )
+                                    .semantics { contentDescription = color.label }
+                                    .clickable { selectedColor = color }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onApply(selectedColor) }) { Text("Apply") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun folderAccentColor(folderColor: FolderColor): Color {
+    val dark = isSystemInDarkTheme()
+    return when (folderColor) {
+        FolderColor.BLUE -> if (dark) Color(0xFF90CAF9) else Color(0xFF1565C0)
+        FolderColor.TEAL -> if (dark) Color(0xFF80CBC4) else Color(0xFF00796B)
+        FolderColor.GREEN -> if (dark) Color(0xFFA5D6A7) else Color(0xFF2E7D32)
+        FolderColor.YELLOW -> if (dark) Color(0xFFFFE082) else Color(0xFFF9A825)
+        FolderColor.ORANGE -> if (dark) Color(0xFFFFCC80) else Color(0xFFEF6C00)
+        FolderColor.RED -> if (dark) Color(0xFFEF9A9A) else Color(0xFFC62828)
+        FolderColor.PURPLE -> if (dark) Color(0xFFCE93D8) else Color(0xFF7B1FA2)
+        FolderColor.PINK -> if (dark) Color(0xFFF48FB1) else Color(0xFFC2185B)
     }
 }
 

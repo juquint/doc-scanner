@@ -11,6 +11,7 @@ interface ArchiveDataSource {
     suspend fun rootName(rootUri: Uri): String
     suspend fun listFolders(rootUri: Uri): List<ArchiveFolder>
     suspend fun createFolder(rootUri: Uri, requestedName: String): ArchiveFolder
+    suspend fun updateFolderColor(rootUri: Uri, folder: ArchiveFolder, color: FolderColor)
     suspend fun listDocuments(rootUri: Uri, folder: ArchiveFolder): List<ArchiveDocument>
     suspend fun savePdf(
         sourceUri: Uri,

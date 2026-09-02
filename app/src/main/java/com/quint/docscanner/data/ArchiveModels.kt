@@ -4,8 +4,20 @@ import android.net.Uri
 import java.time.LocalDate
 
 data class ArchiveFolder(
-    val name: String
+    val name: String,
+    val color: FolderColor = FolderColor.BLUE
 )
+
+enum class FolderColor(val label: String) {
+    BLUE("Blue"),
+    TEAL("Teal"),
+    GREEN("Green"),
+    YELLOW("Yellow"),
+    ORANGE("Orange"),
+    RED("Red"),
+    PURPLE("Purple"),
+    PINK("Pink")
+}
 
 data class ArchiveDocument(
     val name: String,

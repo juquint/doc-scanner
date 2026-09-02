@@ -11,6 +11,7 @@ import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveDataSource
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
+import com.quint.docscanner.data.FolderColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -94,6 +95,23 @@ class ArchiveViewModel(
                 uiState = uiState.copy(
                     selectedFolder = folder,
                     searchFilter = uiState.searchFilter.copy(folderName = folder.name)
+                )
+            }
+        }
+    }
+
+    fun updateFolderColor(folder: ArchiveFolder, color: FolderColor) {
+        val rootUri = uiState.rootUri ?: return
+        viewModelScope.launch {
+            runOperation("Could not change folder color") {
+                repository.updateFolderColor(rootUri, folder, color)
+                val folders = repository.listFolders(rootUri)
+                uiState = uiState.copy(
+                    folders = folders,
+                    selectedFolder = uiState.selectedFolder?.let { selected ->
+                        folders.firstOrNull { it.name == selected.name }
+                    },
+                    message = "Folder color updated"
                 )
             }
         }

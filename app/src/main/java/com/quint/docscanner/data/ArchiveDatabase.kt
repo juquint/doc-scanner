@@ -8,12 +8,13 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [DocumentMetadataEntity::class],
-    version = 2,
+    entities = [DocumentMetadataEntity::class, FolderMetadataEntity::class],
+    version = 3,
     exportSchema = true
 )
 abstract class ArchiveDatabase : RoomDatabase() {
     abstract fun documentMetadataDao(): DocumentMetadataDao
+    abstract fun folderMetadataDao(): FolderMetadataDao
 
     companion object {
         @Volatile
@@ -24,7 +25,7 @@ abstract class ArchiveDatabase : RoomDatabase() {
                 context.applicationContext,
                 ArchiveDatabase::class.java,
                 "archive_metadata.db"
-            ).addMigrations(MIGRATION_1_2)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
                 .also { instance = it }
         }
@@ -39,6 +40,18 @@ abstract class ArchiveDatabase : RoomDatabase() {
                     "UPDATE document_metadata " +
                         "SET createdAt = fileLastModifiedAt, updatedAt = fileLastModifiedAt " +
                         "WHERE fileLastModifiedAt IS NOT NULL"
+                )
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS folder_metadata (" +
+                        "archiveUri TEXT NOT NULL, " +
+                        "folderName TEXT NOT NULL, " +
+                        "color TEXT NOT NULL, " +
+                        "PRIMARY KEY(archiveUri, folderName))"
                 )
             }
         }

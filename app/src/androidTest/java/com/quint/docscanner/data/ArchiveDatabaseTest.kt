@@ -51,6 +51,16 @@ class ArchiveDatabaseTest {
         assertEquals(1, dao.listForArchive("archive-b").size)
     }
 
+    @Test
+    fun folderColorsAreStoredSeparatelyForEachArchive() = runBlocking {
+        val folderDao = database.folderMetadataDao()
+        folderDao.upsert(FolderMetadataEntity("archive-a", "Taxes", "PURPLE"))
+        folderDao.upsert(FolderMetadataEntity("archive-b", "Taxes", "GREEN"))
+
+        assertEquals("PURPLE", folderDao.listForArchive("archive-a").single().color)
+        assertEquals("GREEN", folderDao.listForArchive("archive-b").single().color)
+    }
+
     private fun entity(archiveUri: String = "archive-a") = DocumentMetadataEntity(
         archiveUri = archiveUri,
         documentUri = "document-a",
