@@ -139,6 +139,17 @@ class ArchiveRepository(context: Context) : ArchiveDataSource {
         copyDocumentAndDeleteOriginal(archiveFolder, document.uri, target, fileName)
     }
 
+    override suspend fun deleteDocument(
+        rootUri: Uri,
+        folder: ArchiveFolder,
+        document: ArchiveDocument
+    ) = withContext(Dispatchers.IO) {
+        val archiveFolder = resolveFolder(rootUri, folder)
+        val target = archiveFolder.listFiles().firstOrNull { it.uri == document.uri }
+        checkNotNull(target) { "The document no longer exists" }
+        check(target.delete()) { "The storage provider could not delete the document" }
+    }
+
     private fun root(rootUri: Uri): DocumentFile {
         val permission = contentResolver.persistedUriPermissions.firstOrNull { it.uri == rootUri }
         check(permission?.isReadPermission == true && permission.isWritePermission) {

@@ -24,4 +24,10 @@ interface ArchiveDataSource {
         document: ArchiveDocument,
         requestedName: String
     ): String
+
+    suspend fun deleteDocument(
+        rootUri: Uri,
+        folder: ArchiveFolder,
+        document: ArchiveDocument
+    )
 }

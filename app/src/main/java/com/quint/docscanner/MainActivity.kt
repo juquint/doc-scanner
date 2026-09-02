@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Scanner
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -150,10 +151,13 @@ class MainActivity : ComponentActivity() {
                     onScan = ::startScan,
                     onOpenDocument = ::openDocument,
                     onBeginRename = archiveViewModel::beginRename,
+                    onRequestDelete = archiveViewModel::requestDelete,
                     onSavePendingScan = archiveViewModel::savePendingScan,
                     onCancelPendingScan = archiveViewModel::cancelPendingScan,
                     onRenameDocument = archiveViewModel::renameDocument,
-                    onCancelRename = archiveViewModel::cancelRename
+                    onCancelRename = archiveViewModel::cancelRename,
+                    onConfirmDelete = archiveViewModel::confirmDelete,
+                    onCancelDelete = archiveViewModel::cancelDelete
                 )
             }
         }
@@ -204,10 +208,13 @@ fun ArchiveScreen(
     onScan: () -> Unit,
     onOpenDocument: (ArchiveDocument) -> Unit,
     onBeginRename: (ArchiveDocument) -> Unit,
+    onRequestDelete: (ArchiveDocument) -> Unit,
     onSavePendingScan: (String) -> Unit,
     onCancelPendingScan: () -> Unit,
     onRenameDocument: (String) -> Unit,
     onCancelRename: () -> Unit,
+    onConfirmDelete: () -> Unit,
+    onCancelDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var destination by rememberSaveable { mutableStateOf(ArchiveDestination.LIBRARY) }
@@ -294,7 +301,8 @@ fun ArchiveScreen(
                         folderFilter = folderFilter,
                         onFolderFilterChange = { folderFilter = it },
                         onOpenDocument = onOpenDocument,
-                        onBeginRename = onBeginRename
+                        onBeginRename = onBeginRename,
+                        onRequestDelete = onRequestDelete
                     )
                     ArchiveDestination.FOLDERS -> FolderContent(
                         state = state,
@@ -329,6 +337,12 @@ fun ArchiveScreen(
         onCancelPendingScan = onCancelPendingScan,
         onRenameDocument = onRenameDocument,
         onCancelRename = onCancelRename
+    )
+    DeleteDocumentDialog(
+        document = state.documentPendingDeletion,
+        busy = busy,
+        onConfirm = onConfirmDelete,
+        onCancel = onCancelDelete
     )
 }
 
@@ -415,7 +429,8 @@ private fun LibraryContent(
     folderFilter: String?,
     onFolderFilterChange: (String?) -> Unit,
     onOpenDocument: (ArchiveDocument) -> Unit,
-    onBeginRename: (ArchiveDocument) -> Unit
+    onBeginRename: (ArchiveDocument) -> Unit,
+    onRequestDelete: (ArchiveDocument) -> Unit
 ) {
     val normalizedQuery = query.trim()
     val visibleDocuments = state.documents.filter { document ->
@@ -490,7 +505,7 @@ private fun LibraryContent(
             }
         } else {
             items(visibleDocuments, key = { it.uri.toString() }) { document ->
-                DocumentCard(document, onOpenDocument, onBeginRename)
+                DocumentCard(document, onOpenDocument, onBeginRename, onRequestDelete)
             }
         }
     }
@@ -500,7 +515,8 @@ private fun LibraryContent(
 private fun DocumentCard(
     document: ArchiveDocument,
     onOpenDocument: (ArchiveDocument) -> Unit,
-    onBeginRename: (ArchiveDocument) -> Unit
+    onBeginRename: (ArchiveDocument) -> Unit,
+    onRequestDelete: (ArchiveDocument) -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     Card(
@@ -555,10 +571,46 @@ private fun DocumentCard(
                             onBeginRename(document)
                         }
                     )
+                    DropdownMenuItem(
+                        text = { Text("Delete") },
+                        leadingIcon = { Icon(Icons.Default.Delete, null) },
+                        onClick = {
+                            menuExpanded = false
+                            onRequestDelete(document)
+                        }
+                    )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun DeleteDocumentDialog(
+    document: ArchiveDocument?,
+    busy: Boolean,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit
+) {
+    if (document == null) return
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onCancel() },
+        title = { Text("Delete document?") },
+        text = {
+            Text("Delete '${document.name}' permanently? This cannot be undone.")
+        },
+        confirmButton = {
+            Button(onClick = onConfirm, enabled = !busy) {
+                Text("Delete")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel, enabled = !busy) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @Composable

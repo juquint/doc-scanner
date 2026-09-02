@@ -25,6 +25,7 @@ data class ArchiveUiState(
     val documents: List<ArchiveDocument> = emptyList(),
     val pendingScanUri: Uri? = null,
     val documentBeingRenamed: ArchiveDocument? = null,
+    val documentPendingDeletion: ArchiveDocument? = null,
     val suggestedDocumentName: String? = null,
     val archiveLoadFailed: Boolean = false,
     val isLoading: Boolean = true,
@@ -159,6 +160,33 @@ class ArchiveViewModel(
 
     fun cancelRename() {
         uiState = uiState.copy(documentBeingRenamed = null, suggestedDocumentName = null)
+    }
+
+    fun requestDelete(document: ArchiveDocument) {
+        uiState = uiState.copy(documentPendingDeletion = document, message = null)
+    }
+
+    fun cancelDelete() {
+        uiState = uiState.copy(documentPendingDeletion = null)
+    }
+
+    fun confirmDelete() {
+        val rootUri = uiState.rootUri ?: return
+        val document = uiState.documentPendingDeletion ?: return
+        val folder = uiState.folders.firstOrNull { it.name == document.folderName }
+            ?: uiState.selectedFolder
+            ?: return
+
+        viewModelScope.launch {
+            runOperation("Could not delete document") {
+                repository.deleteDocument(rootUri, folder, document)
+                uiState = uiState.copy(
+                    documents = loadAllDocuments(rootUri, uiState.folders),
+                    documentPendingDeletion = null,
+                    message = "Document deleted"
+                )
+            }
+        }
     }
 
     fun showMessage(message: String) {

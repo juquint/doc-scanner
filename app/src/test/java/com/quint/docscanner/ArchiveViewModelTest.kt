@@ -166,6 +166,50 @@ class ArchiveViewModelTest {
             assertEquals("Could not rename document: IOException", viewModel.uiState.message)
         }
 
+    @Test
+    fun `confirming deletion removes document refreshes list and closes dialog`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val document = ArchiveDocument("Old.pdf", documentUri, 1L, insurance.name)
+            repository.folders = listOf(insurance)
+            repository.documents[insurance.name] = listOf(document)
+            repository.root.value = rootUri
+            val viewModel = viewModel()
+            advanceUntilIdle()
+
+            viewModel.requestDelete(document)
+            assertSame(document, viewModel.uiState.documentPendingDeletion)
+
+            viewModel.confirmDelete()
+            advanceUntilIdle()
+
+            assertSame(document, repository.lastDeletedDocument)
+            assertTrue(viewModel.uiState.documents.isEmpty())
+            assertNull(viewModel.uiState.documentPendingDeletion)
+            assertEquals("Document deleted", viewModel.uiState.message)
+        }
+
+    @Test
+    fun `failed deletion keeps confirmation available for retry`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val document = ArchiveDocument("Old.pdf", documentUri, 1L, insurance.name)
+            repository.folders = listOf(insurance)
+            repository.documents[insurance.name] = listOf(document)
+            repository.deleteFailure = IOException("provider refused")
+            repository.root.value = rootUri
+            val viewModel = viewModel()
+            advanceUntilIdle()
+
+            viewModel.requestDelete(document)
+            viewModel.confirmDelete()
+            advanceUntilIdle()
+
+            assertSame(document, viewModel.uiState.documentPendingDeletion)
+            assertEquals(
+                "Could not delete document: provider refused",
+                viewModel.uiState.message
+            )
+        }
+
     private fun viewModel() = ArchiveViewModel(
         repository = repository,
         currentTime = { LocalDateTime.of(2026, 8, 30, 12, 34, 56) }
@@ -178,10 +222,12 @@ class ArchiveViewModelTest {
         val documents = mutableMapOf<String, List<ArchiveDocument>>()
         var saveFailure: Exception? = null
         var renameFailure: Exception? = null
+        var deleteFailure: Exception? = null
         var lastRequestedSaveName: String? = null
         var lastRequestedRenameName: String? = null
         var lastSavedSource: Uri? = null
         var lastRenamedDocument: ArchiveDocument? = null
+        var lastDeletedDocument: ArchiveDocument? = null
 
         override suspend fun selectArchiveRoot(uri: Uri) {
             root.value = uri
@@ -228,6 +274,17 @@ class ArchiveViewModelTest {
             val renamedName = "$requestedName.pdf"
             documents[folder.name] = listOf(document.copy(name = renamedName))
             return renamedName
+        }
+
+        override suspend fun deleteDocument(
+            rootUri: Uri,
+            folder: ArchiveFolder,
+            document: ArchiveDocument
+        ) {
+            deleteFailure?.let { throw it }
+            lastDeletedDocument = document
+            documents[folder.name] = documents[folder.name].orEmpty()
+                .filterNot { it.uri == document.uri }
         }
     }
 }

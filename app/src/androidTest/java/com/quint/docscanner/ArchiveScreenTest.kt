@@ -16,6 +16,7 @@ import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.ui.theme.DocScannerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -105,6 +106,58 @@ class ArchiveScreenTest {
     }
 
     @Test
+    fun deleteAction_targetsTheCorrectDocument() {
+        val document = ArchiveDocument(
+            name = "Policy.pdf",
+            uri = Uri.parse("content://archive/policy"),
+            lastModified = 1L
+        )
+        var selectedDocument: ArchiveDocument? = null
+        val state = populatedState().copy(documents = listOf(document))
+
+        composeRule.setContent {
+            DocScannerTheme {
+                TestArchiveScreen(
+                    state = state,
+                    onRequestDelete = { selectedDocument = it }
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("More options for Policy.pdf").performClick()
+        composeRule.onNodeWithText("Delete").performClick()
+
+        assertSame(document, selectedDocument)
+    }
+
+    @Test
+    fun pendingDeletion_requiresConfirmation() {
+        val document = ArchiveDocument(
+            name = "Policy.pdf",
+            uri = Uri.parse("content://archive/policy"),
+            lastModified = 1L
+        )
+        var confirmed = false
+
+        composeRule.setContent {
+            DocScannerTheme {
+                TestArchiveScreen(
+                    state = populatedState().copy(documentPendingDeletion = document),
+                    onConfirmDelete = { confirmed = true }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Delete document?").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Delete 'Policy.pdf' permanently? This cannot be undone."
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText("Delete").performClick()
+
+        assertTrue(confirmed)
+    }
+
+    @Test
     fun search_filtersDocumentsByTitleAndFolder() {
         val insuranceDocument = ArchiveDocument(
             name = "Car policy.pdf",
@@ -148,6 +201,8 @@ class ArchiveScreenTest {
 private fun TestArchiveScreen(
     state: ArchiveUiState,
     onBeginRename: (ArchiveDocument) -> Unit = {},
+    onRequestDelete: (ArchiveDocument) -> Unit = {},
+    onConfirmDelete: () -> Unit = {},
     onSavePendingScan: (String) -> Unit = {}
 ) {
     ArchiveScreen(
@@ -159,9 +214,12 @@ private fun TestArchiveScreen(
         onScan = {},
         onOpenDocument = {},
         onBeginRename = onBeginRename,
+        onRequestDelete = onRequestDelete,
         onSavePendingScan = onSavePendingScan,
         onCancelPendingScan = {},
         onRenameDocument = {},
-        onCancelRename = {}
+        onCancelRename = {},
+        onConfirmDelete = onConfirmDelete,
+        onCancelDelete = {}
     )
 }
