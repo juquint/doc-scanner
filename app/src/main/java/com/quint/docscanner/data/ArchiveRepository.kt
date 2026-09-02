@@ -78,7 +78,7 @@ class ArchiveRepository(context: Context) : ArchiveDataSource {
             }
             .mapNotNull { document ->
                 document.name?.let { name ->
-                    ArchiveDocument(name, document.uri, document.lastModified())
+                    ArchiveDocument(name, document.uri, document.lastModified(), folder.name)
                 }
             }
             .sortedByDescending(ArchiveDocument::lastModified)
@@ -140,9 +140,13 @@ class ArchiveRepository(context: Context) : ArchiveDataSource {
     }
 
     private fun root(rootUri: Uri): DocumentFile {
+        val permission = contentResolver.persistedUriPermissions.firstOrNull { it.uri == rootUri }
+        check(permission?.isReadPermission == true && permission.isWritePermission) {
+            "Android no longer grants access to this archive. Select the same directory again"
+        }
         val root = DocumentFile.fromTreeUri(appContext, rootUri)
         checkNotNull(root) { "The archive location is no longer available" }
-        check(root.canRead() && root.canWrite()) { "The archive location is not writable" }
+        check(root.isDirectory) { "The selected archive directory is unavailable" }
         return root
     }
 

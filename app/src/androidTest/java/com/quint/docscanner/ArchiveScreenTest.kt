@@ -5,11 +5,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTextInput
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.ui.theme.DocScannerTheme
@@ -97,9 +98,41 @@ class ArchiveScreenTest {
             }
         }
 
-        composeRule.onAllNodesWithText("Rename")[0].performClick()
+        composeRule.onNodeWithContentDescription("More options for Policy.pdf").performClick()
+        composeRule.onNodeWithText("Rename").performClick()
 
         assertSame(document, selectedDocument)
+    }
+
+    @Test
+    fun search_filtersDocumentsByTitleAndFolder() {
+        val insuranceDocument = ArchiveDocument(
+            name = "Car policy.pdf",
+            uri = Uri.parse("content://archive/policy"),
+            lastModified = 2L,
+            folderName = "Insurance"
+        )
+        val taxDocument = ArchiveDocument(
+            name = "Assessment.pdf",
+            uri = Uri.parse("content://archive/tax"),
+            lastModified = 1L,
+            folderName = "Taxes"
+        )
+        val state = populatedState().copy(
+            folders = listOf(ArchiveFolder("Insurance"), ArchiveFolder("Taxes")),
+            documents = listOf(insuranceDocument, taxDocument)
+        )
+
+        composeRule.setContent {
+            DocScannerTheme {
+                TestArchiveScreen(state = state)
+            }
+        }
+
+        composeRule.onNodeWithText("Search titles and folders").performTextInput("Taxes")
+
+        composeRule.onNodeWithText("Assessment").assertIsDisplayed()
+        composeRule.onNodeWithText("Car policy").assertDoesNotExist()
     }
 
     private fun populatedState() = ArchiveUiState(

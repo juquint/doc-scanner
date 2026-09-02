@@ -26,6 +26,7 @@ data class ArchiveUiState(
     val pendingScanUri: Uri? = null,
     val documentBeingRenamed: ArchiveDocument? = null,
     val suggestedDocumentName: String? = null,
+    val archiveLoadFailed: Boolean = false,
     val isLoading: Boolean = true,
     val message: String? = null
 )
@@ -44,6 +45,9 @@ class ArchiveViewModel(
                 if (rootUri == null) {
                     uiState = ArchiveUiState(isLoading = false)
                 } else {
+                    // Adopt the persisted selection before querying the provider. If the provider
+                    // later fails, the UI can show that error instead of returning to setup.
+                    uiState = uiState.copy(rootUri = rootUri)
                     loadArchive(rootUri)
                 }
             }
@@ -54,7 +58,11 @@ class ArchiveViewModel(
         viewModelScope.launch {
             runOperation("Could not select archive") {
                 repository.selectArchiveRoot(uri)
+                // Selecting the same URI does not make DataStore emit again. This explicit reload
+                // is also what makes reconnecting an expired Android folder grant work.
+                uiState = uiState.copy(rootUri = uri, archiveLoadFailed = false)
             }
+            loadArchive(uri)
         }
     }
 
@@ -67,7 +75,7 @@ class ArchiveViewModel(
                 uiState = uiState.copy(
                     folders = folders,
                     selectedFolder = folder,
-                    documents = repository.listDocuments(rootUri, folder),
+                    documents = loadAllDocuments(rootUri, folders),
                     message = "Folder '${folder.name}' ready"
                 )
             }
@@ -79,8 +87,7 @@ class ArchiveViewModel(
         viewModelScope.launch {
             runOperation("Could not open folder") {
                 uiState = uiState.copy(
-                    selectedFolder = folder,
-                    documents = repository.listDocuments(rootUri, folder)
+                    selectedFolder = folder
                 )
             }
         }
@@ -108,7 +115,7 @@ class ArchiveViewModel(
             runOperation("Could not save document") {
                 val savedName = repository.savePdf(sourceUri, rootUri, folder, requestedName)
                 uiState = uiState.copy(
-                    documents = repository.listDocuments(rootUri, folder),
+                    documents = loadAllDocuments(rootUri, uiState.folders),
                     pendingScanUri = null,
                     suggestedDocumentName = null,
                     message = "Document saved as $savedName"
@@ -132,14 +139,16 @@ class ArchiveViewModel(
 
     fun renameDocument(requestedName: String) {
         val rootUri = uiState.rootUri ?: return
-        val folder = uiState.selectedFolder ?: return
         val document = uiState.documentBeingRenamed ?: return
+        val folder = uiState.folders.firstOrNull { it.name == document.folderName }
+            ?: uiState.selectedFolder
+            ?: return
 
         viewModelScope.launch {
             runOperation("Could not rename document") {
                 val renamedTo = repository.renameDocument(rootUri, folder, document, requestedName)
                 uiState = uiState.copy(
-                    documents = repository.listDocuments(rootUri, folder),
+                    documents = loadAllDocuments(rootUri, uiState.folders),
                     documentBeingRenamed = null,
                     suggestedDocumentName = null,
                     message = "Document renamed to $renamedTo"
@@ -157,7 +166,8 @@ class ArchiveViewModel(
     }
 
     private suspend fun loadArchive(rootUri: Uri) {
-        runOperation("Could not open archive") {
+        uiState = uiState.copy(isLoading = true, message = null, archiveLoadFailed = false)
+        try {
             val folders = repository.listFolders(rootUri)
             val selected = uiState.selectedFolder
                 ?.let { current -> folders.find { it.name == current.name } }
@@ -167,8 +177,17 @@ class ArchiveViewModel(
                 rootName = repository.rootName(rootUri),
                 folders = folders,
                 selectedFolder = selected,
-                documents = selected?.let { repository.listDocuments(rootUri, it) }.orEmpty(),
+                documents = loadAllDocuments(rootUri, folders),
                 isLoading = false
+            )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            val detail = error.message?.takeIf(String::isNotBlank) ?: error.javaClass.simpleName
+            uiState = uiState.copy(
+                isLoading = false,
+                archiveLoadFailed = true,
+                message = "Could not open archive: $detail"
             )
         }
     }
@@ -186,6 +205,13 @@ class ArchiveViewModel(
             uiState = uiState.copy(isLoading = false)
         }
     }
+
+    private suspend fun loadAllDocuments(
+        rootUri: Uri,
+        folders: List<ArchiveFolder>
+    ): List<ArchiveDocument> = folders
+        .flatMap { folder -> repository.listDocuments(rootUri, folder) }
+        .sortedByDescending(ArchiveDocument::lastModified)
 
     private companion object {
         val FILE_NAME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss")
