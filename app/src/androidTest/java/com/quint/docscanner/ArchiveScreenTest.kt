@@ -188,6 +188,20 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText("Car policy").assertDoesNotExist()
     }
 
+    @Test
+    fun sortMenu_offersAndSelectsDocumentOrdering() {
+        composeRule.setContent {
+            DocScannerTheme {
+                TestArchiveScreen(state = populatedState())
+            }
+        }
+
+        composeRule.onNodeWithText("Newest first").performClick()
+        composeRule.onNodeWithText("Name A–Z").performClick()
+
+        composeRule.onNodeWithText("Name A–Z").assertIsDisplayed()
+    }
+
     private fun populatedState() = ArchiveUiState(
         rootUri = Uri.parse("content://archive/root"),
         rootName = "My archive",

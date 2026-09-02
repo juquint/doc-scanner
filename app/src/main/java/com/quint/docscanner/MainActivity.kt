@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Description
@@ -199,6 +200,13 @@ class MainActivity : ComponentActivity() {
 
 private enum class ArchiveDestination { LIBRARY, FOLDERS }
 
+internal enum class DocumentSortOrder(val label: String) {
+    NEWEST_FIRST("Newest first"),
+    OLDEST_FIRST("Oldest first"),
+    NAME_ASCENDING("Name A–Z"),
+    NAME_DESCENDING("Name Z–A")
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArchiveScreen(
@@ -222,6 +230,7 @@ fun ArchiveScreen(
     var destination by rememberSaveable { mutableStateOf(ArchiveDestination.LIBRARY) }
     var query by rememberSaveable { mutableStateOf("") }
     var folderFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var sortOrder by rememberSaveable { mutableStateOf(DocumentSortOrder.NEWEST_FIRST) }
     var newFolderName by rememberSaveable { mutableStateOf("") }
     val busy = state.isLoading || isScannerOpening
     val snackbarHostState = remember { SnackbarHostState() }
@@ -302,6 +311,8 @@ fun ArchiveScreen(
                         onQueryChange = { query = it },
                         folderFilter = folderFilter,
                         onFolderFilterChange = { folderFilter = it },
+                        sortOrder = sortOrder,
+                        onSortOrderChange = { sortOrder = it },
                         onOpenDocument = onOpenDocument,
                         onBeginRename = onBeginRename,
                         onRequestDelete = onRequestDelete
@@ -430,17 +441,22 @@ private fun LibraryContent(
     onQueryChange: (String) -> Unit,
     folderFilter: String?,
     onFolderFilterChange: (String?) -> Unit,
+    sortOrder: DocumentSortOrder,
+    onSortOrderChange: (DocumentSortOrder) -> Unit,
     onOpenDocument: (ArchiveDocument) -> Unit,
     onBeginRename: (ArchiveDocument) -> Unit,
     onRequestDelete: (ArchiveDocument) -> Unit
 ) {
     val normalizedQuery = query.trim()
-    val visibleDocuments = state.documents.filter { document ->
-        (folderFilter == null || document.folderName == folderFilter) &&
-            (normalizedQuery.isEmpty() ||
-                document.name.contains(normalizedQuery, ignoreCase = true) ||
-                document.folderName?.contains(normalizedQuery, ignoreCase = true) == true)
-    }
+    val visibleDocuments = sortDocuments(
+        documents = state.documents.filter { document ->
+            (folderFilter == null || document.folderName == folderFilter) &&
+                (normalizedQuery.isEmpty() ||
+                    document.name.contains(normalizedQuery, ignoreCase = true) ||
+                    document.folderName?.contains(normalizedQuery, ignoreCase = true) == true)
+        },
+        order = sortOrder
+    )
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -490,12 +506,49 @@ private fun LibraryContent(
             }
         }
         item {
-            Text(
-                if (folderFilter == null) "Documents" else folderFilter,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(top = 4.dp)
-            )
+            var sortMenuExpanded by remember { mutableStateOf(false) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    folderFilter ?: "Documents",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(top = 4.dp)
+                )
+                Box {
+                    TextButton(onClick = { sortMenuExpanded = true }) {
+                        Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null)
+                        Text(sortOrder.label, modifier = Modifier.padding(start = 6.dp))
+                    }
+                    DropdownMenu(
+                        expanded = sortMenuExpanded,
+                        onDismissRequest = { sortMenuExpanded = false }
+                    ) {
+                        DocumentSortOrder.entries.forEach { order ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        order.label,
+                                        fontWeight = if (order == sortOrder) {
+                                            FontWeight.SemiBold
+                                        } else {
+                                            FontWeight.Normal
+                                        }
+                                    )
+                                },
+                                onClick = {
+                                    onSortOrderChange(order)
+                                    sortMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
         }
         if (visibleDocuments.isEmpty()) {
             item {
@@ -511,6 +564,16 @@ private fun LibraryContent(
             }
         }
     }
+}
+
+internal fun sortDocuments(
+    documents: List<ArchiveDocument>,
+    order: DocumentSortOrder
+): List<ArchiveDocument> = when (order) {
+    DocumentSortOrder.NEWEST_FIRST -> documents.sortedByDescending(ArchiveDocument::lastModified)
+    DocumentSortOrder.OLDEST_FIRST -> documents.sortedBy(ArchiveDocument::lastModified)
+    DocumentSortOrder.NAME_ASCENDING -> documents.sortedBy { it.name.lowercase() }
+    DocumentSortOrder.NAME_DESCENDING -> documents.sortedByDescending { it.name.lowercase() }
 }
 
 @Composable

@@ -210,6 +210,30 @@ class ArchiveViewModelTest {
             )
         }
 
+    @Test
+    fun `documents can be sorted by timestamp and name in both directions`() {
+        val alpha = ArchiveDocument("Alpha.pdf", mock(Uri::class.java), 20L)
+        val beta = ArchiveDocument("beta.pdf", mock(Uri::class.java), 10L)
+        val documents = listOf(beta, alpha)
+
+        assertEquals(
+            listOf(alpha, beta),
+            sortDocuments(documents, DocumentSortOrder.NEWEST_FIRST)
+        )
+        assertEquals(
+            listOf(beta, alpha),
+            sortDocuments(documents, DocumentSortOrder.OLDEST_FIRST)
+        )
+        assertEquals(
+            listOf(alpha, beta),
+            sortDocuments(documents, DocumentSortOrder.NAME_ASCENDING)
+        )
+        assertEquals(
+            listOf(beta, alpha),
+            sortDocuments(documents, DocumentSortOrder.NAME_DESCENDING)
+        )
+    }
+
     private fun viewModel() = ArchiveViewModel(
         repository = repository,
         currentTime = { LocalDateTime.of(2026, 8, 30, 12, 34, 56) }
