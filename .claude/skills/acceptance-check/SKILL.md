@@ -35,7 +35,7 @@ Done when every item not marked in step 1 has been exercised.
 
 ## 3. Look at the screenshots
 
-Open every screenshot and compare it with the issue: wording, clipping, overlap, colours, state. A passing test says nothing about these. Show the user the screenshots that matter in the session, and keep them out of the repo.
+Open every screenshot and compare it with the issue: wording, clipping, overlap, colours, state. A passing test says nothing about these. Show the user the screenshots that matter in the session.
 
 Dialogs are drawn in the top left corner without dimming. That is how the screenshot is taken, not how the app looks.
 
@@ -53,6 +53,14 @@ Trim the walkthrough to the assertions that pin the behaviour. Prove it can fail
 ## 6. Report
 
 State **accepted**, or **implemented, not accepted** with the exact gap; in the second case leave the issue open. In the PR, describe in a few lines what was checked.
+
+A PR with a visible change shows it. Once the PR has a number, publish the screenshots that matter and put the printed HTML under "Evidence" in the PR body:
+
+```
+.claude/skills/acceptance-check/publish-screenshots.sh <pr-number> app/build/acceptance/<name>.png
+```
+
+The images live on the branch `pr-screenshots`, which is never merged, so `main` stays free of them. Publish only screens of the sample archive. If the push is refused, tell the user that the PR still lacks its screenshot and give them the file.
 
 ## If the build cannot start
 
