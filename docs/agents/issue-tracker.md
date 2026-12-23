@@ -14,6 +14,17 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
 
+## Working on an issue
+
+Keep the issue in step with the work, without being asked:
+
+1. **Start**: set the status to `In progress` before the first change.
+2. **While working**: tick a checkbox in the issue as soon as its point is proven, not merely written.
+3. **PR opened**: set the status to `In review`. If the issue stays open after the merge, set it back to `In progress`.
+4. **Done**: `Closes #<n>` in the PR sets `Done` on merge. If something is still unproven, write `Part of #<n>` instead and say in the issue what is missing.
+
+Set the status with `gh api --method PATCH repos/juquint/doc-scanner/issues/<n> -f status="In progress"`. It is GitHub's own issue status, not a label. The other values are `Backlog`, `Todo` and `Not planned`.
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
