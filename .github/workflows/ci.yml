@@ -25,6 +25,8 @@ jobs:
           java-version: 25
           cache: gradle
 
+      - run: python3 -m unittest discover scripts
+
       # --continue: one run reports broken tests and lint errors together.
       - run: ./gradlew assembleDebug testDebugUnitTest lintDebug --continue
 

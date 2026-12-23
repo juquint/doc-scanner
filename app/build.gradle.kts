@@ -4,6 +4,20 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// Set by the release workflow, for example 1.2.3. Other builds are "dev".
+val appVersion = providers.gradleProperty("appVersion").orNull
+// Only the release workflow has the key. Without it, release builds are unsigned.
+val releaseKeystore = providers.environmentVariable("RELEASE_KEYSTORE_FILE").orNull
+
+/** 1.2.3 becomes 10203, so a later version always has a higher code. */
+fun versionCodeOf(version: String): Int {
+    val parts = version.split(".").map(String::toInt)
+    require(parts.size == 3 && parts[1] < 100 && parts[2] < 100) {
+        "$version is not major.minor.patch with minor and patch below 100"
+    }
+    return parts[0] * 10_000 + parts[1] * 100 + parts[2]
+}
+
 android {
     namespace = "com.quint.docscanner"
     compileSdk {
@@ -14,8 +28,8 @@ android {
         applicationId = "com.quint.docscanner"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = appVersion?.let(::versionCodeOf) ?: 1
+        versionName = appVersion ?: "dev"
     }
 
     signingConfigs {
@@ -27,6 +41,14 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = providers.environmentVariable("RELEASE_KEYSTORE_PASSWORD").get()
+                keyAlias = "docscanner"
+                keyPassword = storePassword
+            }
+        }
     }
 
     buildTypes {
@@ -34,6 +56,7 @@ android {
             applicationIdSuffix = ".debug"
         }
         release {
+            signingConfig = signingConfigs.findByName("release")
             optimization {
                 enable = false
             }
