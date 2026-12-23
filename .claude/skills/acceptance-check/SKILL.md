@@ -1,0 +1,59 @@
+---
+name: acceptance-check
+description: Acceptance check of a change in the running app. Use when an issue that changes visible behaviour or stored data is implemented and about to be reported done, or when the user asks to try or see a change in the app.
+---
+
+# Acceptance check
+
+Walk the issue's change through the real app, look at it, and leave a regression test behind. Documentation, build upkeep and pure refactorings skip this: `./gradlew testDebugUnitTest` is enough for them.
+
+## 1. List what to accept
+
+Write down each behaviour the issue asks for, plus the neighbouring behaviour the change could break. Mark every item Robolectric cannot prove:
+
+- the system folder picker, opening a PDF in another app, the ML Kit scanner itself
+- gestures, the on-screen keyboard, speed, permissions surviving a restart
+
+Done when every requirement in the issue is on the list.
+
+## 2. Walk through it
+
+Write the walkthrough as a test in `app/src/test/java/com/quint/docscanner/acceptance/`, using `AcceptanceRule`; `ArchiveWalkthroughTest` is the pattern. The rule starts the real `MainActivity` on a fresh sample archive:
+
+- `openSampleArchive()` goes through first-run setup, answering for the system picker
+- `finishScan()` continues from a returned scan
+- `screenshot("name")` writes `app/build/acceptance/name.png`
+- `archive` gives access to the files on disk, so assert on them as well as on the screen
+
+Extend the sample archive in `SampleArchive` when a change needs other data. Its contents are always invented.
+
+```
+./gradlew testDebugUnitTest --tests '*ArchiveWalkthroughTest*'
+```
+
+Done when every item not marked in step 1 has been exercised.
+
+## 3. Look at the screenshots
+
+Open every screenshot and compare it with the issue: wording, clipping, overlap, colours, state. A passing test says nothing about these. Show the user the screenshots that matter in the session, and keep them out of the repo.
+
+Dialogs are drawn in the top left corner without dimming. That is how the screenshot is taken, not how the app looks.
+
+Done when you have looked at each image and fixed what was wrong.
+
+## 4. Keep the regression test
+
+Trim the walkthrough to the assertions that pin the behaviour. Prove it can fail: undo the change in the app code, see the test go red, restore the change. Then run the whole suite with `./gradlew testDebugUnitTest`.
+
+## 5. Cover the marked items
+
+- **Local session**: follow [LOCAL-EMULATOR.md](LOCAL-EMULATOR.md) for them.
+- **Cloud session**: there is no usable emulator (see `docs/adr/0001-robolectric-for-acceptance-checks.md`). Report them as still to be checked locally.
+
+## 6. Report
+
+State **accepted**, or **implemented, not accepted** with the exact gap; in the second case leave the issue open. In the PR, describe in a few lines what was checked.
+
+## If the build cannot start
+
+The build needs JDK 25 and the Android SDK (`sdk.dir` in `local.properties`, or `ANDROID_HOME`). Cloud sessions get both from the setup script of the `doc-scanner` environment. If they are missing, the session is probably running in another environment: tell the user to pick that one.

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.FolderColor
@@ -23,8 +24,10 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 import java.time.LocalDate
 
+@RunWith(AndroidJUnit4::class)
 class ArchiveScreenTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<TestActivity>()
@@ -37,6 +40,7 @@ class ArchiveScreenTest {
             }
         }
 
+        composeRule.onNodeWithText("Set up your archive").assertIsDisplayed()
         composeRule.onNodeWithText("Choose archive directory").assertIsDisplayed()
         composeRule.onNodeWithText(
             "Choose a directory that will contain all archive folders and PDFs."

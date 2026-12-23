@@ -444,7 +444,7 @@ private fun ArchiveSetupScreen(
             tint = MaterialTheme.colorScheme.primary
         )
         Text(
-            "Create your document library",
+            "Set up your archive",
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.padding(top = 20.dp)
         )
