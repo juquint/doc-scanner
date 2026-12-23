@@ -1,5 +1,6 @@
 package com.quint.docscanner.acceptance
 
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -52,5 +53,16 @@ class ArchiveWalkthroughTest {
         app.waitForText("Claim letter")
 
         assertArrayEquals(samplePdf("Scan"), app.archive.file("Insurance/Claim letter.pdf").readBytes())
+    }
+
+    @Test
+    fun foldersTab_showsTheInstalledVersion() {
+        app.openSampleArchive()
+        app.compose.onNodeWithText("Folders").performClick()
+        app.screenshot("folders")
+
+        val activity = app.compose.activity
+        val installed = activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
+        app.compose.onNodeWithText("Version $installed").assertIsDisplayed()
     }
 }

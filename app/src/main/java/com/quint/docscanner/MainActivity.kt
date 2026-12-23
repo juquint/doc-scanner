@@ -1023,6 +1023,14 @@ private fun FolderContent(
                 }
             }
         }
+        Text(
+            "Version ${BuildConfig.VERSION_NAME}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .padding(vertical = 8.dp)
+        )
     }
 
     folderForColor?.let { folder ->
