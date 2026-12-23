@@ -1,0 +1,130 @@
+package com.quint.docscanner.acceptance
+
+import android.content.pm.ProviderInfo
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.test.core.app.ApplicationProvider
+import com.quint.docscanner.data.ArchiveDatabase
+import com.quint.docscanner.data.DocumentMetadataEntity
+import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.data.FolderMetadataEntity
+import kotlinx.coroutines.runBlocking
+import org.robolectric.Robolectric
+import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** The invented archive every acceptance check starts from. */
+class SampleArchive(parent: File) {
+    val directory = File(parent, "Sample archive").apply { mkdirs() }
+    val uri: Uri = DocumentsContract.buildTreeDocumentUri(
+        SampleArchiveProvider.AUTHORITY,
+        SampleArchiveProvider.ROOT_ID
+    )
+
+    init {
+        SampleArchiveProvider.directory = directory
+        Robolectric.buildContentProvider(SampleArchiveProvider::class.java).create(
+            ProviderInfo().apply {
+                authority = SampleArchiveProvider.AUTHORITY
+                exported = true
+                grantUriPermissions = true
+                readPermission = "android.permission.MANAGE_DOCUMENTS"
+                writePermission = readPermission
+            }
+        )
+        runBlocking { FOLDERS.forEach { addFolder(it) } }
+    }
+
+    fun file(path: String) = File(directory, path)
+
+    fun fileNames(folder: String): Set<String> = file(folder).list().orEmpty().toSet()
+
+    private suspend fun addFolder(folder: SampleFolder) {
+        file(folder.name).mkdir()
+        val database = ArchiveDatabase.getInstance(ApplicationProvider.getApplicationContext())
+        database.folderMetadataDao().upsert(
+            FolderMetadataEntity(uri.toString(), folder.name, folder.color.name)
+        )
+        folder.documents.forEach { document ->
+            val modified = document.modified.atTime(12, 0)
+                .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val path = "${folder.name}/${document.name}"
+            file(path).apply {
+                writeBytes(samplePdf(document.name))
+                setLastModified(modified)
+            }
+            database.documentMetadataDao().insert(
+                DocumentMetadataEntity(
+                    archiveUri = uri.toString(),
+                    documentUri =
+                        DocumentsContract.buildDocumentUriUsingTree(uri, path).toString(),
+                    name = document.name,
+                    folderName = folder.name,
+                    documentDateEpochDay = document.documentDate?.toEpochDay(),
+                    createdAt = modified,
+                    createdAtFromFile = true,
+                    updatedAt = modified,
+                    fileLastModifiedAt = modified
+                )
+            )
+        }
+    }
+
+    private class SampleFolder(
+        val name: String,
+        val color: FolderColor,
+        vararg val documents: SampleDocument
+    )
+
+    private class SampleDocument(
+        val name: String,
+        val modified: LocalDate,
+        val documentDate: LocalDate? = null
+    )
+
+    private companion object {
+        val FOLDERS = listOf(
+            SampleFolder(
+                "Insurance", FolderColor.BLUE,
+                SampleDocument("Car policy.pdf", LocalDate.of(2026, 3, 14), LocalDate.of(2026, 3, 1)),
+                SampleDocument("Home contents.pdf", LocalDate.of(2025, 11, 2))
+            ),
+            SampleFolder(
+                "Medical", FolderColor.GREEN,
+                SampleDocument("Vaccination record.pdf", LocalDate.of(2024, 6, 20), LocalDate.of(2024, 6, 18))
+            ),
+            SampleFolder(
+                "Taxes", FolderColor.RED,
+                SampleDocument("Tax return 2024.pdf", LocalDate.of(2025, 5, 30), LocalDate.of(2025, 5, 28)),
+                SampleDocument(
+                    "Assessment with a deliberately long name to check wrapping.pdf",
+                    LocalDate.of(2025, 8, 9)
+                )
+            ),
+            SampleFolder("Receipts", FolderColor.YELLOW)
+        )
+    }
+}
+
+/** A minimal one-page PDF that says [title]. */
+fun samplePdf(title: String): ByteArray {
+    val text = "BT /F1 18 Tf 40 100 Td (${title.filter { it.isLetterOrDigit() || it == ' ' }}) Tj ET"
+    val objects = listOf(
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 200] /Contents 4 0 R " +
+            "/Resources << /Font << /F1 5 0 R >> >> >>",
+        "<< /Length ${text.length} >>\nstream\n$text\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+    )
+    val pdf = StringBuilder("%PDF-1.4\n")
+    val offsets = objects.mapIndexed { index, body ->
+        pdf.length.also { pdf.append("${index + 1} 0 obj\n$body\nendobj\n") }
+    }
+    val xref = pdf.length
+    pdf.append("xref\n0 ${objects.size + 1}\n0000000000 65535 f \n")
+    offsets.forEach { pdf.append("%010d 00000 n \n".format(it)) }
+    pdf.append("trailer << /Size ${objects.size + 1} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n")
+    return pdf.toString().toByteArray(Charsets.US_ASCII)
+}
