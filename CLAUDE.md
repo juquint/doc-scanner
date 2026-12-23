@@ -21,3 +21,9 @@ An issue that changes visible behaviour or stored data is done only once it has 
 Every PR is built, tested and linted by `.github/workflows/ci.yml`. Do not merge, or call a PR ready to merge, while its run is red or unfinished. GitHub cannot block such a merge on this repo's plan, so this rule is the only gate.
 
 A change to the database schema needs a migration and a test for it in `ArchiveMigrationTest`.
+
+### Changelog and releases
+
+A PR that changes something the user can notice adds a line under "Unreleased" in `CHANGELOG.md`: in German, from the user's point of view, under `### Neu`, `### Geändert` or `### Behoben`. Do not touch the released sections or set version numbers.
+
+Releases are published by `.github/workflows/release.yml`, which only the user starts. See `docs/adr/0002-distribute-as-registered-apk.md`.
