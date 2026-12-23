@@ -2,6 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!--
+       Scanned documents can be sensitive, so the app must not be able to send anything. ML Kit
+       brings this permission in to send usage metrics to Google. ACCESS_NETWORK_STATE stays: ML Kit
+       schedules those uploads with a network condition, which fails without it.
+    -->
+    <uses-permission
+        android:name="android.permission.INTERNET"
+        tools:node="remove" />
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"

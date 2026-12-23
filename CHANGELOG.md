@@ -4,6 +4,11 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+### Geändert
+
+- Die App hat keinen Internetzugriff mehr und kann deine Dokumente nirgendwohin senden
+- Dokumentnamen, Dokumentdaten und Ordnerfarben landen nicht mehr im Google-Cloud-Backup. Bei der direkten Übertragung auf ein neues Handy ziehen sie ab Android 9 weiterhin mit um
+
 ## 1.1.0 - 2026-12-23
 
 ### Neu
