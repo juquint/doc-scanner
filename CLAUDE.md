@@ -15,3 +15,9 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 ### Acceptance check
 
 An issue that changes visible behaviour or stored data is done only once it has passed its acceptance check: run the `acceptance-check` skill before reporting it done, in cloud and local sessions alike. If the check cannot run, or covers only part of the change, report "implemented, not accepted", name the gap, and leave the issue open.
+
+### Continuous integration
+
+Every PR is built, tested and linted by `.github/workflows/ci.yml`. Do not merge, or call a PR ready to merge, while its run is red or unfinished. GitHub cannot block such a merge on this repo's plan, so this rule is the only gate.
+
+A change to the database schema needs a migration and a test for it in `ArchiveMigrationTest`.

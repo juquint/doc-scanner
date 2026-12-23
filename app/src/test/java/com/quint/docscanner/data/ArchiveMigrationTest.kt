@@ -1,0 +1,90 @@
+package com.quint.docscanner.data
+
+import androidx.room.testing.MigrationTestHelper
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_1_2
+import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_2_3
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Updating the app must keep what the user has recorded about their documents. */
+@RunWith(AndroidJUnit4::class)
+class ArchiveMigrationTest {
+    @get:Rule
+    val helper = MigrationTestHelper(
+        InstrumentationRegistry.getInstrumentation(),
+        ArchiveDatabase::class.java
+    )
+
+    @Test
+    fun from1To2_keepsDocumentsAndTakesTimestampsFromTheFile() {
+        helper.createDatabase(DATABASE, 1).use(::insertVersion1Documents)
+
+        helper.runMigrationsAndValidate(DATABASE, 2, true, MIGRATION_1_2).use { db ->
+            assertVersion1DocumentsSurvived(db)
+        }
+    }
+
+    @Test
+    fun from2To3_keepsDocumentsAndStartsWithoutFolderColors() {
+        helper.createDatabase(DATABASE, 2).use { db ->
+            db.execSQL(
+                "INSERT INTO document_metadata VALUES " +
+                    "(7, 'archive', 'scan', 'Scan.pdf', 'Letters', 20000, 300, 0, 400, 50)"
+            )
+        }
+
+        helper.runMigrationsAndValidate(DATABASE, 3, true, MIGRATION_2_3).use { db ->
+            assertEquals(
+                listOf("7|archive|scan|Scan.pdf|Letters|20000|300|0|400|50"),
+                documents(db)
+            )
+            db.query("SELECT * FROM folder_metadata").use { assertEquals(0, it.count) }
+        }
+    }
+
+    @Test
+    fun from1To3_keepsDocuments() {
+        helper.createDatabase(DATABASE, 1).use(::insertVersion1Documents)
+
+        helper.runMigrationsAndValidate(DATABASE, 3, true, MIGRATION_1_2, MIGRATION_2_3).use { db ->
+            assertVersion1DocumentsSurvived(db)
+        }
+    }
+
+    private fun insertVersion1Documents(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "INSERT INTO document_metadata VALUES " +
+                "(1, 'archive', 'dated', 'Policy.pdf', 'Car', 20000, 100, 200, 50), " +
+                "(2, 'archive', 'no-file-time', 'Letter.pdf', 'Letters', NULL, 100, 200, NULL)"
+        )
+    }
+
+    private fun assertVersion1DocumentsSurvived(db: SupportSQLiteDatabase) = assertEquals(
+        listOf(
+            "1|archive|dated|Policy.pdf|Car|20000|50|1|50|50",
+            "2|archive|no-file-time|Letter.pdf|Letters|null|100|1|200|null"
+        ),
+        documents(db)
+    )
+
+    private fun documents(db: SupportSQLiteDatabase): List<String> = db.query(
+        "SELECT id, archiveUri, documentUri, name, folderName, documentDateEpochDay, " +
+            "createdAt, createdAtFromFile, updatedAt, fileLastModifiedAt " +
+            "FROM document_metadata ORDER BY id"
+    ).use { cursor ->
+        buildList {
+            while (cursor.moveToNext()) {
+                add((0 until cursor.columnCount).joinToString("|") { "${cursor.getString(it)}" })
+            }
+        }
+    }
+
+    private companion object {
+        const val DATABASE = "migration-test.db"
+    }
+}
