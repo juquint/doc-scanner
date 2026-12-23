@@ -44,3 +44,15 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 - **Frontier query**: list the map's open children (`gh issue list --state open`, scoped to the map's sub-issues / task list), drop any with an open blocker (`issue_dependencies_summary.blocked_by > 0`, or an open issue in the `Blocked by` line) or an assignee; first in map order wins.
 - **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
 - **Resolve**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
+
+## Cloud sessions
+
+In Claude Code cloud sessions the GitHub proxy rejects GraphQL, so `gh issue` and `gh pr` fail. Use the session's built-in GitHub tools, or the REST API through `gh api`:
+
+- **Create**: `gh api --method POST repos/juquint/doc-scanner/issues -f title="..." -f body="..." -f "labels[]=<label>"`
+- **Read**: `gh api repos/juquint/doc-scanner/issues/<n>` and `gh api repos/juquint/doc-scanner/issues/<n>/comments`
+- **List**: `gh api --paginate "repos/juquint/doc-scanner/issues?state=open"` (also returns PRs: skip entries with a `pull_request` key)
+- **Comment**: `gh api --method POST repos/juquint/doc-scanner/issues/<n>/comments -f body="..."`
+- **Add a label**: `gh api --method POST repos/juquint/doc-scanner/issues/<n>/labels -f "labels[]=<label>"`
+- **Remove a label**: `gh api --method DELETE repos/juquint/doc-scanner/issues/<n>/labels/<label>`
+- **Close**: `gh api --method PATCH repos/juquint/doc-scanner/issues/<n> -f state=closed`
