@@ -13,6 +13,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.quint.docscanner.ArchiveViewModel
 import com.quint.docscanner.MainActivity
 import com.quint.docscanner.data.ArchiveDatabase
+import com.quint.docscanner.recognition.DocumentDateRecognizer
+import com.quint.docscanner.recognition.TextLine
 import org.junit.Assert.assertEquals
 import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
@@ -60,12 +62,22 @@ class AcceptanceRule : TestRule {
         waitForText("Car policy")
     }
 
-    /** Continues from the moment the scanner has returned a PDF. */
-    fun finishScan() {
+    /**
+     * Continues from the moment the scanner has returned a PDF. [readPages] stands in for the text
+     * recognition, which needs a device, and returns the lines of the scanned page.
+     */
+    fun finishScan(readPages: suspend () -> List<String> = { emptyList() }) {
         val scan = File(temporaryFolder.root, "scan.pdf").apply { writeBytes(samplePdf("Scan")) }
         compose.runOnUiThread {
-            ViewModelProvider(compose.activity)[ArchiveViewModel::class.java]
-                .prepareScannedPdf(Uri.fromFile(scan))
+            val viewModel = ViewModelProvider(compose.activity)[ArchiveViewModel::class.java]
+            val recognizer = DocumentDateRecognizer({
+                readPages().mapIndexed { i, text -> TextLine(text, 0, i * 60, 900, i * 60 + 40) }
+            })
+            ArchiveViewModel::class.java.getDeclaredField("dateRecognizer").apply {
+                isAccessible = true
+                set(viewModel, recognizer)
+            }
+            viewModel.prepareScannedPdf(Uri.fromFile(scan), listOf(Uri.fromFile(scan)))
         }
         waitForText("Name scanned document")
     }

@@ -32,6 +32,8 @@ android {
         targetSdk = 37
         versionCode = appVersion?.let(::versionCodeOf) ?: 1
         versionName = appVersion ?: "dev"
+        // Text recognition adds about 11 MB per processor type, and phones only use these two.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     signingConfigs {
@@ -56,6 +58,8 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            // For the emulator.
+            ndk { abiFilters += "x86_64" }
         }
         release {
             signingConfig = signingConfigs.findByName("release")
@@ -104,6 +108,8 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.mlkit.document.scanner)
+    // Bundles its model, unlike the Google Play services variant, so nothing has to be downloaded.
+    implementation(libs.mlkit.text.recognition)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.mockito.core)

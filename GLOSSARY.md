@@ -10,6 +10,10 @@ An Android app that scans paper documents to PDF and files them in folders the u
 The directory the user has chosen to hold all their folders and PDFs.
 _Avoid_: Library, root, storage
 
+**Document date**:
+The day the sender issued a document. It is never the due date, the service period or the day it was scanned, and a document can have none.
+_Avoid_: Scan date, creation date, file date
+
 ### Verifying changes
 
 **Acceptance check**:

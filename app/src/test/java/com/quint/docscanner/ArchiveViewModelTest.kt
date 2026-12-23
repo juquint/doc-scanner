@@ -1,10 +1,14 @@
 package com.quint.docscanner
 
 import android.net.Uri
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.quint.docscanner.data.ArchiveDataSource
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.recognition.DocumentDateRecognizer
+import com.quint.docscanner.recognition.TextLine
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,12 +22,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
 import java.io.IOException
 import java.time.LocalDateTime
 import java.time.LocalDate
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(AndroidJUnit4::class)
 class ArchiveViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
@@ -32,6 +38,9 @@ class ArchiveViewModelTest {
     private val rootUri: Uri = mock(Uri::class.java)
     private val scanUri: Uri = mock(Uri::class.java)
     private val documentUri: Uri = mock(Uri::class.java)
+    private val pageUri: Uri = mock(Uri::class.java)
+    private val pageText = CompletableDeferred<String>()
+    private var readPage: suspend (Uri) -> String = { pageText.await() }
     private val insurance = ArchiveFolder("Insurance")
     private val taxes = ArchiveFolder("Taxes")
 
@@ -62,7 +71,7 @@ class ArchiveViewModelTest {
         val viewModel = viewModel()
         advanceUntilIdle()
 
-        viewModel.prepareScannedPdf(scanUri)
+        viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
 
         assertSame(scanUri, viewModel.uiState.pendingScanUri)
         assertEquals("2026-08-30_123456_document.pdf", viewModel.uiState.suggestedDocumentName)
@@ -74,13 +83,89 @@ class ArchiveViewModelTest {
     }
 
     @Test
+    fun `document date is added once it is recognised`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        advanceUntilIdle()
+        viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.isRecognizingDate)
+        assertNull(viewModel.uiState.pendingDocumentDate)
+
+        pageText.complete("Rechnungsdatum: 20.08.2026")
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.isRecognizingDate)
+        assertEquals(LocalDate.of(2026, 8, 20), viewModel.uiState.pendingDocumentDate)
+    }
+
+    @Test
+    fun `document date stays empty when recognition fails`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            readPage = { throw IOException("page image is gone") }
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.isRecognizingDate)
+            assertNull(viewModel.uiState.pendingDocumentDate)
+            assertSame(scanUri, viewModel.uiState.pendingScanUri)
+            assertNull(viewModel.uiState.message)
+        }
+
+    @Test
+    fun `date of an earlier scan never reaches a later one`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val laterPage: Uri = mock(Uri::class.java)
+            val laterText = CompletableDeferred<String>()
+            readPage = { page -> if (page === laterPage) laterText.await() else pageText.await() }
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+            advanceUntilIdle()
+            viewModel.cancelPendingScan()
+            viewModel.prepareScannedPdf(scanUri, listOf(laterPage))
+            pageText.complete("Datum: 01.08.2026")
+            advanceUntilIdle()
+
+            assertTrue(viewModel.uiState.isRecognizingDate)
+            assertNull(viewModel.uiState.pendingDocumentDate)
+
+            laterText.complete("Datum: 02.08.2026")
+            advanceUntilIdle()
+
+            assertEquals(LocalDate.of(2026, 8, 2), viewModel.uiState.pendingDocumentDate)
+        }
+
+    @Test
+    fun `saving before the date is recognised saves without a date`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.folders = listOf(insurance)
+            repository.root.value = rootUri
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+
+            viewModel.savePendingScan("Letter", null)
+            advanceUntilIdle()
+            pageText.complete("Datum: 20.08.2026")
+            advanceUntilIdle()
+
+            assertNull(repository.lastSavedDocumentDate)
+            assertNull(viewModel.uiState.pendingScanUri)
+            assertNull(viewModel.uiState.pendingDocumentDate)
+            assertFalse(viewModel.uiState.isRecognizingDate)
+        }
+
+    @Test
     fun `saving pending scan forwards name refreshes documents and closes dialog`() =
         runTest(mainDispatcherRule.dispatcher) {
             repository.folders = listOf(insurance)
             repository.root.value = rootUri
             val viewModel = viewModel()
             advanceUntilIdle()
-            viewModel.prepareScannedPdf(scanUri)
+            viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
 
             viewModel.savePendingScan("Car policy", LocalDate.of(2026, 8, 20))
             advanceUntilIdle()
@@ -101,7 +186,7 @@ class ArchiveViewModelTest {
             repository.saveFailure = IllegalArgumentException("A document already exists")
             val viewModel = viewModel()
             advanceUntilIdle()
-            viewModel.prepareScannedPdf(scanUri)
+            viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
 
             viewModel.savePendingScan("Duplicate", null)
             advanceUntilIdle()
@@ -319,6 +404,10 @@ class ArchiveViewModelTest {
 
     private fun viewModel() = ArchiveViewModel(
         repository = repository,
+        dateRecognizer = DocumentDateRecognizer(
+            reader = { page -> listOf(TextLine(readPage(page), 0, 0, 100, 20)) },
+            today = { LocalDate.of(2026, 8, 30) }
+        ),
         currentTime = { LocalDateTime.of(2026, 8, 30, 12, 34, 56) }
     )
 
