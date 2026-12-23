@@ -100,7 +100,7 @@ import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.FolderColor
-import com.quint.docscanner.recognition.DocumentDateRecognizer
+import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.MlKitPageTextReader
 import com.quint.docscanner.ui.theme.DocScannerTheme
 import java.time.Instant
@@ -167,7 +167,7 @@ class MainActivity : ComponentActivity() {
             this,
             ArchiveViewModel.Factory(
                 ArchiveRepository(applicationContext),
-                DocumentDateRecognizer(MlKitPageTextReader(applicationContext))
+                DocumentRecognizer(MlKitPageTextReader(applicationContext))
             )
         )[ArchiveViewModel::class.java]
         enableEdgeToEdge()
@@ -1129,20 +1129,23 @@ private fun DocumentNameDialog(
     val isRenaming = state.documentBeingRenamed != null
     if (!isNamingScan && !isRenaming) return
 
-    var documentName by rememberSaveable(
-        state.pendingScanUri,
-        state.documentBeingRenamed?.uri
-    ) { mutableStateOf(state.suggestedDocumentName.orEmpty()) }
-    // The recognised date arrives while the dialog is open. Once the user has picked or cleared a
-    // date, theirs counts.
+    // Date and name are recognised while the dialog is open. Once the user has picked or cleared the
+    // date, or changed the name, theirs counts.
     var chosenDate by rememberSaveable(state.pendingScanUri) { mutableStateOf<LocalDate?>(null) }
     var hasChosenDate by rememberSaveable(state.pendingScanUri) { mutableStateOf(false) }
-    val documentDate = if (hasChosenDate) chosenDate else state.pendingDocumentDate
-    val isRecognizingDate = state.isRecognizingDate && !hasChosenDate
+    val documentDate = if (hasChosenDate) chosenDate else state.recognizedDocument.date
+    val isRecognizingDate = state.isRecognizing && !hasChosenDate
     fun chooseDate(date: LocalDate?) {
         chosenDate = date
         hasChosenDate = true
     }
+    var typedName by rememberSaveable(
+        state.pendingScanUri,
+        state.documentBeingRenamed?.uri
+    ) { mutableStateOf<String?>(null) }
+    val documentName = typedName
+        ?: if (isNamingScan) state.suggestedScanName(documentDate) else state.suggestedDocumentName.orEmpty()
+    val isRecognizingName = isNamingScan && state.isRecognizing && typedName == null
     var datePickerOpen by rememberSaveable { mutableStateOf(false) }
 
     AlertDialog(
@@ -1156,11 +1159,16 @@ private fun DocumentNameDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = documentName,
-                    onValueChange = { documentName = it },
+                    onValueChange = { typedName = it },
                     label = { Text("PDF name") },
                     singleLine = true,
                     enabled = !busy,
-                    supportingText = { Text(".pdf is added automatically if omitted") }
+                    supportingText = {
+                        Text(
+                            if (isRecognizingName) "Recognizing name…"
+                            else ".pdf is added automatically if omitted"
+                        )
+                    }
                 )
                 if (isNamingScan) {
                     Row(

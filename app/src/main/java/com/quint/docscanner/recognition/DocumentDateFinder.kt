@@ -1,26 +1,15 @@
 package com.quint.docscanner.recognition
 
-import java.text.Normalizer
 import java.time.DateTimeException
 import java.time.LocalDate
-
-/** A line of recognised text and where it stands on the page, in pixels from the top left. */
-data class TextLine(
-    val text: String,
-    val left: Int,
-    val top: Int,
-    val right: Int,
-    val bottom: Int
-)
 
 /**
  * Finds the day the sender issued the document. A date labelled as such wins, then the topmost date
  * without a label. Dates labelled as something else, such as a due date, never count.
  */
 fun findDocumentDate(lines: List<TextLine>, today: LocalDate): LocalDate? {
-    val page = lines.map { it.copy(text = Normalizer.normalize(it.text, Normalizer.Form.NFC)) }
+    val page = lines.normalized()
     val candidates = page
-        .sortedWith(compareBy(TextLine::top, TextLine::left))
         .flatMap { line -> datesIn(line, page) }
         .filter { it.date in EARLIEST..today }
     return (candidates.firstOrNull { it.meaning == Meaning.ISSUED }
@@ -55,7 +44,7 @@ private fun datesIn(line: TextLine, page: List<TextLine>): List<Candidate> {
 
 /** Tables put the label in its own line, to the left of the date or above it. */
 private fun meaningFromNeighbours(line: TextLine, page: List<TextLine>): Meaning? {
-    val height = line.bottom - line.top
+    val height = line.height
     val left = page
         .filter { it.right <= line.left && (it.top + it.bottom) / 2 in line.top..line.bottom }
         .maxByOrNull(TextLine::right)
@@ -138,22 +127,11 @@ private fun MutableList<DateMatch>.addDate(
     }
 }
 
-/**
- * Lower case without accents, because recognition often drops the dots of an umlaut. Keeps the
- * length, so positions stay valid.
- */
-private fun String.simplified(): String = buildString(length) {
-    for (char in this@simplified) {
-        append(Normalizer.normalize(char.toString(), Normalizer.Form.NFD).first().lowercaseChar())
-    }
-}
-
 private fun monthNumber(name: String): String =
     (MONTHS.indexOfFirst { Regex(it).matches(name) } + 1).toString()
 
 private val EARLIEST = LocalDate.of(1950, 1, 1)
 private const val MAX_LABEL_WORDS = 4
-private val WHITESPACE = Regex("""\s+""")
 
 private val MONTHS = listOf(
     "jan(?:uary?|ner)?", "feb(?:ruary?)?", "marz|maerz|mar(?:ch)?|mrz", "apr(?:il)?", "mai|may",

@@ -7,6 +7,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 ### Neu
 
 - Nach dem Scannen erkennt die App, wann ein Dokument ausgestellt wurde, und trägt das als Dokumentdatum ein. Das passiert nur auf dem Handy, und du kannst das Datum vor dem Speichern ändern
+- Nach dem Scannen schlägt die App einen Namen aus dem Inhalt vor, zum Beispiel „2026-12-03 Rechnung Stadtwerke Berlin“. Auch das passiert nur auf dem Handy. Erkennt sie nichts, bleibt es beim Namen mit der Scanzeit
 
 ### Geändert
 

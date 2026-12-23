@@ -6,7 +6,7 @@ import com.quint.docscanner.data.ArchiveDataSource
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.FolderColor
-import com.quint.docscanner.recognition.DocumentDateRecognizer
+import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.TextLine
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -89,15 +89,33 @@ class ArchiveViewModelTest {
         viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
         advanceUntilIdle()
 
-        assertTrue(viewModel.uiState.isRecognizingDate)
-        assertNull(viewModel.uiState.pendingDocumentDate)
+        assertTrue(viewModel.uiState.isRecognizing)
+        assertNull(viewModel.uiState.recognizedDocument.date)
 
         pageText.complete("Rechnungsdatum: 20.08.2026")
         advanceUntilIdle()
 
-        assertFalse(viewModel.uiState.isRecognizingDate)
-        assertEquals(LocalDate.of(2026, 8, 20), viewModel.uiState.pendingDocumentDate)
+        assertFalse(viewModel.uiState.isRecognizing)
+        assertEquals(LocalDate.of(2026, 8, 20), viewModel.uiState.recognizedDocument.date)
     }
+
+    @Test
+    fun `kind and sender of an earlier scan never reach a later one`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            readPage = { "Rechnung" }
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+            advanceUntilIdle()
+            assertEquals("Rechnung", viewModel.uiState.suggestedScanName(null))
+
+            viewModel.cancelPendingScan()
+            readPage = { pageText.await() }
+            viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+            advanceUntilIdle()
+
+            assertEquals("2026-08-30_123456_document.pdf", viewModel.uiState.suggestedScanName(null))
+        }
 
     @Test
     fun `document date stays empty when recognition fails`() =
@@ -108,8 +126,8 @@ class ArchiveViewModelTest {
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
             advanceUntilIdle()
 
-            assertFalse(viewModel.uiState.isRecognizingDate)
-            assertNull(viewModel.uiState.pendingDocumentDate)
+            assertFalse(viewModel.uiState.isRecognizing)
+            assertNull(viewModel.uiState.recognizedDocument.date)
             assertSame(scanUri, viewModel.uiState.pendingScanUri)
             assertNull(viewModel.uiState.message)
         }
@@ -129,13 +147,13 @@ class ArchiveViewModelTest {
             pageText.complete("Datum: 01.08.2026")
             advanceUntilIdle()
 
-            assertTrue(viewModel.uiState.isRecognizingDate)
-            assertNull(viewModel.uiState.pendingDocumentDate)
+            assertTrue(viewModel.uiState.isRecognizing)
+            assertNull(viewModel.uiState.recognizedDocument.date)
 
             laterText.complete("Datum: 02.08.2026")
             advanceUntilIdle()
 
-            assertEquals(LocalDate.of(2026, 8, 2), viewModel.uiState.pendingDocumentDate)
+            assertEquals(LocalDate.of(2026, 8, 2), viewModel.uiState.recognizedDocument.date)
         }
 
     @Test
@@ -154,8 +172,8 @@ class ArchiveViewModelTest {
 
             assertNull(repository.lastSavedDocumentDate)
             assertNull(viewModel.uiState.pendingScanUri)
-            assertNull(viewModel.uiState.pendingDocumentDate)
-            assertFalse(viewModel.uiState.isRecognizingDate)
+            assertNull(viewModel.uiState.recognizedDocument.date)
+            assertFalse(viewModel.uiState.isRecognizing)
         }
 
     @Test
@@ -404,7 +422,7 @@ class ArchiveViewModelTest {
 
     private fun viewModel() = ArchiveViewModel(
         repository = repository,
-        dateRecognizer = DocumentDateRecognizer(
+        documentRecognizer = DocumentRecognizer(
             reader = { page -> listOf(TextLine(readPage(page), 0, 0, 100, 20)) },
             today = { LocalDate.of(2026, 8, 30) }
         ),

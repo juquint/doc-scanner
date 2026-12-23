@@ -19,6 +19,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.recognition.RecognizedDocument
 import com.quint.docscanner.ui.theme.DocScannerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -124,12 +125,74 @@ class ArchiveScreenTest {
         assertEquals(listOf(null), dialog.savedDates)
     }
 
+    @Test
+    fun suggestedName_replacesTheScanTimeAndIsSaved() {
+        val dialog = openScanDialog()
+        composeRule.onNodeWithText("Scan.pdf").assertIsDisplayed()
+        composeRule.onNodeWithText("Recognizing name…").assertIsDisplayed()
+
+        dialog.recognise(LocalDate.of(2026, 8, 20), "Rechnung", "Stadtwerke Berlin")
+        composeRule.onNodeWithText("Recognizing name…").assertDoesNotExist()
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf("2026-08-20 Rechnung Stadtwerke Berlin"), dialog.savedNames)
+    }
+
+    @Test
+    fun savingBeforeTheSuggestion_usesTheScanTime() {
+        val dialog = openScanDialog()
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf("Scan.pdf"), dialog.savedNames)
+    }
+
+    @Test
+    fun typedName_isNotOverwrittenByTheSuggestion() {
+        val dialog = openScanDialog()
+        composeRule.onNodeWithText("PDF name").performTextReplacement("Mine")
+        composeRule.onNodeWithText("Recognizing name…").assertDoesNotExist()
+
+        dialog.recognise(LocalDate.of(2026, 8, 20), "Rechnung")
+        composeRule.onNodeWithText("No date").performClick()
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf("Mine"), dialog.savedNames)
+    }
+
+    @Test
+    fun suggestedName_followsTheDateInTheDialog() {
+        val dialog = openScanDialog()
+        dialog.recognise(LocalDate.of(2026, 8, 20), "Rechnung")
+        composeRule.onNodeWithText("No date").performClick()
+        composeRule.onNodeWithText("Rechnung").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Set document date").performClick()
+        composeRule.onNodeWithText("OK").performClick()
+        composeRule.onNodeWithText("${LocalDate.now()} Rechnung").assertIsDisplayed()
+    }
+
+    @Test
+    fun withNothingRecognised_aPickedDateNamesTheDocument() {
+        val dialog = openScanDialog()
+        dialog.recognise(null)
+        composeRule.onNodeWithText("Set document date").performClick()
+        composeRule.onNodeWithText("OK").performClick()
+        composeRule.onNodeWithText("${LocalDate.now()} Dokument").assertIsDisplayed()
+
+        composeRule.onNodeWithText("No date").performClick()
+        composeRule.onNodeWithText("Scan.pdf").assertIsDisplayed()
+    }
+
     private class ScanDialog(initial: ArchiveUiState) {
         var state by mutableStateOf(initial)
+        val savedNames = mutableListOf<String>()
         val savedDates = mutableListOf<LocalDate?>()
 
-        fun recognise(date: LocalDate?) {
-            state = state.copy(pendingDocumentDate = date, isRecognizingDate = false)
+        fun recognise(date: LocalDate?, kind: String? = null, sender: String? = null) {
+            state = state.copy(
+                recognizedDocument = RecognizedDocument(date, kind, sender),
+                isRecognizing = false
+            )
         }
     }
 
@@ -138,14 +201,17 @@ class ArchiveScreenTest {
             populatedState().copy(
                 pendingScanUri = Uri.parse("content://scanner/new-document"),
                 suggestedDocumentName = "Scan.pdf",
-                isRecognizingDate = true
+                isRecognizing = true
             )
         )
         composeRule.setContent {
             DocScannerTheme {
                 TestArchiveScreen(
                     state = dialog.state,
-                    onSavePendingScan = { _, date -> dialog.savedDates += date }
+                    onSavePendingScan = { name, date ->
+                        dialog.savedNames += name
+                        dialog.savedDates += date
+                    }
                 )
             }
         }

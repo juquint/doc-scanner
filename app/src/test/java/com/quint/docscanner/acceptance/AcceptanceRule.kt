@@ -13,7 +13,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.quint.docscanner.ArchiveViewModel
 import com.quint.docscanner.MainActivity
 import com.quint.docscanner.data.ArchiveDatabase
-import com.quint.docscanner.recognition.DocumentDateRecognizer
+import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.TextLine
 import org.junit.Assert.assertEquals
 import org.junit.rules.ExternalResource
@@ -70,10 +70,10 @@ class AcceptanceRule : TestRule {
         val scan = File(temporaryFolder.root, "scan.pdf").apply { writeBytes(samplePdf("Scan")) }
         compose.runOnUiThread {
             val viewModel = ViewModelProvider(compose.activity)[ArchiveViewModel::class.java]
-            val recognizer = DocumentDateRecognizer({
+            val recognizer = DocumentRecognizer({
                 readPages().mapIndexed { i, text -> TextLine(text, 0, i * 60, 900, i * 60 + 40) }
             })
-            ArchiveViewModel::class.java.getDeclaredField("dateRecognizer").apply {
+            ArchiveViewModel::class.java.getDeclaredField("documentRecognizer").apply {
                 isAccessible = true
                 set(viewModel, recognizer)
             }

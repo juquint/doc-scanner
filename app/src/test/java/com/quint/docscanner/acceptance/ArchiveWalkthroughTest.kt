@@ -3,6 +3,7 @@ package com.quint.docscanner.acceptance
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -80,6 +81,49 @@ class ArchiveWalkthroughTest {
         app.waitForText("Electricity bill")
         app.compose.onNodeWithText("Document: 2 Mar 2026", substring = true).assertExists()
         app.screenshot("saved-with-recognized-date")
+    }
+
+    @Test
+    fun scanningAnInvoice_suggestsItsName() {
+        app.openSampleArchive()
+        val page = CompletableDeferred<List<String>>()
+        val invoice = listOf(
+            "Stadtwerke Musterstadt GmbH",
+            "Rechnung Nr. 4711",
+            "Rechnungsdatum: 02.03.2026",
+            "Fällig am 15.03.2026"
+        )
+        app.finishScan { page.await() }
+        app.waitForText("Recognizing name…")
+        app.screenshot("recognizing-name")
+        page.complete(invoice)
+        app.waitForText("2026-03-02 Rechnung Stadtwerke Musterstadt")
+        app.screenshot("suggested-name")
+        app.compose.onNodeWithText("Save").performClick()
+        app.waitForText("Document saved as 2026-03-02 Rechnung Stadtwerke Musterstadt.pdf")
+        app.screenshot("saved-with-suggested-name")
+
+        app.finishScan { invoice }
+        app.waitForText("2026-03-02 Rechnung Stadtwerke Musterstadt (2)")
+        app.screenshot("suggested-name-taken")
+
+        // A taken name the user typed is still refused.
+        app.compose.onNodeWithText("PDF name")
+            .performTextReplacement("2026-03-02 Rechnung Stadtwerke Musterstadt")
+        app.compose.onNodeWithText("Save").performClick()
+        app.compose.waitUntil(10_000) {
+            app.compose.onAllNodesWithText("already exists", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        app.screenshot("typed-name-taken")
+
+        assertEquals(
+            setOf(
+                "Car policy.pdf", "Home contents.pdf",
+                "2026-03-02 Rechnung Stadtwerke Musterstadt.pdf"
+            ),
+            app.archive.fileNames("Insurance")
+        )
     }
 
     @Test
