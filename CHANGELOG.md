@@ -4,6 +4,8 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+## 1.0.0 - 2026-12-23
+
 ### Neu
 
 - Dokumente mit der Kamera scannen oder aus der Galerie übernehmen und als PDF speichern
