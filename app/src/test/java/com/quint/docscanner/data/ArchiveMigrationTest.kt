@@ -20,25 +20,30 @@ class ArchiveMigrationTest {
         ArchiveDatabase::class.java
     )
 
+    // The full path, because on Windows Room does not find a bare name in a path with backslashes.
+    private val database: String
+        get() = InstrumentationRegistry.getInstrumentation().targetContext
+            .getDatabasePath("migration-test.db").path
+
     @Test
     fun from1To2_keepsDocumentsAndTakesTimestampsFromTheFile() {
-        helper.createDatabase(DATABASE, 1).use(::insertVersion1Documents)
+        helper.createDatabase(database, 1).use(::insertVersion1Documents)
 
-        helper.runMigrationsAndValidate(DATABASE, 2, true, MIGRATION_1_2).use { db ->
+        helper.runMigrationsAndValidate(database, 2, true, MIGRATION_1_2).use { db ->
             assertVersion1DocumentsSurvived(db)
         }
     }
 
     @Test
     fun from2To3_keepsDocumentsAndStartsWithoutFolderColors() {
-        helper.createDatabase(DATABASE, 2).use { db ->
+        helper.createDatabase(database, 2).use { db ->
             db.execSQL(
                 "INSERT INTO document_metadata VALUES " +
                     "(7, 'archive', 'scan', 'Scan.pdf', 'Letters', 20000, 300, 0, 400, 50)"
             )
         }
 
-        helper.runMigrationsAndValidate(DATABASE, 3, true, MIGRATION_2_3).use { db ->
+        helper.runMigrationsAndValidate(database, 3, true, MIGRATION_2_3).use { db ->
             assertEquals(
                 listOf("7|archive|scan|Scan.pdf|Letters|20000|300|0|400|50"),
                 documents(db)
@@ -49,9 +54,9 @@ class ArchiveMigrationTest {
 
     @Test
     fun from1To3_keepsDocuments() {
-        helper.createDatabase(DATABASE, 1).use(::insertVersion1Documents)
+        helper.createDatabase(database, 1).use(::insertVersion1Documents)
 
-        helper.runMigrationsAndValidate(DATABASE, 3, true, MIGRATION_1_2, MIGRATION_2_3).use { db ->
+        helper.runMigrationsAndValidate(database, 3, true, MIGRATION_1_2, MIGRATION_2_3).use { db ->
             assertVersion1DocumentsSurvived(db)
         }
     }
@@ -82,9 +87,5 @@ class ArchiveMigrationTest {
                 add((0 until cursor.columnCount).joinToString("|") { "${cursor.getString(it)}" })
             }
         }
-    }
-
-    private companion object {
-        const val DATABASE = "migration-test.db"
     }
 }
