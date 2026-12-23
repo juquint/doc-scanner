@@ -4,6 +4,12 @@ An Android app that scans paper documents to PDF and files them in folders the u
 
 ## Language
 
+### Filing documents
+
+**Archive**:
+The directory the user has chosen to hold all their folders and PDFs.
+_Avoid_: Library, root, storage
+
 ### Verifying changes
 
 **Acceptance check**:
@@ -13,3 +19,7 @@ _Avoid_: Testing (on its own), manual test, QA
 **Regression test**:
 A permanent automated test that pins down behaviour an issue introduced or fixed. It outlives the issue, unlike the **Acceptance check**.
 _Avoid_: Testing (on its own), check
+
+**Sample archive**:
+A fixed, invented **Archive** that every **Acceptance check** starts from. It never contains real documents.
+_Avoid_: Test data, fixtures, demo archive
