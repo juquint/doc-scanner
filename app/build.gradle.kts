@@ -70,6 +70,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     sourceSets {
         // MigrationTestHelper reads the exported schemas from the assets.
