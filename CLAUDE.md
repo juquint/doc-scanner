@@ -22,6 +22,12 @@ Every PR is built, tested and linted by `.github/workflows/ci.yml`, unless it ch
 
 A change to the database schema needs a migration and a test for it in `ArchiveMigrationTest`.
 
+### Branch names
+
+Name a branch `<type>/<slug>`: the type is the commit type of the change (`feat`, `fix`, `docs`, `ci`, `chore`, …), the slug two to five English words in kebab-case that say what changes, as in `feat/recognise-document-date`. Each PR gets its own branch, created from the latest `origin/main`; follow-ups to an open PR go on that PR's branch.
+
+This holds in cloud sessions too. The user explicitly permits them to create and push such branches in place of the generated `claude/<random-name>` branch the session was assigned. Create the branch before the first commit, once the task is clear. If the push of a named branch is refused, push to the assigned branch and tell the user.
+
 ### Changelog and releases
 
 A PR that changes something the user can notice adds a line under "Unreleased" in `CHANGELOG.md`: in German, from the user's point of view, under `### Neu`, `### Geändert` or `### Behoben`. Do not touch the released sections or set version numbers.
