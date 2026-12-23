@@ -18,7 +18,7 @@ An issue that changes visible behaviour or stored data is done only once it has 
 
 ### Continuous integration
 
-Every PR is built, tested and linted by `.github/workflows/ci.yml`. Do not merge, or call a PR ready to merge, while its run is red or unfinished. GitHub cannot block such a merge on this repo's plan, so this rule is the only gate.
+Every PR is built, tested and linted by `.github/workflows/ci.yml`, unless it changes only `docs/`, `.claude/` or Markdown files in the repo root. Such a PR gets no run and may be merged without one. Do not merge any other PR, or call it ready to merge, while its run is missing, red or unfinished. GitHub cannot block such a merge on this repo's plan, so this rule is the only gate.
 
 A change to the database schema needs a migration and a test for it in `ArchiveMigrationTest`.
 
