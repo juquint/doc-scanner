@@ -4,6 +4,8 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+## 1.1.0 - 2026-12-23
+
 ### Neu
 
 - Die installierte Version steht jetzt unten im Tab „Folders“
