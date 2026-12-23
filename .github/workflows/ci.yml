@@ -1,9 +1,13 @@
 name: CI
 
+# Skipped when every changed file is listed here, because none of them affects the build or tests.
+# Keep both lists the same, and in step with "Continuous integration" in CLAUDE.md.
 on:
   pull_request:
+    paths-ignore: ["docs/**", ".claude/**", "*.md"]
   push:
     branches: [main]
+    paths-ignore: ["docs/**", ".claude/**", "*.md"]
 
 permissions:
   contents: read
