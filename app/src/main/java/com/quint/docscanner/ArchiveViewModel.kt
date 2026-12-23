@@ -322,12 +322,18 @@ class ArchiveViewModel(
             val selected = uiState.selectedFolder
                 ?.let { current -> folders.find { it.name == current.name } }
                 ?: folders.firstOrNull()
-            uiState = ArchiveUiState(
+            val rootName = repository.rootName(rootUri)
+            val documents = loadAllDocuments(rootUri, folders)
+            // Read the state only now: a scan may have returned while the archive was loading.
+            uiState = uiState.copy(
                 rootUri = rootUri,
-                rootName = repository.rootName(rootUri),
+                rootName = rootName,
                 folders = folders,
                 selectedFolder = selected,
-                documents = loadAllDocuments(rootUri, folders),
+                documents = documents,
+                documentBeingRenamed = null,
+                documentBeingEdited = null,
+                documentPendingDeletion = null,
                 searchFilter = currentSearchFilter.copy(
                     folderName = currentSearchFilter.folderName
                         ?.takeIf { name -> folders.any { it.name == name } }

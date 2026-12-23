@@ -83,6 +83,28 @@ class ArchiveViewModelTest {
     }
 
     @Test
+    fun `a scan that returns while the archive is loading is kept`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val documentsRead = CompletableDeferred<Unit>()
+            repository.folders = listOf(insurance)
+            repository.beforeListingDocuments = { documentsRead.await() }
+            repository.root.value = rootUri
+            readPage = { "Rechnung" }
+            val viewModel = viewModel()
+            advanceUntilIdle()
+
+            viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+            advanceUntilIdle()
+            documentsRead.complete(Unit)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.isLoading)
+            assertEquals(insurance, viewModel.uiState.selectedFolder)
+            assertSame(scanUri, viewModel.uiState.pendingScanUri)
+            assertEquals("Rechnung", viewModel.uiState.suggestedScanName(null))
+        }
+
+    @Test
     fun `document date is added once it is recognised`() = runTest(mainDispatcherRule.dispatcher) {
         val viewModel = viewModel()
         advanceUntilIdle()
@@ -434,6 +456,7 @@ class ArchiveViewModelTest {
         override val archiveRootUri: Flow<Uri?> = root
         var folders: List<ArchiveFolder> = emptyList()
         val documents = mutableMapOf<String, List<ArchiveDocument>>()
+        var beforeListingDocuments: suspend () -> Unit = {}
         var saveFailure: Exception? = null
         var renameFailure: Exception? = null
         var deleteFailure: Exception? = null
@@ -468,8 +491,13 @@ class ArchiveViewModelTest {
             }
         }
 
-        override suspend fun listDocuments(rootUri: Uri, folder: ArchiveFolder) =
-            documents[folder.name].orEmpty()
+        override suspend fun listDocuments(
+            rootUri: Uri,
+            folder: ArchiveFolder
+        ): List<ArchiveDocument> {
+            beforeListingDocuments()
+            return documents[folder.name].orEmpty()
+        }
 
         override suspend fun savePdf(
             sourceUri: Uri,
