@@ -91,6 +91,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.RESULT_FORMAT_JPEG
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.RESULT_FORMAT_PDF
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.SCANNER_MODE_FULL
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
@@ -99,6 +100,8 @@ import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.recognition.DocumentDateRecognizer
+import com.quint.docscanner.recognition.MlKitPageTextReader
 import com.quint.docscanner.ui.theme.DocScannerTheme
 import java.time.Instant
 import java.time.LocalDate
@@ -144,14 +147,15 @@ class MainActivity : ComponentActivity() {
             archiveViewModel.showMessage("The scanner did not return a PDF")
             return@registerForActivityResult
         }
-        archiveViewModel.prepareScannedPdf(pdfUri)
+        archiveViewModel.prepareScannedPdf(pdfUri, result.pages.orEmpty().map { it.imageUri })
     }
 
     private val scanner by lazy {
         val options = GmsDocumentScannerOptions.Builder()
             .setGalleryImportAllowed(true)
             .setPageLimit(50)
-            .setResultFormats(RESULT_FORMAT_PDF)
+            // The PDF is what gets saved. The page images are for recognising the document date.
+            .setResultFormats(RESULT_FORMAT_PDF, RESULT_FORMAT_JPEG)
             .setScannerMode(SCANNER_MODE_FULL)
             .build()
         GmsDocumentScanning.getClient(options)
@@ -161,7 +165,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         archiveViewModel = ViewModelProvider(
             this,
-            ArchiveViewModel.Factory(ArchiveRepository(applicationContext))
+            ArchiveViewModel.Factory(
+                ArchiveRepository(applicationContext),
+                DocumentDateRecognizer(MlKitPageTextReader(applicationContext))
+            )
         )[ArchiveViewModel::class.java]
         enableEdgeToEdge()
 
@@ -1126,8 +1133,15 @@ private fun DocumentNameDialog(
         state.pendingScanUri,
         state.documentBeingRenamed?.uri
     ) { mutableStateOf(state.suggestedDocumentName.orEmpty()) }
-    var documentDate by rememberSaveable(state.pendingScanUri) {
-        mutableStateOf(state.pendingDocumentDate)
+    // The recognised date arrives while the dialog is open. Once the user has picked or cleared a
+    // date, theirs counts.
+    var chosenDate by rememberSaveable(state.pendingScanUri) { mutableStateOf<LocalDate?>(null) }
+    var hasChosenDate by rememberSaveable(state.pendingScanUri) { mutableStateOf(false) }
+    val documentDate = if (hasChosenDate) chosenDate else state.pendingDocumentDate
+    val isRecognizingDate = state.isRecognizingDate && !hasChosenDate
+    fun chooseDate(date: LocalDate?) {
+        chosenDate = date
+        hasChosenDate = true
     }
     var datePickerOpen by rememberSaveable { mutableStateOf(false) }
 
@@ -1156,13 +1170,14 @@ private fun DocumentNameDialog(
                         Button(onClick = { datePickerOpen = true }, enabled = !busy) {
                             Icon(Icons.Default.CalendarMonth, null)
                             Text(
-                                documentDate?.format(DISPLAY_DATE_FORMAT) ?: "Set document date",
+                                documentDate?.format(DISPLAY_DATE_FORMAT)
+                                    ?: if (isRecognizingDate) "Recognizing date…" else "Set document date",
                                 modifier = Modifier.padding(start = 6.dp)
                             )
                         }
                         if (documentDate != null) {
                             TextButton(
-                                onClick = { documentDate = null },
+                                onClick = { chooseDate(null) },
                                 enabled = !busy
                             ) { Text("No date") }
                         }
@@ -1194,7 +1209,7 @@ private fun DocumentNameDialog(
         SingleDatePickerDialog(
             initialDate = documentDate ?: LocalDate.now(),
             onSelected = {
-                documentDate = it
+                chooseDate(it)
                 datePickerOpen = false
             },
             onDismiss = { datePickerOpen = false }

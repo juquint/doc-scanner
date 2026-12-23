@@ -4,8 +4,14 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+### Neu
+
+- Nach dem Scannen erkennt die App, wann ein Dokument ausgestellt wurde, und trägt das als Dokumentdatum ein. Das passiert nur auf dem Handy, und du kannst das Datum vor dem Speichern ändern
+
 ### Geändert
 
+- Erkennt die App nach dem Scannen kein Datum, bleibt das Dokumentdatum leer. Bisher stand dort das heutige Datum
+- Die App ist durch die Texterkennung etwa 20 MB größer
 - Die App hat keinen Internetzugriff mehr und kann deine Dokumente nirgendwohin senden
 - Dokumentnamen, Dokumentdaten und Ordnerfarben landen nicht mehr im Google-Cloud-Backup. Bei der direkten Übertragung auf ein neues Handy ziehen sie ab Android 9 weiterhin mit um
 

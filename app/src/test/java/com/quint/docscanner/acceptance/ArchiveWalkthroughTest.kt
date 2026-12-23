@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -53,6 +54,40 @@ class ArchiveWalkthroughTest {
         app.waitForText("Claim letter")
 
         assertArrayEquals(samplePdf("Scan"), app.archive.file("Insurance/Claim letter.pdf").readBytes())
+    }
+
+    @Test
+    fun scanningAnInvoice_filesItUnderItsInvoiceDate() {
+        app.openSampleArchive()
+        val page = CompletableDeferred<List<String>>()
+        app.finishScan { page.await() }
+        app.waitForText("Recognizing date…")
+        app.screenshot("recognizing-date")
+        app.compose.onNodeWithText("PDF name").performTextReplacement("Electricity bill")
+
+        page.complete(
+            listOf(
+                "Stadtwerke Musterstadt",
+                "Fällig am 15.03.2026",
+                "Rechnungsdatum: 02.03.2026",
+                "Lieferzeitraum 01.01.2026 - 31.01.2026"
+            )
+        )
+        app.waitForText("2 Mar 2026")
+        app.screenshot("recognized-date")
+        app.compose.onNodeWithText("Save").performClick()
+
+        app.waitForText("Electricity bill")
+        app.compose.onNodeWithText("Document: 2 Mar 2026", substring = true).assertExists()
+        app.screenshot("saved-with-recognized-date")
+    }
+
+    @Test
+    fun scanningWithoutADate_leavesTheDateEmpty() {
+        app.openSampleArchive()
+        app.finishScan { listOf("Handwritten note") }
+        app.waitForText("Set document date")
+        app.screenshot("no-date-recognized")
     }
 
     @Test

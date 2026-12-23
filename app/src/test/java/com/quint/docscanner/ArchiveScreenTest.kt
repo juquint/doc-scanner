@@ -1,6 +1,7 @@
 package com.quint.docscanner
 
 import android.net.Uri
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -71,6 +72,84 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText("Save").performClick()
 
         assertEquals("Car insurance 2026", submittedName)
+    }
+
+    @Test
+    fun recognisedDate_isAddedToTheOpenDialogAndSaved() {
+        val dialog = openScanDialog()
+        composeRule.onNodeWithText("Recognizing date…").assertIsDisplayed()
+
+        dialog.recognise(LocalDate.of(2026, 8, 20))
+        composeRule.onNodeWithText("20 Aug 2026").assertIsDisplayed()
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf(LocalDate.of(2026, 8, 20)), dialog.savedDates)
+    }
+
+    @Test
+    fun withoutARecognisedDate_theDateStaysEmpty() {
+        val dialog = openScanDialog()
+
+        dialog.recognise(null)
+        composeRule.onNodeWithText("Set document date").assertIsDisplayed()
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf(null), dialog.savedDates)
+    }
+
+    @Test
+    fun pickedDate_isNotOverwrittenByTheRecognisedOne() {
+        val dialog = openScanDialog()
+        composeRule.onNodeWithText("Recognizing date…").performClick()
+        // The picker opens on today.
+        composeRule.onNodeWithText("OK").performClick()
+
+        dialog.recognise(LocalDate.of(2020, 8, 20))
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf(LocalDate.now()), dialog.savedDates)
+    }
+
+    @Test
+    fun clearedDate_isNotOverwrittenByTheRecognisedOne() {
+        val dialog = openScanDialog()
+        composeRule.onNodeWithText("Recognizing date…").performClick()
+        composeRule.onNodeWithText("OK").performClick()
+        composeRule.onNodeWithText("No date").performClick()
+
+        dialog.recognise(LocalDate.of(2020, 8, 20))
+        composeRule.onNodeWithText("Set document date").assertIsDisplayed()
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf(null), dialog.savedDates)
+    }
+
+    private class ScanDialog(initial: ArchiveUiState) {
+        var state by mutableStateOf(initial)
+        val savedDates = mutableListOf<LocalDate?>()
+
+        fun recognise(date: LocalDate?) {
+            state = state.copy(pendingDocumentDate = date, isRecognizingDate = false)
+        }
+    }
+
+    private fun openScanDialog(): ScanDialog {
+        val dialog = ScanDialog(
+            populatedState().copy(
+                pendingScanUri = Uri.parse("content://scanner/new-document"),
+                suggestedDocumentName = "Scan.pdf",
+                isRecognizingDate = true
+            )
+        )
+        composeRule.setContent {
+            DocScannerTheme {
+                TestArchiveScreen(
+                    state = dialog.state,
+                    onSavePendingScan = { _, date -> dialog.savedDates += date }
+                )
+            }
+        }
+        return dialog
     }
 
     @Test
