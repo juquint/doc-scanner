@@ -351,7 +351,7 @@ class ArchiveRepository(
         }
 
         if (renamedTarget.uri != original.uri) {
-            metadataDao.update(
+            metadataDao.updateReplacing(
                 existing.copy(
                     documentUri = renamedTarget.uri.toString(),
                     name = renamedName,

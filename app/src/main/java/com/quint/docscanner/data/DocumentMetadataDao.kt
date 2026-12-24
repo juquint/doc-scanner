@@ -27,6 +27,10 @@ interface DocumentMetadataDao {
     @Update
     suspend fun update(entity: DocumentMetadataEntity)
 
+    /** For a document with a new URI. Another row with it is left over, as in [insertReplacing]. */
+    @Update(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun updateReplacing(entity: DocumentMetadataEntity)
+
     @Query("DELETE FROM document_metadata WHERE id = :id")
     suspend fun deleteById(id: Long)
 

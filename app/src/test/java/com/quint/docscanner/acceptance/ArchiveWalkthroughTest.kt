@@ -184,6 +184,25 @@ class ArchiveWalkthroughTest {
     }
 
     @Test
+    fun aDocumentRenamedLikeOneDeletedOutsideTheApp_keepsItsOwnDetails() {
+        app.openSampleArchive()
+        saveScanAs("Musterfunk", "Letter", listOf("Rechnung", "Rechnungsdatum: 02.03.2026"))
+        saveScanAs("Musterwerke", "Notice", listOf("Kündigung", "Datum: 05.04.2026"))
+        app.archive.file("Insurance/Letter.pdf").delete()
+
+        app.compose.onNodeWithContentDescription("More options for Notice.pdf").performClick()
+        app.compose.onNodeWithText("Rename").performClick()
+        app.compose.onNodeWithText("PDF name").performTextReplacement("Letter")
+        app.compose.onNode(hasText("Rename") and hasClickAction()).performClick()
+        app.waitForText("Document renamed to Letter.pdf")
+
+        val document = app.document("Letter.pdf")
+        assertEquals(LocalDate.of(2026, 4, 5), document.documentDate)
+        assertEquals("Kündigung", document.kind)
+        assertEquals("Musterwerke", document.sender)
+    }
+
+    @Test
     fun turningThePhone_keepsWhatWasTypedAlsoFromALateResult() {
         app.openSampleArchive()
         val page = CompletableDeferred<List<String>>()
