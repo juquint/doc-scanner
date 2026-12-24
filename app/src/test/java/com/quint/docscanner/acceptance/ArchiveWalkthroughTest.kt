@@ -36,7 +36,7 @@ class ArchiveWalkthroughTest {
         app.screenshot("rename-dialog")
         app.compose.onNodeWithText("PDF name").performTextReplacement("Car policy 2026")
         app.compose.onNode(hasText("Rename") and hasClickAction()).performClick()
-        app.waitForText("Car policy 2026")
+        app.waitForText("Document renamed to Car policy 2026.pdf")
 
         assertEquals(
             setOf("Car policy 2026.pdf", "Home contents.pdf"),
@@ -51,7 +51,7 @@ class ArchiveWalkthroughTest {
         app.compose.onNodeWithText("PDF name").performTextReplacement("Claim letter")
         app.screenshot("save-scan")
         app.compose.onNodeWithText("Save").performClick()
-        app.waitForText("Claim letter")
+        app.waitForText("Document saved as Claim letter.pdf")
 
         assertArrayEquals(samplePdf("Scan"), app.archive.file("Insurance/Claim letter.pdf").readBytes())
     }
@@ -77,7 +77,7 @@ class ArchiveWalkthroughTest {
         app.screenshot("recognized-date")
         app.compose.onNodeWithText("Save").performClick()
 
-        app.waitForText("Electricity bill")
+        app.waitForText("Document saved as Electricity bill.pdf")
         app.compose.onNodeWithText("Document: 2 Mar 2026", substring = true).assertExists()
         app.screenshot("saved-with-recognized-date")
     }
