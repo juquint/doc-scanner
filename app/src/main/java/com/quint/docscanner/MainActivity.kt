@@ -61,6 +61,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -90,6 +94,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.platform.LocalResources
@@ -458,6 +463,7 @@ fun ArchiveScreen(
     )
     DocumentDetailsDialog(
         document = state.documentBeingEdited,
+        documents = state.documents,
         busy = busy,
         onSave = onUpdateDocumentDetails,
         onCancel = onCancelEditDetails
@@ -1238,9 +1244,12 @@ private fun DocumentNameDialog(
     ) { mutableStateOf<String?>(null) }
     var typedKind by rememberSaveable(state.pendingScanUri) { mutableStateOf<String?>(null) }
     var typedSender by rememberSaveable(state.pendingScanUri) { mutableStateOf<String?>(null) }
-    val kind = typedKind ?: state.recognizedDocument.kind.orEmpty()
-    val sender = typedSender ?: state.recognizedDocument.sender.orEmpty()
-    val details = DocumentDetails.fromFields(documentDate, kind, sender)
+    val kinds = remember(state.documents) { DetailSelection.ofKinds(state.documents) }
+    val senders = remember(state.documents) { DetailSelection.ofSenders(state.documents) }
+    val kind = typedKind ?: kinds.spellingOf(state.recognizedDocument.kind.orEmpty())
+    val sender = typedSender ?: senders.spellingOf(state.recognizedDocument.sender.orEmpty())
+    val details =
+        DocumentDetails.fromFields(documentDate, kinds.spellingOf(kind), senders.spellingOf(sender))
     val documentName = typedName
         ?: if (isNamingScan) state.suggestedScanName(details) else state.suggestedDocumentName.orEmpty()
     val isRecognizingName = isNamingScan && state.isRecognizing && typedName == null
@@ -1285,6 +1294,7 @@ private fun DocumentNameDialog(
                         DetailField(
                             value = kind,
                             onValueChange = { typedKind = it },
+                            selection = kinds,
                             label = if (state.isRecognizing && typedKind == null) R.string.recognizing_kind
                             else R.string.kind,
                             enabled = !busy
@@ -1292,6 +1302,7 @@ private fun DocumentNameDialog(
                         DetailField(
                             value = sender,
                             onValueChange = { typedSender = it },
+                            selection = senders,
                             label = if (state.isRecognizing && typedSender == null) R.string.recognizing_sender
                             else R.string.sender,
                             enabled = !busy
@@ -1352,24 +1363,67 @@ private fun DocumentNameDialog(
     }
 }
 
+/** Takes any text and offers what is in the [selection]. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DetailField(
     value: String,
     onValueChange: (String) -> Unit,
+    selection: DetailSelection,
     @StringRes label: Int,
     enabled: Boolean
-) = OutlinedTextField(
-    value = value,
-    onValueChange = onValueChange,
-    label = { Text(stringResource(label)) },
-    singleLine = true,
-    enabled = enabled,
-    modifier = Modifier.fillMaxWidth()
-)
+) {
+    var open by remember { mutableStateOf(false) }
+    // A field that is already filled still shows every entry when it is opened.
+    var narrowed by remember { mutableStateOf(false) }
+    val entries = remember(selection, value, narrowed) {
+        if (narrowed) selection.narrowedTo(value) else selection.entries
+    }
+    // With nothing else to choose, the list would only cover the fields below.
+    val isOpen = open && enabled && entries.any { it != value }
+
+    ExposedDropdownMenuBox(
+        expanded = isOpen,
+        onExpandedChange = {
+            open = it
+            narrowed = false
+        }
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = {
+                onValueChange(it)
+                open = true
+                narrowed = true
+            },
+            label = { Text(stringResource(label)) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = isOpen) },
+            singleLine = true,
+            enabled = enabled,
+            modifier = Modifier
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable, enabled)
+                .onFocusChanged { if (!it.isFocused) open = false }
+                .fillMaxWidth()
+        )
+        ExposedDropdownMenu(expanded = isOpen, onDismissRequest = { open = false }) {
+            entries.forEach { entry ->
+                DropdownMenuItem(
+                    text = { Text(entry) },
+                    onClick = {
+                        onValueChange(entry)
+                        open = false
+                    },
+                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun DocumentDetailsDialog(
     document: ArchiveDocument?,
+    documents: List<ArchiveDocument>,
     busy: Boolean,
     onSave: (DocumentDetails) -> Unit,
     onCancel: () -> Unit
@@ -1379,6 +1433,8 @@ private fun DocumentDetailsDialog(
     var documentDate by rememberSaveable(document.uri) { mutableStateOf(document.documentDate) }
     var kind by rememberSaveable(document.uri) { mutableStateOf(document.kind.orEmpty()) }
     var sender by rememberSaveable(document.uri) { mutableStateOf(document.sender.orEmpty()) }
+    val kinds = remember(documents) { DetailSelection.ofKinds(documents) }
+    val senders = remember(documents) { DetailSelection.ofSenders(documents) }
     var datePickerOpen by rememberSaveable { mutableStateOf(false) }
 
     AlertDialog(
@@ -1428,13 +1484,23 @@ private fun DocumentDetailsDialog(
                         )
                     }
                 }
-                DetailField(kind, onValueChange = { kind = it }, label = R.string.kind, enabled = !busy)
-                DetailField(sender, onValueChange = { sender = it }, label = R.string.sender, enabled = !busy)
+                DetailField(kind, { kind = it }, kinds, label = R.string.kind, enabled = !busy)
+                DetailField(sender, { sender = it }, senders, label = R.string.sender, enabled = !busy)
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSave(DocumentDetails.fromFields(documentDate, kind, sender)) },
+                onClick = {
+                    // Not the spelling of this document itself, or it could never be corrected.
+                    val others = documents.filter { it.uri != document.uri }
+                    onSave(
+                        DocumentDetails.fromFields(
+                            documentDate,
+                            DetailSelection.ofKinds(others).spellingOf(kind),
+                            DetailSelection.ofSenders(others).spellingOf(sender)
+                        )
+                    )
+                },
                 enabled = !busy
             ) {
                 Text(stringResource(R.string.save))

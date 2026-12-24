@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CompletableDeferred
@@ -267,6 +268,95 @@ class ArchiveWalkthroughTest {
         app.compose.onNodeWithText("Art").performTextReplacement("Versicherungsschein")
         app.compose.onNodeWithText("Absender").performTextReplacement("Musterversicherung")
         app.screenshot("details-german")
+    }
+
+    @Test
+    fun enteredKindAndSender_areOfferedForTheNextDocument() {
+        app.openSampleArchive()
+        app.finishScan { listOf("Spendenbrief") }
+        app.waitForText("Kind")
+        app.compose.onNodeWithText("Kind").assertTextEquals("Kind", "").performClick()
+        app.compose.onNodeWithText("Abrechnung").assertIsDisplayed()
+        app.compose.onNodeWithText("Spendenbrief").assertDoesNotExist()
+        app.screenshot("selection-kinds")
+        app.compose.onNodeWithText("Kind").performTextReplacement("rechn")
+        app.compose.onNodeWithText("Beitragsrechnung").assertIsDisplayed()
+        app.compose.onNodeWithText("Quittung").assertDoesNotExist()
+        app.screenshot("selection-kinds-narrowed")
+        app.compose.onNodeWithText("Kind").performTextReplacement("Spendenbrief")
+        app.compose.onNodeWithText("Sender").performTextReplacement("Musterhilfe")
+        app.screenshot("selection-none-matches")
+        app.compose.onNodeWithText("Save").performClick()
+        app.waitForText("Document saved as Spendenbrief Musterhilfe.pdf")
+
+        // The app offers the new kind, but does not recognise it.
+        app.finishScan { listOf("Spendenbrief") }
+        app.waitForText("Kind")
+        app.compose.onNodeWithText("Kind").assertTextEquals("Kind", "").performTextReplacement(" SPENDEN")
+        app.compose.onNodeWithText("Spendenbrief").performClick()
+        app.compose.onNodeWithText("Sender").performClick()
+        app.compose.onNodeWithText("Musterhilfe").assertIsDisplayed()
+        app.screenshot("selection-senders")
+        app.compose.onNodeWithText("Sender").performTextReplacement("musterHILFE ")
+        app.compose.onNodeWithText("PDF name").assertTextContains("Spendenbrief Musterhilfe (2)")
+        app.compose.onNodeWithText("PDF name").performTextReplacement("Second letter")
+        app.compose.onNodeWithText("Save").performClick()
+        app.waitForText("Document saved as Second letter.pdf")
+        assertEquals("Spendenbrief", app.document("Second letter.pdf").kind)
+        assertEquals("Musterhilfe", app.document("Second letter.pdf").sender)
+
+        openDetails("Car policy.pdf")
+        app.compose.onNodeWithText("Kind").performTextReplacement("versicherung")
+        app.screenshot("selection-in-details")
+        app.compose.onNodeWithText("Versicherungsschein").performClick()
+        app.compose.onNodeWithText("Sender").performClick()
+        app.compose.onNodeWithText("Musterhilfe").performClick()
+        saveDetails()
+        assertEquals("Versicherungsschein", app.document("Car policy.pdf").kind)
+        assertEquals("Musterhilfe", app.document("Car policy.pdf").sender)
+    }
+
+    @Test
+    fun aKindOfTheUsersOwn_leavesTheSelectionWithItsLastDocument() {
+        app.openSampleArchive()
+        listOf("Car policy.pdf", "Home contents.pdf").forEach {
+            openDetails(it)
+            app.compose.onNodeWithText("Kind").performTextReplacement("Spendenbrief")
+            saveDetails()
+        }
+
+        openDetails("Car policy.pdf")
+        app.compose.onNodeWithText("Kind").performTextReplacement("Rechnung")
+        saveDetails()
+        assertEquals(1, timesOffered("Spendenbrief"))
+
+        app.compose.onNodeWithContentDescription("More options for Home contents.pdf").performClick()
+        app.compose.onNodeWithText("Delete").performClick()
+        app.compose.onNode(hasText("Delete") and hasClickAction()).performClick()
+        app.waitForText("Document deleted")
+        assertEquals(0, timesOffered("Spendenbrief"))
+    }
+
+    /** How often the selection for a new scan lists [kind]. */
+    private fun timesOffered(kind: String): Int {
+        app.finishScan()
+        app.waitForText("Kind")
+        app.compose.onNodeWithText("Kind").performTextInput(kind.take(5))
+        val offered = app.compose.onAllNodesWithText(kind).fetchSemanticsNodes().size
+        app.compose.onNodeWithText("Cancel").performClick()
+        return offered
+    }
+
+    @Test
+    @Config(qualifiers = "+de-rDE")
+    fun inGerman_theSelectionOffersTheSameKinds() {
+        app.openSampleArchive()
+        app.finishScan()
+        app.waitForText("Art")
+        app.compose.onNodeWithText("Art").performTextReplacement("kündig")
+        app.screenshot("selection-german")
+        app.compose.onNodeWithText("Kündigung").performClick()
+        app.compose.onNodeWithText("Art").assertTextContains("Kündigung")
     }
 
     @Test

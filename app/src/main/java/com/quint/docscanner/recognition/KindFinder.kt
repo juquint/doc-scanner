@@ -106,6 +106,9 @@ private val KINDS: List<Pair<String, Regex>> = listOf(
     "Rechnung" to term("""\w*(?<!ab|be|an|um|ver)rechnung|invoice""")
 )
 
+/** The fixed list. The user can enter other kinds, but only these are recognised. */
+val RECOGNIZED_KINDS: List<String> = KINDS.map { (kind, _) -> kind }
+
 private val MORE_SPECIFIC = mapOf(
     "Mietvertrag" to "Vertrag",
     "Arbeitsvertrag" to "Vertrag",

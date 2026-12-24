@@ -9,6 +9,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 - Nach dem Scannen gibt es eigene Felder für Dokumentdatum, Art und Absender. Die App füllt sie mit dem, was sie erkennt, und du kannst jedes einzeln ändern oder leeren. Der Name setzt sich daraus zusammen. Gibst du einen eigenen Namen ein, bleibt er, bis du ihn zurücksetzt
 - Datum, Art und Absender werden mit dem Dokument gespeichert, auch wenn du es umbenennst. Bei deinen bisherigen Dokumenten sind Art und Absender leer
 - Unter „Details bearbeiten“ kannst du jetzt neben dem Dokumentdatum auch Art und Absender ansehen, ändern und leeren, zum Beispiel um ältere Dokumente zu ergänzen. Der Dateiname bleibt dabei gleich
+- Die Felder für Art und Absender bieten eine Auswahl an, die beim Tippen kürzer wird: die üblichen Arten und alles, was du bei deinen Dokumenten schon verwendest. Du kannst weiterhin auch etwas anderes eingeben. Groß- und Kleinschreibung übernimmt die App vom vorhandenen Eintrag
 - In den Einstellungen kannst du unter „Darstellung“ wählen, ob die App hell oder dunkel ist. Ohne Auswahl richtet sie sich weiter nach deinem Handy
 
 ### Behoben

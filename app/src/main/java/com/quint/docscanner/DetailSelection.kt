@@ -1,0 +1,31 @@
+package com.quint.docscanner
+
+import com.quint.docscanner.data.ArchiveDocument
+import com.quint.docscanner.recognition.RECOGNIZED_KINDS
+import java.text.Collator
+import java.util.Locale
+
+/** What the field for a kind or a sender offers: [entries] in alphabetical order, each only once. */
+class DetailSelection private constructor(val entries: List<String>) {
+    fun narrowedTo(input: String): List<String> =
+        entries.filter { it.contains(input.trim(), ignoreCase = true) }
+
+    /** The entry that [input] matches apart from case and spaces around it, or [input] as it is. */
+    fun spellingOf(input: String): String =
+        entries.firstOrNull { it.equals(input.trim(), ignoreCase = true) } ?: input
+
+    companion object {
+        /** The fixed list and every kind in use. */
+        fun ofKinds(documents: List<ArchiveDocument>) =
+            of(RECOGNIZED_KINDS + documents.mapNotNull { it.kind })
+
+        /** Every sender in use. */
+        fun ofSenders(documents: List<ArchiveDocument>) = of(documents.mapNotNull { it.sender })
+
+        /** Of spellings that differ only in case, the first of [names] counts. */
+        private fun of(names: List<String>) = DetailSelection(
+            // Kinds are German, and English sorts umlauts the same way.
+            names.distinctBy { it.lowercase(Locale.ROOT) }.sortedWith(Collator.getInstance(Locale.GERMAN))
+        )
+    }
+}
