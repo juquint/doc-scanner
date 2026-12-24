@@ -31,7 +31,7 @@ class LanguageWalkthroughTest {
     fun choosingGermanBeforeAnArchive_translatesTheApp() {
         app.waitForText("Set up your archive")
         clickIcon("Settings")
-        app.compose.onNodeWithText("System").assertIsSelected()
+        app.compose.onNode(option("System", R.string.language)).assertIsSelected()
         app.compose.onNodeWithText("Deutsch").performClick()
         assertEquals("de", localeManager.applicationLocales.toLanguageTags())
         app.deliverLanguageChange()
@@ -46,7 +46,7 @@ class LanguageWalkthroughTest {
         app.compose.onNodeWithText("Meine Dokumente").assertIsDisplayed()
 
         clickIcon("Einstellungen")
-        app.compose.onNodeWithText("System").performClick()
+        app.compose.onNode(option("System", R.string.language)).performClick()
         assertTrue(localeManager.applicationLocales.isEmpty)
         app.deliverLanguageChange()
         clickIcon("Back")

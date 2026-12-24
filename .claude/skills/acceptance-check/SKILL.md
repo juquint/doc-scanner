@@ -14,6 +14,7 @@ Write down each behaviour the issue asks for, plus the neighbouring behaviour th
 - the system folder picker, opening a PDF in another app, the ML Kit scanner itself
 - gestures, the on-screen keyboard, speed, permissions surviving a restart
 - Android applying a chosen app language, and the match with its own settings
+- Android applying a chosen light or dark appearance, and the start window
 
 Done when every requirement in the issue is on the list.
 
@@ -26,6 +27,7 @@ Write the walkthrough as a test in `app/src/test/java/com/quint/docscanner/accep
 - `screenshot("name")` writes `app/build/acceptance/name.png`
 - `text(R.string.x)` returns a text in the app's current language
 - `deliverLanguageChange()` recreates the activity in the language the app has chosen, which Android would do itself
+- `deliverAppearanceChange()` does the same for light and dark, and `isScreenLight()` tells which one is on screen
 - `archive` gives access to the files on disk, so assert on them as well as on the screen
 
 Extend the sample archive in `SampleArchive` when a change needs other data. Its contents are always invented.
