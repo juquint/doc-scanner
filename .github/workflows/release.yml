@@ -47,11 +47,12 @@ jobs:
       - name: Set version and changelog
         env:
           BUMP: ${{ inputs.bump }}
-          SUFFIX: ${{ inputs.trial && '-trial' || '' }}
+          TRIAL: ${{ inputs.trial }}
         run: |
           # A trial needs no changelog entries, so it gets only the version.
           NOTES=(--notes "$RUNNER_TEMP/notes.md")
-          if [ -n "$SUFFIX" ]; then NOTES=(); fi
+          SUFFIX=
+          if [ "$TRIAL" = true ]; then NOTES=(); SUFFIX=-trial; fi
           VERSION=$(python3 scripts/release.py "$BUMP" "${NOTES[@]}") || { echo "$VERSION"; exit 1; }
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "TAG=v$VERSION" >> "$GITHUB_ENV"

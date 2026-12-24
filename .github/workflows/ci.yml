@@ -69,4 +69,11 @@ jobs:
           distribution: temurin
           java-version: 25
           cache: gradle
+          # This file in the list gives the job a cache of its own. With a shared one, the job that
+          # ends first would save it without the libraries that only the other needs.
+          cache-dependency-path: |
+            **/*.gradle*
+            **/gradle-wrapper.properties
+            gradle/libs.versions.toml
+            .github/workflows/ci.yml
       - run: ./gradlew assembleRelease

@@ -1,6 +1,5 @@
 import contextlib
 import io
-import os
 import pathlib
 import tempfile
 import unittest
@@ -44,10 +43,7 @@ class ReleaseChangelogTest(unittest.TestCase):
 class TrialTest(unittest.TestCase):
     def test_without_notes_only_prints_the_version(self):
         changelog = "# Changelog\n\n## Unreleased\n\n## 1.0.0 - 2026-12-24\n\n- A\n"
-        with tempfile.TemporaryDirectory() as directory:
-            before = os.getcwd()
-            os.chdir(directory)
-            self.addCleanup(os.chdir, before)
+        with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
             path = pathlib.Path("CHANGELOG.md")
             path.write_text(changelog, encoding="utf-8")
             output = io.StringIO()
