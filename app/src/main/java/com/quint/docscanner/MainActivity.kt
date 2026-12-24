@@ -91,7 +91,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -138,7 +137,8 @@ class MainActivity : ComponentActivity() {
             archiveViewModel.showMessage(
                 failureText(
                     R.string.failed_retain_access,
-                    error.message ?: UiText(R.string.cause_permission_denied)
+                    error,
+                    R.string.cause_permission_denied
                 )
             )
         }
@@ -212,7 +212,7 @@ class MainActivity : ComponentActivity() {
                     onDateFilterChange = archiveViewModel::updateDateFilter,
                     language = language,
                     onLanguageChange = {
-                        it.apply(this)
+                        it.saveAsAppLanguage(this)
                         language = it
                     },
                     onMessageShown = archiveViewModel::messageShown
@@ -236,6 +236,8 @@ class MainActivity : ComponentActivity() {
         archiveViewModel.showMessage(UiText(R.string.scanner_opening))
         scanner.getStartScanIntent(this)
             .addOnSuccessListener { intentSender ->
+                // Recreated meanwhile, for example by a change of language. Launching would crash.
+                if (isDestroyed) return@addOnSuccessListener
                 scannerLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
             }
             .addOnFailureListener { error ->
@@ -243,7 +245,8 @@ class MainActivity : ComponentActivity() {
                 archiveViewModel.showMessage(
                     failureText(
                         R.string.failed_open_scanner,
-                        error.message ?: UiText(R.string.cause_unknown)
+                        error,
+                        R.string.cause_unknown
                     )
                 )
             }
@@ -1091,7 +1094,13 @@ private fun FolderContent(
                             modifier = Modifier.padding(top = 14.dp)
                         )
                         Text(
-                            pluralStringResource(R.plurals.document_count, count, count),
+                            // Not a plural resource: Android would pick its form by the phone's language,
+                            // even where the texts fall back to English.
+                            stringResource(
+                                if (count == 1) R.string.document_count_one
+                                else R.string.document_count_other,
+                                count
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -20,8 +20,9 @@ class DateFormats(resources: Resources) {
      */
     val locale: Locale = Locale.forLanguageTag(resources.getString(R.string.language_tag)).let { language ->
         val phoneLocales = resources.configuration.locales
+        // A language chosen for the app comes first there, but without a region.
         (0 until phoneLocales.size()).map(phoneLocales::get)
-            .firstOrNull { it.language == language.language }
+            .firstOrNull { it.language == language.language && it.country.isNotEmpty() }
             ?: language
     }
     private val date = DateTimeFormatter.ofPattern(resources.getString(R.string.date_pattern), locale)

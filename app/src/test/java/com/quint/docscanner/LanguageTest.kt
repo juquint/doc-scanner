@@ -27,6 +27,17 @@ class LanguageTest {
         assertEquals("Documents", documentsTab("fr-FR,ja-JP"))
     }
 
+    @Test
+    fun `dates keep the region of the phone when the app's language is chosen`() {
+        // Android puts the chosen language, which has no region, in front of the phone's languages.
+        assertEquals("en-GB", dateLocale("en,en-GB"))
+        assertEquals("de-AT", dateLocale("de,fr-FR,de-AT"))
+        assertEquals("en", dateLocale("en,de-DE"))
+    }
+
+    private fun dateLocale(languages: String) =
+        DateFormats(contextFor(languages).resources).locale.toLanguageTag()
+
     private fun documentsTab(phoneLanguages: String) =
         contextFor(phoneLanguages).getString(R.string.documents)
 }

@@ -14,7 +14,7 @@ enum class AppLanguage(private val tag: String?) {
     ENGLISH("en");
 
     /** Android recreates the activity if this changes the language. */
-    fun apply(context: Context) {
+    fun saveAsAppLanguage(context: Context) {
         context.getSystemService(LocaleManager::class.java).applicationLocales =
             if (tag == null) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(tag)
     }

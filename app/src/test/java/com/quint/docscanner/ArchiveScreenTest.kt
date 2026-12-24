@@ -471,6 +471,18 @@ class ArchiveScreenTest {
         composeRule.onAllNodesWithText("3 Dec 2026").assertCountEquals(2)
     }
 
+    @Test
+    @Config(qualifiers = "+fr-rFR")
+    fun onAFrenchPhone_countsUseTheEnglishPlural() {
+        composeRule.setContent {
+            DocScannerTheme { TestArchiveScreen(state = stateWithDates()) }
+        }
+        composeRule.onNodeWithText("Folders").performClick()
+        composeRule.onNodeWithText("1 document").assertIsDisplayed()
+        // French uses the singular for 0.
+        composeRule.onNodeWithText("0 documents").assertIsDisplayed()
+    }
+
     private fun stateWithDates() = populatedState().copy(
         folders = listOf(ArchiveFolder("Insurance"), ArchiveFolder("Taxes")),
         documents = listOf(

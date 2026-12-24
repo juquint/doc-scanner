@@ -11,7 +11,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveDataSource
-import com.quint.docscanner.data.ArchiveException
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.FolderColor
@@ -358,7 +357,7 @@ class ArchiveViewModel(
             uiState = uiState.copy(
                 isLoading = false,
                 archiveLoadFailed = true,
-                message = failureText(R.string.failed_open_archive, causeOf(error))
+                message = failureText(R.string.failed_open_archive, error)
             )
         }
     }
@@ -370,15 +369,11 @@ class ArchiveViewModel(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            uiState = uiState.copy(message = failureText(whatFailed, causeOf(error)))
+            uiState = uiState.copy(message = failureText(whatFailed, error))
         } finally {
             uiState = uiState.copy(isLoading = false)
         }
     }
-
-    private fun causeOf(error: Exception): Any = (error as? ArchiveException)?.text
-        ?: error.message?.takeIf(String::isNotBlank)
-        ?: error.javaClass.simpleName
 
     private suspend fun loadAllDocuments(
         rootUri: Uri,

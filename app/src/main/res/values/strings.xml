@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name" translatable="false">DocScanner</string>
     <string name="error_with_cause" translatable="false">%1$s: %2$s</string>
 
@@ -92,10 +92,9 @@
     <string name="updated_on">Updated %1$s</string>
 
     <!-- Folders -->
-    <plurals name="document_count">
-        <item quantity="one">%1$d document</item>
-        <item quantity="other">%1$d documents</item>
-    </plurals>
+    <!-- Not plurals: Android would pick the form by the phone's language, not by that of the text. -->
+    <string name="document_count_one" tools:ignore="PluralsCandidate">%1$d document</string>
+    <string name="document_count_other" tools:ignore="PluralsCandidate">%1$d documents</string>
     <string name="new_folder">New folder</string>
     <string name="create_folder">Create folder</string>
     <string name="folder_options">More options for folder %1$s</string>
