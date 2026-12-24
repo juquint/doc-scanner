@@ -27,7 +27,7 @@ Something printed on a document that points to its **Sender**, such as a web dom
 _Avoid_: Feature, fingerprint, identifier
 
 **Kind**:
-What a document is, named by one term from a fixed German list, such as "Rechnung" or "Steuerbescheid". A document that matches none has no kind.
+What a document is, named by one term such as "Rechnung" or "Steuerbescheid". The app recognises the terms of a fixed German list, and the user can enter others. A document can have no kind.
 _Avoid_: Type, category, document class
 
 **Suggested name**:
