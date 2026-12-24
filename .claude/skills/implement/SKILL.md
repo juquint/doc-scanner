@@ -11,6 +11,6 @@ Call the Skill tool with "tdd" where possible, at pre-agreed seams.
 
 Run typechecking regularly, single test files regularly, and the full test suite once at the end.
 
-Once done, commit your work on a branch made for this change from the latest `main`.
+Once done, commit your work on the issue's branch (see "Implementation and review" in `CLAUDE.md`).
 
 Then open a PR and follow `docs/agents/review.md` until its review is settled. That review takes the place of one in this session.
