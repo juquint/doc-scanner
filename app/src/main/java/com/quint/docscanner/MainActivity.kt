@@ -85,6 +85,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
@@ -461,20 +462,27 @@ fun ArchiveScreen(
         }
     }
 
-    DocumentNameDialog(
-        state = state,
-        busy = busy,
-        onSavePendingScan = onSavePendingScan,
-        onCancelPendingScan = onCancelPendingScan,
-        onRenameDocument = onRenameDocument,
-        onCancelRename = onCancelRename
-    )
-    DocumentDetailsDialog(
-        state = state,
-        busy = busy,
-        onSave = onUpdateDocumentDetails,
-        onCancel = onCancelEditDetails
-    )
+    // What the user enters in a dialog belongs to one scan or document. With the key, rememberSaveable finds
+    // it again only for that one. Inputs of rememberSaveable are not enough: after Android has ended the
+    // process, it restores the values without comparing them.
+    key(state.pendingScanUri ?: state.documentBeingRenamed?.uri) {
+        DocumentNameDialog(
+            state = state,
+            busy = busy,
+            onSavePendingScan = onSavePendingScan,
+            onCancelPendingScan = onCancelPendingScan,
+            onRenameDocument = onRenameDocument,
+            onCancelRename = onCancelRename
+        )
+    }
+    key(state.documentBeingEdited?.uri) {
+        DocumentDetailsDialog(
+            state = state,
+            busy = busy,
+            onSave = onUpdateDocumentDetails,
+            onCancel = onCancelEditDetails
+        )
+    }
     DeleteDocumentDialog(
         document = state.documentPendingDeletion,
         busy = busy,
@@ -1221,6 +1229,7 @@ private fun folderAccentColor(folderColor: FolderColor): Color {
     }
 }
 
+/** Call it inside a `key` for the scan or document it shows. */
 @Composable
 private fun DocumentNameDialog(
     state: ArchiveUiState,
@@ -1237,20 +1246,17 @@ private fun DocumentNameDialog(
 
     // Date, kind and sender are recognised while the dialog is open. Once the user has changed or
     // cleared one of them, theirs counts. The same goes for the name, until it is reset.
-    var chosenDate by rememberSaveable(state.pendingScanUri) { mutableStateOf<LocalDate?>(null) }
-    var hasChosenDate by rememberSaveable(state.pendingScanUri) { mutableStateOf(false) }
+    var chosenDate by rememberSaveable { mutableStateOf<LocalDate?>(null) }
+    var hasChosenDate by rememberSaveable { mutableStateOf(false) }
     val documentDate = if (hasChosenDate) chosenDate else state.recognizedDocument.date
     val isRecognizingDate = state.isRecognizing && !hasChosenDate
     fun chooseDate(date: LocalDate?) {
         chosenDate = date
         hasChosenDate = true
     }
-    var typedName by rememberSaveable(
-        state.pendingScanUri,
-        state.documentBeingRenamed?.uri
-    ) { mutableStateOf<String?>(null) }
-    val kindInput = rememberSaveable(state.pendingScanUri, saver = DetailInput.Saver) { DetailInput() }
-    val senderInput = rememberSaveable(state.pendingScanUri, saver = DetailInput.Saver) { DetailInput() }
+    var typedName by rememberSaveable { mutableStateOf<String?>(null) }
+    val kindInput = rememberSaveable(saver = DetailInput.Saver) { DetailInput() }
+    val senderInput = rememberSaveable(saver = DetailInput.Saver) { DetailInput() }
     val suggestionSeen = senderInput.typed == null || senderInput.shownBefore.isNotEmpty()
     val kinds = state.kindSelection
     val senders = state.senderSelection
@@ -1461,6 +1467,7 @@ private fun DetailField(
     }
 }
 
+/** Call it inside a `key` for the scan or document it shows. */
 @Composable
 private fun DocumentDetailsDialog(
     state: ArchiveUiState,
@@ -1470,9 +1477,9 @@ private fun DocumentDetailsDialog(
 ) {
     val document = state.documentBeingEdited ?: return
     val dates = dateFormats()
-    var documentDate by rememberSaveable(document.uri) { mutableStateOf(document.documentDate) }
-    var kind by rememberSaveable(document.uri) { mutableStateOf(document.kind.orEmpty()) }
-    var sender by rememberSaveable(document.uri) { mutableStateOf(document.sender.orEmpty()) }
+    var documentDate by rememberSaveable { mutableStateOf(document.documentDate) }
+    var kind by rememberSaveable { mutableStateOf(document.kind.orEmpty()) }
+    var sender by rememberSaveable { mutableStateOf(document.sender.orEmpty()) }
     var datePickerOpen by rememberSaveable { mutableStateOf(false) }
 
     AlertDialog(

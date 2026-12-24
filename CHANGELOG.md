@@ -17,6 +17,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 ### Behoben
 
 - Ist dein Handy dunkel eingestellt, blitzt die App beim Start nicht mehr hell auf
+- Beendet Android die App im Hintergrund, während du gerade ein Dokument benennst oder seine Details bearbeitest, taucht deine Eingabe nicht mehr beim nächsten Dokument auf
 
 ## 1.3.0 - 2026-12-24
 
