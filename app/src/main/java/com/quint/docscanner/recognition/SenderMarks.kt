@@ -91,7 +91,7 @@ private fun domains(line: String): List<String> = ADDRESS.findAll(line).mapNotNu
     val isMarked = address.groupValues[1].isNotEmpty() || read.first().equals("www", ignoreCase = true)
     val labels = (if (isMarked) upToEnding(read) else read).map { it.lowercase(Locale.ROOT) }
     // "Dr.med" and a missing space after a full stop look the same as a domain.
-    if (labels.size < 2 || !isMarked && labels.last() !in USUAL_ENDINGS) return@mapNotNull null
+    if (labels.size < 2 || !isMarked && (labels.last() !in USUAL_ENDINGS || isSentenceStart(read))) return@mapNotNull null
     // "co.uk" is where British companies register, so it says nothing by itself.
     val hasDoubleEnding = labels.last().length == 2 && labels[labels.size - 2] in SECOND_LEVEL_ENDINGS
     val own = labels.takeLast(if (hasDoubleEnding) 3 else 2)
@@ -100,6 +100,10 @@ private fun domains(line: String): List<String> = ADDRESS.findAll(line).mapNotNu
             it !in MAIL_PROVIDERS && own.first() !in MAIL_PROVIDERS_IN_MANY_COUNTRIES
     }
 }.toList()
+
+/** Whether the last label starts a sentence after a missing space, as in "bequem.Online". */
+private fun isSentenceStart(labels: List<String>) =
+    CAPITALIZED_WORD.matches(labels.last()) && labels[labels.size - 2].none(Char::isUpperCase)
 
 /** "de" is none: in "www.muster.de.am 1. Mai" the text after the address was taken for its ending. */
 private fun isOwnName(label: String) =
@@ -262,6 +266,7 @@ private val MARKED_ADDRESS = run {
 
 /** Something that can be an ending or a word, unlike "deBitte", "de0221" or "T-Shirts". */
 private val WORD = Regex("""\p{L}\p{Ll}+|\p{Lu}{2,}""")
+private val CAPITALIZED_WORD = Regex("""\p{Lu}\p{Ll}+""")
 private val ENDING_BEFORE_TEXT = Regex("""^(?:\p{Ll}+(?=-?\p{Lu})|\p{L}+(?=\d))""")
 
 private val MAIL_PROVIDERS_IN_MANY_COUNTRIES = setOf(

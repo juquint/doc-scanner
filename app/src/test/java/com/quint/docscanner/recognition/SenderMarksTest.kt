@@ -357,6 +357,17 @@ class SenderMarksTest {
     }
 
     @Test
+    fun `a sentence after a missing space is no ending of an address`() {
+        listOf("Bezahlen Sie bequem.Online unter Mein Konto", "Bitte beachten.Info folgt", "Alles im shop.App laden")
+            .forEach { assertEquals(it, emptyList<SenderMark>(), marks(it)) }
+        listOf(
+            "Mehr auf musterfunk.online", "MEHR AUF MUSTERFUNK.ONLINE", "Musterfunk.Online", "www.musterfunk.Online",
+            "https://musterfunk.Online", "info@musterfunk.Online"
+        ).forEach { assertDomain("musterfunk.online", it) }
+        assertDomain("musterfunk.de", "Mehr auf musterfunk.DE")
+    }
+
+    @Test
     fun `marks are the same apart from case and spaces`() {
         val mark = SenderMark(RECOGNIZED_SENDER, "MUSTER FUNK")
 
