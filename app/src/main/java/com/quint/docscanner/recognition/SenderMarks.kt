@@ -123,8 +123,8 @@ private val GERMAN_VAT_ID = Regex("""(?<![\p{L}\d])DE\s?\d{3}\s?\d{3}\s?\d{3}(?!
 private val VAT_ID_LABEL = Regex("""(?<!\p{L})(?:UST|UMSATZSTEUER|VAT|UID|MWST)""")
 
 /**
- * How VAT IDs of the EU and the United Kingdom look: "9" stands for a digit, "X" for a letter, "*" for
- * either. If there are several, the shorter one comes first, so that no number after it is included.
+ * How VAT IDs of the EU and the United Kingdom look. After the two letters of the country, "9" stands
+ * for a digit, "X" for a letter, "*" for either. If there are several, the shorter one comes first, so that no number after it is included.
  */
 private val VAT_ID_FORMATS = listOf(
     "ATU99999999", "BE9999999999", "BG999999999", "BG9999999999", "CY99999999X", "CZ99999999", "CZ999999999",
@@ -138,14 +138,15 @@ private val VAT_ID_FORMATS = listOf(
 /** There may be a space anywhere, because every company groups its ID in its own way. */
 private val FOREIGN_VAT_ID = Regex(
     VAT_ID_FORMATS.joinToString("|", """(?<![\p{L}\d])(?:""", """)(?![\p{L}\d])""") { format ->
-        format.map {
+        val digits = format.drop(2).map {
             when (it) {
                 '9' -> """\d"""
                 'X' -> "[A-Z]"
                 '*' -> """[A-Z\d]"""
                 else -> it.toString()
             }
-        }.joinToString("""\s?""")
+        }
+        (listOf(format.take(2)) + digits).joinToString("""\s?""")
     }
 )
 

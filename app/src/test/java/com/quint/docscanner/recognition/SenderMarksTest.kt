@@ -65,6 +65,14 @@ class SenderMarksTest {
     }
 
     @Test
+    fun `the country of a VAT ID is read letter by letter`() {
+        assertVatIds("XI123456789", "VAT No. XI 123456789")
+        assertVatIds("XI123456789012", "VAT No. XI123456789012")
+        listOf("inkl. 19 % MwSt., Auftrag BI 123456789", "VAT BI 123456789", "VAT AI123456789012")
+            .forEach { assertVatIds(null, it) }
+    }
+
+    @Test
     fun `other numbers are no VAT ID`() {
         listOf(
             "Steuernummer 12/345/67890", "St.-Nr. 123456789", "Steuer-Nr. DE12/345/678", "DE1234567890",
@@ -208,6 +216,9 @@ class SenderMarksTest {
         assertEquals(false, mark.isSameAs(SenderMark(RECOGNIZED_SENDER, "Musterfunk Shop")))
         assertEquals(false, mark.isSameAs(SenderMark(DOMAIN, "Musterfunk")))
     }
+
+    private fun assertVatIds(id: String?, line: String) =
+        assertEquals(line, listOfNotNull(id), marks(line).filter { it.type == VAT_ID }.map { it.value })
 
     private fun assertDomain(domain: String, line: String) =
         assertEquals(line, listOf(SenderMark(DOMAIN, domain)), marks(line))
