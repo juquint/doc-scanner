@@ -1,6 +1,8 @@
 package com.quint.docscanner.acceptance
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -15,6 +17,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import java.time.LocalDate
 
 @RunWith(AndroidJUnit4::class)
 class ArchiveWalkthroughTest {
@@ -124,6 +128,67 @@ class ArchiveWalkthroughTest {
             ),
             app.archive.fileNames("Insurance")
         )
+    }
+
+    @Test
+    fun scanningALetter_keepsDateKindAndSenderWithTheDocument() {
+        app.openSampleArchive()
+        val page = CompletableDeferred<List<String>>()
+        app.finishScan { page.await() }
+        app.screenshot("fields-recognizing")
+        page.complete(
+            listOf("Stadtwerke Musterstadt GmbH", "Rechnung Nr. 4711", "Rechnungsdatum: 02.03.2026")
+        )
+        app.waitForText("2026-03-02 Rechnung Stadtwerke Musterstadt")
+        app.screenshot("fields-recognized")
+
+        app.compose.onNodeWithText("Kind").performTextReplacement("Brief/Info")
+        app.compose.onNodeWithText("Sender").performTextReplacement("Musterwerke")
+        app.compose.onNodeWithText("PDF name").assertTextContains("2026-03-02 Brief-Info Musterwerke")
+        app.compose.onNodeWithText("PDF name").performTextReplacement("Heating")
+        app.screenshot("fields-own-name")
+        app.compose.onNodeWithText("Save").performClick()
+        app.waitForText("Document saved as Heating.pdf")
+        assertDetails("Heating.pdf")
+
+        app.compose.onNodeWithContentDescription("More options for Heating.pdf").performClick()
+        app.compose.onNodeWithText("Rename").performClick()
+        app.screenshot("fields-not-when-renaming")
+        app.compose.onNodeWithText("PDF name").performTextReplacement("Heating 2026")
+        app.compose.onNode(hasText("Rename") and hasClickAction()).performClick()
+        app.waitForText("Document renamed to Heating 2026.pdf")
+        assertDetails("Heating 2026.pdf")
+        assertEquals(null, app.document("Car policy.pdf").sender)
+
+        // The next scan starts from its own page, not from what was typed for this one.
+        app.finishScan { listOf("Quittung") }
+        app.waitForText("Quittung")
+        app.compose.onNodeWithText("Sender").assertTextEquals("Sender", "")
+        app.compose.onNodeWithText("PDF name").assertTextContains("Quittung")
+        app.screenshot("fields-next-scan")
+    }
+
+    private fun assertDetails(name: String) {
+        val document = app.document(name)
+        assertEquals(LocalDate.of(2026, 3, 2), document.documentDate)
+        assertEquals("Brief/Info", document.kind)
+        assertEquals("Musterwerke", document.sender)
+    }
+
+    @Test
+    @Config(qualifiers = "+de-rDE")
+    fun inGerman_theFieldsAfterAScanAreGerman() {
+        app.openSampleArchive()
+        val page = CompletableDeferred<List<String>>()
+        app.finishScan { page.await() }
+        app.waitForText("Absender wird erkannt …")
+        app.screenshot("fields-recognizing-german")
+        page.complete(listOf("Kündigung"))
+        app.waitForText("Absender")
+        app.compose.onNodeWithText("Art").assertTextContains("Kündigung")
+        app.compose.onNodeWithText("PDF-Name").performTextReplacement("Vertrag beendet")
+        app.compose.onNodeWithText("Namen zurücksetzen").assertIsDisplayed()
+        app.screenshot("fields-own-name-german")
     }
 
     @Test

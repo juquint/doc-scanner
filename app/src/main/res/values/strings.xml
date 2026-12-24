@@ -86,6 +86,11 @@
     <string name="pdf_name">PDF name</string>
     <string name="pdf_name_hint">.pdf is added automatically if omitted</string>
     <string name="recognizing_name">Recognizing name…</string>
+    <string name="reset_name">Reset name</string>
+    <string name="kind">Kind</string>
+    <string name="recognizing_kind">Recognizing kind…</string>
+    <string name="sender">Sender</string>
+    <string name="recognizing_sender">Recognizing sender…</string>
     <string name="recognizing_date">Recognizing date…</string>
     <string name="set_document_date">Set document date</string>
     <string name="clear_document_date">Clear document date</string>

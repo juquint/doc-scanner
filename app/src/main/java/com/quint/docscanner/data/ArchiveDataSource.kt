@@ -19,7 +19,7 @@ interface ArchiveDataSource {
         rootUri: Uri,
         folder: ArchiveFolder,
         requestedName: String,
-        documentDate: LocalDate?
+        details: DocumentDetails
     ): String
 
     suspend fun renameDocument(

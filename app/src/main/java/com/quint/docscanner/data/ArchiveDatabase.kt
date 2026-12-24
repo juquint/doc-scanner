@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [DocumentMetadataEntity::class, FolderMetadataEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class ArchiveDatabase : RoomDatabase() {
@@ -25,7 +25,7 @@ abstract class ArchiveDatabase : RoomDatabase() {
                 context.applicationContext,
                 ArchiveDatabase::class.java,
                 "archive_metadata.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
                 .also { instance = it }
         }
@@ -53,6 +53,13 @@ abstract class ArchiveDatabase : RoomDatabase() {
                         "color TEXT NOT NULL, " +
                         "PRIMARY KEY(archiveUri, folderName))"
                 )
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE document_metadata ADD COLUMN kind TEXT")
+                db.execSQL("ALTER TABLE document_metadata ADD COLUMN sender TEXT")
             }
         }
     }

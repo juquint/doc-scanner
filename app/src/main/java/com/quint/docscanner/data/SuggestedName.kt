@@ -13,7 +13,9 @@ fun suggestName(
     fallback: String,
     takenNames: Collection<String>
 ): String {
-    val content = listOfNotNull(kind, sender?.withoutForbiddenCharacters()?.ifEmpty { null })
+    val content = listOfNotNull(kind, sender)
+        .map { it.withoutForbiddenCharacters() }
+        .filter { it.isNotEmpty() }
     if (documentDate == null && content.isEmpty()) return fallback
     // LocalDate prints as yyyy-MM-dd.
     val name = (listOfNotNull(documentDate?.toString()) + content.ifEmpty { listOf("Dokument") })

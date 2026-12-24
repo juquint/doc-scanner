@@ -13,6 +13,7 @@ import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveDataSource
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
+import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.suggestName
 import com.quint.docscanner.recognition.DocumentRecognizer
@@ -45,11 +46,11 @@ data class ArchiveUiState(
     val isLoading: Boolean = true,
     val message: UiText? = null
 ) {
-    /** The name for the pending scan, given the [documentDate] that is now set in the dialog. */
-    fun suggestedScanName(documentDate: LocalDate?): String = suggestName(
-        documentDate = documentDate,
-        kind = recognizedDocument.kind,
-        sender = recognizedDocument.sender,
+    /** The name for the pending scan, made from the [details] that are now in the dialog. */
+    fun suggestedScanName(details: DocumentDetails): String = suggestName(
+        documentDate = details.date,
+        kind = details.kind,
+        sender = details.sender,
         fallback = suggestedDocumentName.orEmpty(),
         takenNames = documents.filter { it.folderName == selectedFolder?.name }.map { it.name }
     )
@@ -164,7 +165,7 @@ class ArchiveViewModel(
         }
     }
 
-    fun savePendingScan(requestedName: String, documentDate: LocalDate?) {
+    fun savePendingScan(requestedName: String, details: DocumentDetails) {
         val rootUri = uiState.rootUri
         val folder = uiState.selectedFolder
         val sourceUri = uiState.pendingScanUri
@@ -180,7 +181,7 @@ class ArchiveViewModel(
                     rootUri,
                     folder,
                     requestedName,
-                    documentDate
+                    details
                 )
                 val documents = loadAllDocuments(rootUri, uiState.folders)
                 recognition?.cancel()

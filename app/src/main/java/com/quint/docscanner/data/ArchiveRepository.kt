@@ -123,7 +123,7 @@ class ArchiveRepository(
         rootUri: Uri,
         folder: ArchiveFolder,
         requestedName: String,
-        documentDate: LocalDate?
+        details: DocumentDetails
     ): String = withContext(Dispatchers.IO) {
         val fileName = DocumentNamePolicy.normalizePdfName(requestedName)
         val archiveFolder = resolveFolder(rootUri, folder)
@@ -151,11 +151,13 @@ class ArchiveRepository(
                 documentUri = destination.uri.toString(),
                 name = savedName,
                 folderName = folder.name,
-                documentDateEpochDay = documentDate?.toEpochDay(),
+                documentDateEpochDay = details.date?.toEpochDay(),
                 createdAt = now,
                 createdAtFromFile = false,
                 updatedAt = now,
-                fileLastModifiedAt = destination.lastModified().takeIf { it > 0L }
+                fileLastModifiedAt = destination.lastModified().takeIf { it > 0L },
+                kind = details.kind,
+                sender = details.sender
             )
         )
         savedName
@@ -376,6 +378,8 @@ class ArchiveRepository(
             folderName = folderName,
             metadataId = id,
             documentDate = documentDateEpochDay?.let(LocalDate::ofEpochDay),
+            kind = kind,
+            sender = sender,
             createdAt = createdAt,
             updatedAt = updatedAt
         )

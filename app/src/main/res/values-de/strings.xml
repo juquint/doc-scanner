@@ -82,6 +82,11 @@
     <string name="pdf_name">PDF-Name</string>
     <string name="pdf_name_hint">.pdf wird automatisch ergänzt, wenn es fehlt</string>
     <string name="recognizing_name">Name wird erkannt …</string>
+    <string name="reset_name">Namen zurücksetzen</string>
+    <string name="kind">Art</string>
+    <string name="recognizing_kind">Art wird erkannt …</string>
+    <string name="sender">Absender</string>
+    <string name="recognizing_sender">Absender wird erkannt …</string>
     <string name="recognizing_date">Datum wird erkannt …</string>
     <string name="set_document_date">Dokumentdatum festlegen</string>
     <string name="clear_document_date">Dokumentdatum entfernen</string>

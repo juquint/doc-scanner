@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -107,6 +109,7 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
+import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.MlKitPageTextReader
@@ -294,7 +297,7 @@ fun ArchiveScreen(
     onBeginRename: (ArchiveDocument) -> Unit,
     onBeginEditDetails: (ArchiveDocument) -> Unit,
     onRequestDelete: (ArchiveDocument) -> Unit,
-    onSavePendingScan: (String, LocalDate?) -> Unit,
+    onSavePendingScan: (String, DocumentDetails) -> Unit,
     onCancelPendingScan: () -> Unit,
     onRenameDocument: (String) -> Unit,
     onCancelRename: () -> Unit,
@@ -1209,7 +1212,7 @@ private fun folderAccentColor(folderColor: FolderColor): Color {
 private fun DocumentNameDialog(
     state: ArchiveUiState,
     busy: Boolean,
-    onSavePendingScan: (String, LocalDate?) -> Unit,
+    onSavePendingScan: (String, DocumentDetails) -> Unit,
     onCancelPendingScan: () -> Unit,
     onRenameDocument: (String) -> Unit,
     onCancelRename: () -> Unit
@@ -1219,8 +1222,8 @@ private fun DocumentNameDialog(
     val isRenaming = state.documentBeingRenamed != null
     if (!isNamingScan && !isRenaming) return
 
-    // Date and name are recognised while the dialog is open. Once the user has picked or cleared the
-    // date, or changed the name, theirs counts.
+    // Date, kind and sender are recognised while the dialog is open. Once the user has changed or
+    // cleared one of them, theirs counts. The same goes for the name, until it is reset.
     var chosenDate by rememberSaveable(state.pendingScanUri) { mutableStateOf<LocalDate?>(null) }
     var hasChosenDate by rememberSaveable(state.pendingScanUri) { mutableStateOf(false) }
     val documentDate = if (hasChosenDate) chosenDate else state.recognizedDocument.date
@@ -1233,8 +1236,13 @@ private fun DocumentNameDialog(
         state.pendingScanUri,
         state.documentBeingRenamed?.uri
     ) { mutableStateOf<String?>(null) }
+    var typedKind by rememberSaveable(state.pendingScanUri) { mutableStateOf<String?>(null) }
+    var typedSender by rememberSaveable(state.pendingScanUri) { mutableStateOf<String?>(null) }
+    val kind = typedKind ?: state.recognizedDocument.kind.orEmpty()
+    val sender = typedSender ?: state.recognizedDocument.sender.orEmpty()
+    val details = DocumentDetails.fromFields(documentDate, kind, sender)
     val documentName = typedName
-        ?: if (isNamingScan) state.suggestedScanName(documentDate) else state.suggestedDocumentName.orEmpty()
+        ?: if (isNamingScan) state.suggestedScanName(details) else state.suggestedDocumentName.orEmpty()
     val isRecognizingName = isNamingScan && state.isRecognizing && typedName == null
     var datePickerOpen by rememberSaveable { mutableStateOf(false) }
 
@@ -1247,40 +1255,66 @@ private fun DocumentNameDialog(
         title = { Text(stringResource(if (isNamingScan) R.string.name_scan_title else R.string.rename_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = documentName,
-                    onValueChange = { typedName = it },
-                    label = { Text(stringResource(R.string.pdf_name)) },
-                    singleLine = true,
-                    enabled = !busy,
-                    supportingText = {
-                        Text(
-                            stringResource(
-                                if (isRecognizingName) R.string.recognizing_name else R.string.pdf_name_hint
-                            )
+                // With the keyboard open, not everything fits. An error stays in view below.
+                Column(
+                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (isNamingScan) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(onClick = { datePickerOpen = true }, enabled = !busy) {
+                                Icon(Icons.Default.CalendarMonth, null)
+                                Text(
+                                    documentDate?.let(dates::format) ?: stringResource(
+                                        if (isRecognizingDate) R.string.recognizing_date
+                                        else R.string.set_document_date
+                                    ),
+                                    modifier = Modifier.padding(start = 6.dp)
+                                )
+                            }
+                            if (documentDate != null) {
+                                TextButton(
+                                    onClick = { chooseDate(null) },
+                                    enabled = !busy
+                                ) { Text(stringResource(R.string.no_date)) }
+                            }
+                        }
+                        ScanDetailField(
+                            value = kind,
+                            onValueChange = { typedKind = it },
+                            label = if (state.isRecognizing && typedKind == null) R.string.recognizing_kind
+                            else R.string.kind,
+                            enabled = !busy
+                        )
+                        ScanDetailField(
+                            value = sender,
+                            onValueChange = { typedSender = it },
+                            label = if (state.isRecognizing && typedSender == null) R.string.recognizing_sender
+                            else R.string.sender,
+                            enabled = !busy
                         )
                     }
-                )
-                if (isNamingScan) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(onClick = { datePickerOpen = true }, enabled = !busy) {
-                            Icon(Icons.Default.CalendarMonth, null)
+                    OutlinedTextField(
+                        value = documentName,
+                        onValueChange = { typedName = it },
+                        label = { Text(stringResource(R.string.pdf_name)) },
+                        singleLine = true,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                        supportingText = {
                             Text(
-                                documentDate?.let(dates::format) ?: stringResource(
-                                    if (isRecognizingDate) R.string.recognizing_date
-                                    else R.string.set_document_date
-                                ),
-                                modifier = Modifier.padding(start = 6.dp)
+                                stringResource(
+                                    if (isRecognizingName) R.string.recognizing_name else R.string.pdf_name_hint
+                                )
                             )
                         }
-                        if (documentDate != null) {
-                            TextButton(
-                                onClick = { chooseDate(null) },
-                                enabled = !busy
-                            ) { Text(stringResource(R.string.no_date)) }
+                    )
+                    if (isNamingScan && typedName != null) {
+                        TextButton(onClick = { typedName = null }, enabled = !busy) {
+                            Text(stringResource(R.string.reset_name))
                         }
                     }
                 }
@@ -1292,7 +1326,7 @@ private fun DocumentNameDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (isNamingScan) onSavePendingScan(documentName, documentDate)
+                    if (isNamingScan) onSavePendingScan(documentName, details)
                     else onRenameDocument(documentName)
                 },
                 enabled = documentName.isNotBlank() && !busy
@@ -1317,6 +1351,21 @@ private fun DocumentNameDialog(
         )
     }
 }
+
+@Composable
+private fun ScanDetailField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    @StringRes label: Int,
+    enabled: Boolean
+) = OutlinedTextField(
+    value = value,
+    onValueChange = onValueChange,
+    label = { Text(stringResource(label)) },
+    singleLine = true,
+    enabled = enabled,
+    modifier = Modifier.fillMaxWidth()
+)
 
 @Composable
 private fun DocumentDetailsDialog(

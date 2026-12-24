@@ -6,8 +6,10 @@ import com.quint.docscanner.data.ArchiveDataSource
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveException
 import com.quint.docscanner.data.ArchiveFolder
+import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.recognition.DocumentRecognizer
+import com.quint.docscanner.recognition.RecognizedDocument
 import com.quint.docscanner.recognition.TextLine
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -102,7 +104,7 @@ class ArchiveViewModelTest {
             assertFalse(viewModel.uiState.isLoading)
             assertEquals(insurance, viewModel.uiState.selectedFolder)
             assertSame(scanUri, viewModel.uiState.pendingScanUri)
-            assertEquals("Rechnung", viewModel.uiState.suggestedScanName(null))
+            assertEquals("Rechnung", viewModel.uiState.recognizedDocument.kind)
         }
 
     @Test
@@ -130,14 +132,14 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
             advanceUntilIdle()
-            assertEquals("Rechnung", viewModel.uiState.suggestedScanName(null))
+            assertEquals("Rechnung", viewModel.uiState.recognizedDocument.kind)
 
             viewModel.cancelPendingScan()
             readPage = { pageText.await() }
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
             advanceUntilIdle()
 
-            assertEquals("2026-08-30_123456_document.pdf", viewModel.uiState.suggestedScanName(null))
+            assertEquals(RecognizedDocument(), viewModel.uiState.recognizedDocument)
         }
 
     @Test
@@ -188,12 +190,12 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
 
-            viewModel.savePendingScan("Letter", null)
+            viewModel.savePendingScan("Letter", DocumentDetails())
             advanceUntilIdle()
             pageText.complete("Datum: 20.08.2026")
             advanceUntilIdle()
 
-            assertNull(repository.lastSavedDocumentDate)
+            assertEquals(DocumentDetails(), repository.lastSavedDetails)
             assertNull(viewModel.uiState.pendingScanUri)
             assertNull(viewModel.uiState.recognizedDocument.date)
             assertFalse(viewModel.uiState.isRecognizing)
@@ -208,12 +210,13 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
 
-            viewModel.savePendingScan("Car policy", LocalDate.of(2026, 8, 20))
+            val details = DocumentDetails(LocalDate.of(2026, 8, 20), "Vertrag", "Musterversicherung")
+            viewModel.savePendingScan("Car policy", details)
             advanceUntilIdle()
 
             assertEquals("Car policy", repository.lastRequestedSaveName)
             assertSame(scanUri, repository.lastSavedSource)
-            assertEquals(LocalDate.of(2026, 8, 20), repository.lastSavedDocumentDate)
+            assertEquals(details, repository.lastSavedDetails)
             assertNull(viewModel.uiState.pendingScanUri)
             assertEquals("Document saved as Car policy.pdf", viewModel.shownMessage())
             assertEquals("Car policy.pdf", viewModel.uiState.documents.single().name)
@@ -229,7 +232,7 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
 
-            viewModel.savePendingScan("Duplicate", null)
+            viewModel.savePendingScan("Duplicate", DocumentDetails())
             advanceUntilIdle()
 
             assertSame(scanUri, viewModel.uiState.pendingScanUri)
@@ -481,7 +484,7 @@ class ArchiveViewModelTest {
             val viewModel = viewModel()
             advanceUntilIdle()
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
-            viewModel.savePendingScan("Letter", null)
+            viewModel.savePendingScan("Letter", DocumentDetails())
             advanceUntilIdle()
 
             viewModel.cancelPendingScan()
@@ -513,7 +516,7 @@ class ArchiveViewModelTest {
         var lastRequestedSaveName: String? = null
         var lastRequestedRenameName: String? = null
         var lastSavedSource: Uri? = null
-        var lastSavedDocumentDate: LocalDate? = null
+        var lastSavedDetails: DocumentDetails? = null
         var lastRenamedDocument: ArchiveDocument? = null
         var lastDeletedDocument: ArchiveDocument? = null
 
@@ -554,12 +557,12 @@ class ArchiveViewModelTest {
             rootUri: Uri,
             folder: ArchiveFolder,
             requestedName: String,
-            documentDate: LocalDate?
+            details: DocumentDetails
         ): String {
             saveFailure?.let { throw it }
             lastSavedSource = sourceUri
             lastRequestedSaveName = requestedName
-            lastSavedDocumentDate = documentDate
+            lastSavedDetails = details
             val savedName = "$requestedName.pdf"
             documents[folder.name] = listOf(
                 ArchiveDocument(savedName, mock(Uri::class.java), 2L)
