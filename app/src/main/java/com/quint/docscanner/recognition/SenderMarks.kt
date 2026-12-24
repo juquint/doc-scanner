@@ -122,15 +122,15 @@ private val GERMAN_VAT_ID = Regex("""(?<![\p{L}\d])(?<!IBAN[\s:.]{0,3})DE\s?\d{3
 
 /**
  * How VAT IDs of the EU and the United Kingdom look: the country, then "9" for a digit, "X" for a
- * letter and "*" for either.
+ * letter and "*" for either. The shorter ones of a country come first, see [LABELLED_VAT_ID].
  */
 private val VAT_ID_FORMATS = listOf(
     "ATU 99999999", "BE 9999999999", "BG 999999999", "BG 9999999999", "CY 99999999X", "CZ 99999999", "CZ 999999999",
-    "CZ 9999999999", "DE 999999999", "DK 99999999", "EE 999999999", "EL 999999999", "ES X9999999*", "ES 99999999X", "FI 99999999",
-    "FR **999999999", "GB 999999999", "GB 999999999999", "HR 99999999999", "HU 99999999", "IE 9999999X",
+    "CZ 9999999999", "DE 999999999", "DK 99999999", "EE 999999999", "EL 999999999", "ES X9999999*", "ES 99999999X",
+    "FI 99999999", "FR **999999999", "GB 999999999", "GB 999999999999", "HR 99999999999", "HU 99999999", "IE 9999999X",
     "IE 9999999XX", "IE 9X99999X", "IT 99999999999", "LT 999999999", "LT 999999999999", "LU 99999999",
-    "LV 99999999999", "MT 99999999", "NL 999999999B99", "PL 9999999999", "PT 999999999", "RO 999999", "RO 9999999",
-    "RO 99999999", "RO 999999999", "RO 9999999999", "SE 999999999999", "SI 99999999", "SK 9999999999",
+    "LV 99999999999", "MT 99999999", "NL 999999999B99", "PL 9999999999", "PT 999999999", "RO 99999", "RO 999999",
+    "RO 9999999", "RO 99999999", "RO 999999999", "RO 9999999999", "SE 999999999999", "SI 99999999", "SK 9999999999",
     "XI 999999999", "XI 999999999999"
 )
 
@@ -159,10 +159,13 @@ private val LABELLED_VAT_ID = run {
     val end = """(?![\p{L}\d])"""
     val groupsOfFour = """[A-Z]{2}\s?\d\d(?:\s\d{4}){2}$end"""
     val moreFollows = """\s+(?:[\p{L}\d]*\d|\p{L}$end)"""
+    val inOnePiece = vatIdPattern(separator = "") + end
+    val grouped = vatIdPattern(separator = """\s?""") + end
+    // "(?>" keeps the shortest ID that fits, so that it never takes in a number that follows.
     Regex(
         // The tax alone is also printed next to amounts: "inkl. MwSt."
         """(?<!\p{L})(?:VAT|UID|$tax$space*$number)(?:$space|$tax|$number|VAT|UID|EU|EG)*""" +
-            """(?<![\p{L}\d])(${vatIdPattern("")}$end|(?!$groupsOfFour)${vatIdPattern("""\s?""")}$end(?!$moreFollows))"""
+            """(?<![\p{L}\d])($inOnePiece|(?!$groupsOfFour)(?>$grouped)(?!$moreFollows))"""
     )
 }
 

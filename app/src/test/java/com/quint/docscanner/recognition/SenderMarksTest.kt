@@ -87,6 +87,33 @@ class SenderMarksTest {
     }
 
     @Test
+    fun `what follows a VAT ID does not become part of it`() {
+        mapOf(
+            "BG 123 456 7890" to "BG1234567890",
+            "BG123456789 1 Seite" to "BG123456789",
+            "BG 123 456 789 1 Seite" to null,
+            "CZ 123 45 678 12.03.2026" to null,
+            "GB123456789 123 High Street" to "GB123456789",
+            "GB 123 4567 89 123" to null,
+            "IE 1234567X A Street" to "IE1234567X",
+            "IE 1234567 X A Street" to null,
+            "RO12345 1010 Wien" to "RO12345",
+            "FR 12 345 678 901 75001 Paris" to null
+        ).forEach { (text, id) -> assertVatIds(id, "VAT No. $text") }
+    }
+
+    @Test
+    fun `a number after another word than the label is no VAT ID`() {
+        val texts = listOf(
+            "Auftrag FI 12345678", "Kunde SI 12345678", "Best.-Nr. ES 1234567 A", "bis Fr 12 03 2026 123", "Tel. AT 0221 123456",
+            "Betrag 1 234 567 890 EUR", "Steuernummer 12/345/67890", "St.-Nr. DE 12 345 6789", "Rechnung Nr. IT 12345678901"
+        )
+        for (label in listOf("inkl. 19 % MwSt.", "zzgl. USt", "VAT", "UID:", "USt-IdNr.:", "USt-IdNr. DE123456789,"))
+            for (text in texts) assertVatIds("DE123456789".takeIf { it in label }, "$label $text")
+        assertVatIds(null, "inkl. MwSt. FI 12345678")
+    }
+
+    @Test
     fun `no part of an IBAN is a VAT ID`() {
         assertVatIds("CZ12345678", "VAT: CZ12345678 IBAN: CZ65 0800 0000 1920 0014 5399")
         assertVatIds("BE0123456789", "VAT BE 0123.456.789 IBAN BE68 5390 0754 7034 / VAT BE 0123 456 789")
