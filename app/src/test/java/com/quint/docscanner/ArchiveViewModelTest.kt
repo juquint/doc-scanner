@@ -682,6 +682,28 @@ class ArchiveViewModelTest {
         }
 
     @Test
+    fun `a sender deleted while a new folder is being loaded stays deleted`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.folders = listOf(insurance)
+            repository.root.value = rootUri
+            taught.all.value = listOf(LearnedSender(1, "Musterfunk", listOf(domain)))
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            val documentsRead = CompletableDeferred<Unit>()
+            repository.beforeListingDocuments = { documentsRead.await() }
+
+            viewModel.createFolder("Phone")
+            advanceUntilIdle()
+            viewModel.deleteLearnedSender(1)
+            advanceUntilIdle()
+            documentsRead.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals("Phone", viewModel.uiState.selectedFolder?.name)
+            assertEquals(emptyList<LearnedSender>(), viewModel.uiState.learnedSenders)
+        }
+
+    @Test
     fun `a learned sender that cannot be deleted stays, with a message`() =
         runTest(mainDispatcherRule.dispatcher) {
             taught.all.value = listOf(LearnedSender(1, "Musterfunk", listOf(domain)))

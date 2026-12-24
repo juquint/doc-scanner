@@ -122,10 +122,11 @@ class ArchiveViewModel(
             runOperation(R.string.failed_create_folder) {
                 val folder = repository.createFolder(rootUri, name)
                 val folders = repository.listFolders(rootUri)
+                val documents = loadAllDocuments(rootUri, folders)
                 uiState = uiState.copy(
                     folders = folders,
                     selectedFolder = folder,
-                    documents = loadAllDocuments(rootUri, folders),
+                    documents = documents,
                     message = UiText(R.string.folder_ready, folder.name)
                 )
             }
@@ -274,8 +275,9 @@ class ArchiveViewModel(
         viewModelScope.launch {
             runOperation(R.string.failed_rename_document) {
                 val renamedTo = repository.renameDocument(rootUri, folder, document, requestedName)
+                val documents = loadAllDocuments(rootUri, uiState.folders)
                 uiState = uiState.copy(
-                    documents = loadAllDocuments(rootUri, uiState.folders),
+                    documents = documents,
                     documentBeingRenamed = null,
                     suggestedDocumentName = null,
                     message = UiText(R.string.document_renamed, renamedTo)
@@ -307,8 +309,9 @@ class ArchiveViewModel(
         viewModelScope.launch {
             runOperation(R.string.failed_update_details) {
                 repository.updateDocumentDetails(rootUri, document, details)
+                val documents = loadAllDocuments(rootUri, uiState.folders)
                 uiState = uiState.copy(
-                    documents = loadAllDocuments(rootUri, uiState.folders),
+                    documents = documents,
                     documentBeingEdited = null,
                     message = UiText(R.string.details_updated)
                 )
@@ -354,8 +357,9 @@ class ArchiveViewModel(
         viewModelScope.launch {
             runOperation(R.string.failed_delete_document) {
                 repository.deleteDocument(rootUri, folder, document)
+                val documents = loadAllDocuments(rootUri, uiState.folders)
                 uiState = uiState.copy(
-                    documents = loadAllDocuments(rootUri, uiState.folders),
+                    documents = documents,
                     documentPendingDeletion = null,
                     message = UiText(R.string.document_deleted)
                 )
@@ -422,6 +426,7 @@ class ArchiveViewModel(
         }
     }
 
+    /** Call it before `uiState.copy(...)`, not inside, or what changes meanwhile is overwritten. */
     private suspend fun loadAllDocuments(
         rootUri: Uri,
         folders: List<ArchiveFolder>
