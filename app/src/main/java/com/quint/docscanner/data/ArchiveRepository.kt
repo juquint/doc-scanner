@@ -350,26 +350,15 @@ class ArchiveRepository(
             return
         }
 
-        if (renamedTarget.uri != original.uri) {
-            metadataDao.updateReplacing(
-                existing.copy(
-                    documentUri = renamedTarget.uri.toString(),
-                    name = renamedName,
-                    folderName = folder.name,
-                    updatedAt = now,
-                    fileLastModifiedAt = renamedTarget.lastModified().takeIf { it > 0L }
-                )
+        metadataDao.updateReplacing(
+            existing.copy(
+                documentUri = renamedTarget.uri.toString(),
+                name = renamedName,
+                folderName = folder.name,
+                updatedAt = now,
+                fileLastModifiedAt = renamedTarget.lastModified().takeIf { it > 0L }
             )
-        } else {
-            metadataDao.update(
-                existing.copy(
-                    name = renamedName,
-                    folderName = folder.name,
-                    updatedAt = now,
-                    fileLastModifiedAt = renamedTarget.lastModified().takeIf { it > 0L }
-                )
-            )
-        }
+        )
     }
 
     private fun DocumentMetadataEntity.toArchiveDocument(uri: Uri, lastModified: Long) =

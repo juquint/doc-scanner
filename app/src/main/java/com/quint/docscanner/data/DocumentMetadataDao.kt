@@ -27,7 +27,7 @@ interface DocumentMetadataDao {
     @Update
     suspend fun update(entity: DocumentMetadataEntity)
 
-    /** For a document with a new URI. Another row with it is left over, as in [insertReplacing]. */
+    /** For a document whose URI may be new. Another row with it is left over, as in [insertReplacing]. */
     @Update(onConflict = OnConflictStrategy.REPLACE)
     suspend fun updateReplacing(entity: DocumentMetadataEntity)
 
