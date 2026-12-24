@@ -15,6 +15,8 @@ on:
 
 permissions:
   contents: write
+  # To look up the CI run.
+  actions: read
 
 concurrency:
   group: release
@@ -38,11 +40,26 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # Tests and lint are not repeated here. A trial publishes nothing, so it needs no CI run.
+      - name: Stop early if CI failed
+        if: ${{ !inputs.trial }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/require_ci.py
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 25
-          cache: gradle
+      # The CI job that builds the release needs almost the same libraries.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-release-signed-${{ hashFiles('**/*.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-release-signed-
+            gradle-release-build-
 
       - name: Set version and changelog
         env:
@@ -59,8 +76,6 @@ jobs:
           echo "APK=$RUNNER_TEMP/DocScanner-$VERSION$SUFFIX.apk" >> "$GITHUB_ENV"
           echo "MAPPING=$RUNNER_TEMP/DocScanner-$VERSION$SUFFIX-mapping.txt.gz" >> "$GITHUB_ENV"
           echo "## DocScanner $VERSION$SUFFIX" >> "$GITHUB_STEP_SUMMARY"
-
-      - run: ./gradlew testDebugUnitTest lintDebug --continue
 
       # Without the configuration cache, which would store the password on disk.
       - name: Build signed APK
@@ -94,6 +109,12 @@ jobs:
             ${{ env.MAPPING }}
           if-no-files-found: error
           retention-days: 7
+
+      - name: Wait for CI to pass
+        if: ${{ !inputs.trial }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/require_ci.py --wait
 
       # The draft is invisible and has no tag yet, so a failure up to the push leaves nothing
       # behind that matters, and the workflow can simply be started again.

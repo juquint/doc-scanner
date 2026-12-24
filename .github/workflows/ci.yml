@@ -2,6 +2,7 @@ name: CI
 
 # Skipped when every changed file is listed here, because none of them affects the build or tests.
 # Keep both lists the same, and in step with review.yml and "Continuous integration" in CLAUDE.md.
+# scripts/require_ci.py reads them for the release.
 on:
   pull_request:
     paths-ignore: ["docs/**", ".claude/**", "*.md"]
@@ -27,7 +28,17 @@ jobs:
         with:
           distribution: temurin
           java-version: 25
-          cache: gradle
+      # Each job has a cache of its own, because each needs other libraries. After a change to a Gradle
+      # file, restore-keys falls back to the latest earlier cache, so only what is new is downloaded.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository/org/robolectric
+          key: gradle-check-${{ hashFiles('**/*.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-check-
 
       - run: python3 -m unittest discover scripts
 
@@ -68,12 +79,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 25
-          cache: gradle
-          # This file in the list gives the job a cache of its own. With a shared one, the job that
-          # ends first would save it without the libraries that only the other needs.
-          cache-dependency-path: |
-            **/*.gradle*
-            **/gradle-wrapper.properties
-            gradle/libs.versions.toml
-            .github/workflows/ci.yml
-      - run: ./gradlew assembleRelease
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-release-build-${{ hashFiles('**/*.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-release-build-
+      # lintDebug in the other job covers the same code. The release workflow does run this lint.
+      - run: ./gradlew assembleRelease -x lintVitalRelease
