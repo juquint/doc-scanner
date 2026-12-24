@@ -91,6 +91,83 @@ class WholePageTest {
         TextLine("§ 2 Kündigung", 160, 1200, 400, 1240)
     )
 
+    @Test
+    fun `sender line whose dots were misread, with a branch in the footer`() {
+        listOf(
+            "MUKL e.V. · Mitgliederservice · 54321 Beispielstadt", "MUKL e.V. Mitgliederservice 54321 Beispielstadt",
+            "MUKL e.V.. Mitgliederservice. 54321 Beispielstadt", "MUKL e.V.-Mitgliederservice-54321 Beispielstadt"
+        ).forEach { senderLine ->
+            check(
+                RecognizedDocument(null, "Rechnung", "MUKL"),
+                TextLine("MUKL", 1111, 243, 1276, 306),
+                TextLine(senderLine, 178, 413, 505, 440),
+                TextLine("*1037*", 220, 445, 330, 470),
+                TextLine("Max Mustermann", 220, 475, 420, 505),
+                TextLine("Hauptstr. 5", 220, 510, 360, 540),
+                TextLine("12345 Musterstadt", 220, 545, 440, 575),
+                TextLine("Rechnung", 1140, 545, 1290, 585),
+                TextLine("Zeitraum", 177, 740, 283, 764),
+                TextLine("01.06.21 - 31.05.22", 176, 764, 384, 792),
+                TextLine("heute erhalten Sie die Beitragsrechnung für Ihre Mitgliedschaft.", 178, 1108, 734, 1134),
+                TextLine("Mit freundlichen Grüßen", 186, 1552, 434, 1581),
+                TextLine("MUKL-Geschäftsstelle", 190, 1836, 408, 1867),
+                TextLine("Nordland e.V.", 190, 1867, 322, 1898),
+                TextLine("Nebenstr. 39-41", 192, 1896, 464, 1926),
+                TextLine("23456 Nebenstadt", 191, 1926, 390, 1955),
+                TextLine("www.mukl.example/regional", 192, 2133, 422, 2174)
+            )
+        }
+    }
+
+    @Test
+    fun `sender and recipient live in the same town`() = check(
+        RecognizedDocument(LocalDate.of(2024, 2, 1), "Verbrauchsabrechnung", "Stadtwerke St. Muster"),
+        TextLine("REGIONALE", 1286, 203, 1442, 226),
+        TextLine("STADTWERKE", 1196, 231, 1406, 261),
+        TextLine("ST. MUSTER", 1297, 265, 1484, 294),
+        TextLine("Stadtwerke St. Muster GmbH · Werkstr. 1 · 12345 St. Muster", 164, 373, 797, 401),
+        TextLine("Max Mustermann", 164, 560, 400, 590),
+        TextLine("Hauptstr. 5", 164, 595, 330, 625),
+        TextLine("12345 St. Muster", 164, 630, 380, 660),
+        TextLine("Datum: 01.02.2024", 982, 445, 1164, 471),
+        TextLine("Verbrauchsabrechnung 2023", 150, 872, 562, 905),
+        TextLine("Bruttobetrag", 1317, 1064, 1471, 1096),
+        TextLine("Text", 164, 2100, 400, 2130)
+    )
+
+    @Test
+    fun `contract with a company that writes itself in lower case`() = check(
+        RecognizedDocument(LocalDate.of(2019, 7, 15), "Vertrag", "bspl+"),
+        TextLine("bspl+", 895, 422, 1151, 509),
+        TextLine("W e r k v e r t r a g  B a c h e l o r a r b e i t", 405, 611, 997, 661),
+        TextLine("zwischen", 651, 712, 753, 742),
+        TextLine("bspl+ GmbH", 634, 764, 770, 790),
+        TextLine("Kaiserstr. 170 - 174", 580, 788, 820, 818),
+        TextLine("12345 St. Muster", 610, 813, 794, 846),
+        TextLine("(im nachfolgenden „Gesellschaft“ genannt)", 484, 864, 924, 900),
+        TextLine("Max Mustermann", 610, 1000, 800, 1030),
+        TextLine("Hauptstr. 5", 640, 1030, 780, 1060),
+        TextLine("12345 St. Muster", 610, 1060, 794, 1090),
+        TextLine("wird folgende Vereinbarung geschlossen:", 484, 1185, 914, 1216),
+        TextLine("bspl+ GmbH, 15.07.2019", 207, 1873, 411, 1899)
+    )
+
+    @Test
+    fun `statement with nothing but a logo`() = check(
+        RecognizedDocument(LocalDate.of(2024, 7, 29), "Abrechnung", "MUSTRONA"),
+        TextLine("MUSTRONA", 1145, 32, 1543, 85),
+        TextLine("Ergänzende Informationen in der Abrechnung", 75, 80, 920, 135),
+        TextLine("Abrechnungsdatum:", 917, 225, 1131, 252), TextLine("29.07.2024", 1196, 221, 1311, 251),
+        TextLine("Abrechnungszeitraum:", 917, 258, 1156, 285),
+        TextLine("01.01.2023 - 31.12.2023", 1197, 254, 1437, 282),
+        TextLine("Max Mustermann", 100, 290, 330, 317),
+        TextLine("Hauptstr. 5", 100, 325, 280, 352),
+        TextLine("12345 Musterstadt", 100, 360, 340, 387),
+        TextLine("40682911_60_11", 33, 1070, 56, 1217),
+        TextLine("Vorjahreszeitraum", 187, 1070, 309, 1087),
+        TextLine("Seite 6 von 7", 1365, 2175, 1498, 2211)
+    )
+
     private fun check(expected: RecognizedDocument, vararg page: TextLine) = runTest {
         val recognizer = DocumentRecognizer({ page.toList() }, { LocalDate.of(2026, 12, 23) })
         assertEquals(expected, recognizer.recognize(listOf(mock())))

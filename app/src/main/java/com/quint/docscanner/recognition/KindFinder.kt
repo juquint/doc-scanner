@@ -14,7 +14,9 @@ fun findKind(lines: List<TextLine>): String? {
             { (_, heading) -> heading.mayMeanAnother },
             { (line, _) -> line.top }
         )
-    ) ?: return RECEIPT.takeIf { page.any { RECEIPT_MARK.containsMatchIn(it.text.simplified()) } }
+    ) ?: return KIND_MARKS.firstOrNull { (_, mark) ->
+        page.any { mark.containsMatchIn(it.text.simplified()) }
+    }?.first
 
     if (best.kind == "Bescheid" && page.any { isTaxSubject(it.text.simplified()) }) return "Steuerbescheid"
     return headings.map { it.second.kind }.firstOrNull { MORE_SPECIFIC[it] == best.kind } ?: best.kind
@@ -27,7 +29,7 @@ internal fun isKindHeading(text: String): Boolean = kindHeading(text) != null
 private class KindHeading(val kind: String, val mayMeanAnother: Boolean)
 
 private fun kindHeading(line: String): KindHeading? {
-    val text = line.trim().let { if (LETTER_SPACED.matches(it)) it.replace(" ", "") else it }.simplified()
+    val text = line.trim().replace(LETTER_SPACED) { it.value.replace(" ", "") }.simplified()
         .replace(COPY_OF, "")
     if (text.split(WHITESPACE).size > MAX_HEADING_WORDS || SENTENCE_END.containsMatchIn(text)) return null
     val (kind, match) = KINDS
@@ -47,9 +49,8 @@ private fun isTaxSubject(text: String) =
 private const val MAX_HEADING_WORDS = 9
 private const val MAX_WORDS_BEFORE = 2
 private const val LARGE_PRINT = 1.3
-private const val RECEIPT = "Kassenbon"
 
-private val LETTER_SPACED = Regex("""(?:\p{L} ){3,}\p{L}""")
+private val LETTER_SPACED = Regex("""(?<!\p{L})(?:\p{L} ){3,}\p{L}(?!\p{L})""")
 private val NON_LETTERS = Regex("""[^\p{L}]+""")
 private val SENTENCE_END = Regex("""(?<!\bnr)[.,;]\s*$""")
 private val REFERENCE =
@@ -63,14 +64,15 @@ private val LEADS_ELSEWHERE = setOf(
 private val COPY_OF = Regex("""^(?:ausdruck|kopie|duplikat|zweitschrift|copy)\s+(?:der|des|of)\s+(?:the\s+)?""")
 
 // Below, everything is matched against simplified text, hence "kundigung" for "Kündigung".
-private fun term(pattern: String) = Regex("""\b(?:$pattern)\b""")
+// Recognition sometimes glues a number to the word, as in "Rechnung2026".
+private fun term(pattern: String) = Regex("""\b(?:$pattern)(?!\p{L})""")
 
 /** The specific kind comes before the general one that also matches it. */
 private val KINDS: List<Pair<String, Regex>> = listOf(
     "Mahnung" to term("""\w*mahnung|zahlungserinnerung|payment reminder|overdue notice"""),
     "Gutschrift" to term("""\w*gutschrift|credit note"""),
     "Quittung" to term("""\w*quittung|receipt"""),
-    RECEIPT to term("""kassen-?(?:bon|beleg|zettel)"""),
+    "Kassenbon" to term("""kassen-?(?:bon|beleg|zettel)"""),
     "Angebot" to term("""\w*angebot|kostenvoranschlag|quotation|quote"""),
     "Auftragsbestätigung" to term("""(?:auftrags|bestell)bestatigung|order confirmation"""),
     "Lieferschein" to term("""lieferschein|delivery note|packing slip"""),
@@ -86,6 +88,7 @@ private val KINDS: List<Pair<String, Regex>> = listOf(
         """(?:gehalts|lohn|entgelt|verdienst|bezuge)-?abrechnung|(?:lohn|gehalts)-?\s*(?:und|/)\s*\w+abrechnung|""" +
             """abrechnung der brutto\W*netto-?bezuge|pay ?slip|salary statement"""
     ),
+    "Verbrauchsabrechnung" to term("""(?:\w*verbrauchs|jahres|strom|gas|wasser|energie)-?abrechnung"""),
     "Arbeitszeugnis" to term("""(?:arbeits|zwischen)zeugnis|employment reference"""),
     "Versicherungsschein" to term("""versicherungs(?:schein|police)|insurance policy|certificate of insurance"""),
     "Beitragsrechnung" to term("""beitragsrechnung|premium invoice"""),
@@ -98,7 +101,8 @@ private val KINDS: List<Pair<String, Regex>> = listOf(
     "Arbeitsunfähigkeitsbescheinigung" to
         term("""arbeitsunfahigkeits-?bescheinigung|sick note"""),
     "Bescheinigung" to term("""\w*bescheinigung|certificate"""),
-    // Not "Abrechnung", "Berechnung" and the like.
+    "Abrechnung" to term("""\w*abrechnung"""),
+    // Not "Berechnung" and the like.
     "Rechnung" to term("""\w*(?<!ab|be|an|um|ver)rechnung|invoice""")
 )
 
@@ -107,6 +111,9 @@ private val MORE_SPECIFIC = mapOf(
     "Arbeitsvertrag" to "Vertrag",
     "Steuerbescheid" to "Bescheid",
     "Beitragsrechnung" to "Rechnung",
+    "Gehaltsabrechnung" to "Abrechnung",
+    "Nebenkostenabrechnung" to "Abrechnung",
+    "Verbrauchsabrechnung" to "Abrechnung",
     "Lohnsteuerbescheinigung" to "Bescheinigung",
     "Arbeitsunfähigkeitsbescheinigung" to "Bescheinigung"
 )
@@ -118,5 +125,9 @@ private val OFTEN_REFERRED_TO =
 private val TAX_SUBJECT =
     Regex("""^\W*(?:uber\s+)?(?:die\s+)?(?:einkommen|umsatz|gewerbe|grund|korperschaft|kraftfahrzeug)-?steuer\b""")
 
-/** Tills print a security signature or a receipt number, but rarely the word "Kassenbon". */
-private val RECEIPT_MARK = Regex("""\b(?:bon-?\s?nr|tse[- ]?(?:signatur|transaktion|seriennummer|start|stop))\b""")
+/** Words that give the kind away on pages without a telling heading. */
+private val KIND_MARKS = listOf(
+    // Tills print a security signature or a receipt number, but rarely the word "Kassenbon".
+    "Kassenbon" to Regex("""\b(?:bon-?\s?nr|tse[- ]?(?:signatur|transaktion|seriennummer|start|stop))\b"""),
+    "Abrechnung" to Regex("""\babrechnungsdatum\b""")
+)

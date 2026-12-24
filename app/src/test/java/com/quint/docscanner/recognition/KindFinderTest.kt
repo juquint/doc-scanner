@@ -9,7 +9,7 @@ class KindFinderTest {
     fun `German headings give their kind`() {
         mapOf(
             "Rechnung" to "Rechnung", "RECHNUNG Nr. 2026-17" to "Rechnung", "R E C H N U N G" to "Rechnung",
-            "Ihre Stromrechnung für November 2026" to "Rechnung", "Rechnung Nr." to "Rechnung",
+            "Ihre Stromrechnung für November 2026" to "Rechnung", "Rechnung Nr." to "Rechnung", "Rechnung2026" to "Rechnung",
             "1. Mahnung" to "Mahnung", "Zahlungserinnerung" to "Mahnung", "Rechnungsgutschrift" to "Gutschrift",
             "Quittung" to "Quittung", "Kassenbeleg" to "Kassenbon", "Angebot Nr. 5" to "Angebot",
             "Auftragsbestätigung" to "Auftragsbestätigung", "Auftragsbestatigung" to "Auftragsbestätigung",
@@ -25,7 +25,8 @@ class KindFinderTest {
             "Betriebskostenabrechnung 2025" to "Nebenkostenabrechnung", "Arztbrief" to "Arztbrief",
             "Befundbericht" to "Befund", "Privatrezept" to "Rezept",
             "Arbeitsunfähigkeitsbescheinigung" to "Arbeitsunfähigkeitsbescheinigung",
-            "Meldebescheinigung" to "Bescheinigung"
+            "Meldebescheinigung" to "Bescheinigung", "Jahresabrechnung 2025" to "Verbrauchsabrechnung",
+            "Reisekostenabrechnung" to "Abrechnung"
         ).forEach { (heading, kind) -> assertEquals(heading, kind, find(heading)) }
     }
 
@@ -41,7 +42,7 @@ class KindFinderTest {
     @Test
     fun `words that only contain a kind do not count`() {
         listOf(
-            "Rechnungsnummer: 5", "Rechnungsdatum 03.12.2026", "Vertragsnummer 12", "Abrechnung", "Berechnung",
+            "Rechnungsnummer: 5", "Rechnungsdatum 03.12.2026", "Vertragsnummer 12", "Berechnung",
             "Hallo Welt", ""
         ).forEach { assertNull(it, find(it)) }
     }

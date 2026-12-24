@@ -49,7 +49,7 @@ class SenderFinderTest {
     fun `the recipient is never the sender`() {
         // A company as recipient, below a letterhead without a sign.
         val lines = listOf(
-            TextLine("mustershop", 900, 0, 1200, 60),
+            TextLine("mustershop", 900, 0, 1200, 40),
             TextLine("Empfang Muster GmbH", 100, 300, 500, 330),
             TextLine("Hauptstr. 5", 100, 340, 400, 370),
             TextLine("50667 Köln", 100, 380, 400, 410),
@@ -84,6 +84,25 @@ class SenderFinderTest {
     fun `a billing service is not the sender`() {
         assertEquals("Praxis Beispiel", find("Ärztliche Verrechnungsstelle Muster GmbH", "Praxis Beispiel", "a", "b", "c", "d"))
     }
+
+    @Test
+    fun `a logo names the sender before the footer does`() {
+        assertEquals("MUSTRONA", findSender(pageWithLargePrint("MUSTRONA") + TextLine("Nordland e.V.", 100, 1960, 500, 1990)))
+        assertEquals("bspl+", findSender(pageWithLargePrint("bspl+")))
+    }
+
+    @Test
+    fun `other large print at the top is no logo`() {
+        listOf(
+            "Willkommen", "Wichtige Mitteilung", "Hausordnung", "Rechnung", "Kundeninformation", "12.500",
+            "Ergänzende Informationen für alle Kunden", "Einkaufsliste", "Seite 1", "Ihre Karte"
+        ).forEach { assertNull(it, findSender(pageWithLargePrint(it))) }
+        // Too little text to tell what is large, as on a handwritten note.
+        assertNull(findSender(listOf(TextLine("Milch", 100, 0, 400, 90), TextLine("Brot", 100, 100, 300, 130))))
+    }
+
+    private fun pageWithLargePrint(text: String) = listOf(TextLine(text, 900, 0, 1300, 60)) +
+        List(20) { TextLine("Text", 100, 300 + it * 80, 900, 330 + it * 80) }
 
     /** Lines below each other, as on a letter. */
     private fun find(vararg lines: String) =
