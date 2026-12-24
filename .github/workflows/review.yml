@@ -17,7 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Holds only read permissions, so nothing in a PR can make the reviewer change something.
+  # The token can only read, so nothing in a PR can make the reviewer change the repository or the
+  # PR. It could still write files on the runner, which is thrown away after the job.
   review:
     name: Review the change
     if: >-
