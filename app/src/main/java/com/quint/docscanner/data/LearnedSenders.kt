@@ -17,6 +17,9 @@ interface LearnedSenders {
 
     /** Adds [marks] to the sender called [name], apart from case. Without marks, nothing is learned. */
     suspend fun learn(name: String, marks: List<SenderMark>)
+
+    /** Forgets the sender with its marks. Documents keep it. */
+    suspend fun delete(id: Long)
 }
 
 class RoomLearnedSenders(private val dao: LearnedSenderDao) : LearnedSenders {
@@ -26,6 +29,8 @@ class RoomLearnedSenders(private val dao: LearnedSenderDao) : LearnedSenders {
     override suspend fun learn(name: String, marks: List<SenderMark>) {
         if (marks.isNotEmpty()) dao.learn(name, marks)
     }
+
+    override suspend fun delete(id: Long) = dao.delete(id)
 }
 
 /** A sender for the pending scan. [learnedBy] is null if the app recognised it by itself. */

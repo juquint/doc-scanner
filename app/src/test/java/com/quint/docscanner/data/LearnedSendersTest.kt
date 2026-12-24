@@ -115,6 +115,33 @@ class LearnedSendersTest {
         assertEquals(emptyList<LearnedSender>(), learnedSenders.all.first())
     }
 
+    @Test
+    fun aDeletedSender_isNoLongerSuggestedAndItsMarksAreGone() = runBlocking {
+        learnedSenders.learn("Musterfunk Mobil", listOf(iban, domain))
+        learnedSenders.learn("Muster Shop", listOf(shopDomain))
+
+        learnedSenders.delete(idOf("Musterfunk Mobil"))
+
+        assertEquals(listOf("Muster Shop"), learnedSenders.all.first().map { it.name })
+        assertEquals(SenderSuggestion("MUSTERFUNK"), suggestion(iban, domain, recognized = "MUSTERFUNK"))
+        // Learned anew, it starts with only the marks of that document.
+        learnedSenders.learn("Musterfunk Mobil", listOf(vatId))
+        assertEquals(listOf(vatId), learnedSenders.all.first().single { it.name == "Musterfunk Mobil" }.marks)
+    }
+
+    @Test
+    fun aSharedMark_countsAgainForTheOtherSenderAfterDeletingOne() = runBlocking {
+        learnedSenders.learn("Musterfunk Mobil", listOf(iban, domain))
+        learnedSenders.learn("Muster Shop", listOf(iban, shopDomain))
+        assertNull(suggestion(iban))
+
+        learnedSenders.delete(idOf("Musterfunk Mobil"))
+
+        assertEquals(SenderSuggestion("Muster Shop", iban), suggestion(iban))
+    }
+
+    private suspend fun idOf(name: String) = learnedSenders.all.first().single { it.name == name }.id
+
     private suspend fun suggestion(vararg marks: SenderMark, recognized: String? = null) =
         suggestSender(RecognizedDocument(sender = recognized, senderMarks = marks.toList()), learnedSenders.all.first())
 }

@@ -635,6 +635,42 @@ class ArchiveViewModelTest {
     }
 
     @Test
+    fun `a deleted sender stays in the selection only while a document has it`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            taught.all.value = listOf(
+                LearnedSender(1, "Musterfunk", listOf(domain)),
+                LearnedSender(2, "Muster Shop", listOf(SenderMark(SenderMarkType.DOMAIN, "shop.example")))
+            )
+            val document = ArchiveDocument("Bill.pdf", documentUri, 1L, insurance.name, sender = "Musterfunk")
+            repository.documents[insurance.name] = listOf(document)
+            val viewModel = viewModelWithScan("www.musterfunk.de")
+
+            viewModel.deleteLearnedSender(1)
+            viewModel.deleteLearnedSender(2)
+            advanceUntilIdle()
+
+            assertEquals(emptyList<LearnedSender>(), viewModel.uiState.learnedSenders)
+            assertNull(viewModel.uiState.senderSuggestion)
+            assertEquals(listOf("Musterfunk"), viewModel.uiState.senderSelection.entries)
+            assertEquals(listOf(document), viewModel.uiState.documents)
+        }
+
+    @Test
+    fun `a learned sender that cannot be deleted stays, with a message`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            taught.all.value = listOf(LearnedSender(1, "Musterfunk", listOf(domain)))
+            taught.failure = IOException("disk full")
+            val viewModel = viewModel()
+            advanceUntilIdle()
+
+            viewModel.deleteLearnedSender(1)
+            advanceUntilIdle()
+
+            assertEquals("Could not delete learned sender: disk full", viewModel.shownMessage())
+            assertEquals(listOf("Musterfunk"), viewModel.uiState.learnedSenders.map { it.name })
+        }
+
+    @Test
     fun `editing details teaches nothing`() = runTest(mainDispatcherRule.dispatcher) {
         val document = ArchiveDocument("Bill.pdf", documentUri, 1L, insurance.name)
         repository.documents[insurance.name] = listOf(document)
@@ -695,6 +731,11 @@ class ArchiveViewModelTest {
         override suspend fun learn(name: String, marks: List<SenderMark>) {
             failure?.let { throw it }
             if (marks.isNotEmpty()) lessons += name to marks
+        }
+
+        override suspend fun delete(id: Long) {
+            failure?.let { throw it }
+            all.value = all.value.filterNot { it.id == id }
         }
     }
 

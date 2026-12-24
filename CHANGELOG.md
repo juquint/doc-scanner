@@ -11,6 +11,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 - Unter „Details bearbeiten“ kannst du jetzt neben dem Dokumentdatum auch Art und Absender ansehen, ändern und leeren, zum Beispiel um ältere Dokumente zu ergänzen. Der Dateiname bleibt dabei gleich
 - Die Felder für Art und Absender bieten eine Auswahl an, die beim Tippen kürzer wird: die üblichen Arten und alles, was du bei deinen Dokumenten schon verwendest. Du kannst weiterhin auch etwas anderes eingeben. Groß- und Kleinschreibung übernimmt die App vom vorhandenen Eintrag
 - Die App lernt Absender: Trägst du nach dem Scannen einen Absender ein oder korrigierst ihn, schlägt sie ihn beim nächsten Dokument mit derselben USt-IdNr., IBAN oder Webadresse selbst vor. Unter dem Feld steht, woran sie ihn erkannt hat, oder dass du den Vorschlag prüfen solltest. Alles Gelernte bleibt auf dem Handy und außerhalb von Cloud-Backups
+- In den Einstellungen siehst du unter „Gelernte Absender“, welche Absender die App gelernt hat und woran sie sie erkennt. Falsche kannst du dort löschen. Deine Dokumente bleiben dabei unverändert
 - In den Einstellungen kannst du unter „Darstellung“ wählen, ob die App hell oder dunkel ist. Ohne Auswahl richtet sie sich weiter nach deinem Handy
 
 ### Behoben

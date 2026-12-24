@@ -23,6 +23,9 @@ interface LearnedSenderDao {
     @Insert
     suspend fun insert(marks: List<LearnedSenderMarkEntity>)
 
+    @Query("DELETE FROM learned_sender WHERE id = :id")
+    suspend fun delete(id: Long)
+
     @Transaction
     suspend fun learn(name: String, marks: List<SenderMark>) {
         // Compared here, because SQLite only knows the case of the letters A to Z.
