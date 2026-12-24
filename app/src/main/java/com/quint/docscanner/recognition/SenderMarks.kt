@@ -58,10 +58,13 @@ private fun ibans(line: String): List<String> {
             if (char !in 'A'..'Z' && char !in '0'..'9') break
             iban.append(char)
         }
+        val next = text.getOrNull(end)
         iban.toString().takeIf {
-            // A German one has no letters, else a VAT ID and the word after it could pass for one.
-            it.length == length && (!it.startsWith("DE") || it.drop(2).all(Char::isDigit)) &&
-                text.getOrNull(end)?.isLetterOrDigit() != true && hasValidChecksum(it)
+            // A German one has no letters, else a VAT ID and the word after it could pass for one. So a
+            // letter right after it belongs to the next word, as in "00BIC".
+            val isGerman = it.startsWith("DE")
+            it.length == length && (!isGerman || it.drop(2).all(Char::isDigit)) &&
+                (next?.isLetterOrDigit() != true || isGerman && next.isLetter()) && hasValidChecksum(it)
         }
     }.toList()
 }

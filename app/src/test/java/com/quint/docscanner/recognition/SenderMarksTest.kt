@@ -223,6 +223,14 @@ class SenderMarksTest {
     }
 
     @Test
+    fun `a word after a missing space does not hide a German IBAN`() {
+        listOf("IBAN DE89 3704 0044 0532 0130 00BIC MUSTDEFF", "DE89370400440532013000BIC: MUSTDEFF")
+            .forEach { assertEquals(it, listOf(SenderMark(IBAN, "DE89370400440532013000")), marks(it)) }
+        listOf("DE89 3704 0044 0532 0130 01BIC", "DE89 3704 0044 0532 0130 0BIC", "NL91 ABNA 0417 1643 00BIC")
+            .forEach { assertEquals(it, emptyList<SenderMark>(), marks(it)) }
+    }
+
+    @Test
     fun `an IBAN that was misread is ignored`() {
         listOf(
             "IBAN DE89 3704 0044 0532 0130 01", "IBAN DE98370400440532013000", "IBAN DE89 3704 0044 0532 0130",
