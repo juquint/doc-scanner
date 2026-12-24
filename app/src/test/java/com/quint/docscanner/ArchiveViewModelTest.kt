@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.quint.docscanner.data.ArchiveDataSource
 import com.quint.docscanner.data.ArchiveDocument
+import com.quint.docscanner.data.ArchiveException
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.recognition.DocumentRecognizer
@@ -214,7 +215,7 @@ class ArchiveViewModelTest {
             assertSame(scanUri, repository.lastSavedSource)
             assertEquals(LocalDate.of(2026, 8, 20), repository.lastSavedDocumentDate)
             assertNull(viewModel.uiState.pendingScanUri)
-            assertEquals("Document saved as Car policy.pdf", viewModel.uiState.message)
+            assertEquals("Document saved as Car policy.pdf", viewModel.shownMessage())
             assertEquals("Car policy.pdf", viewModel.uiState.documents.single().name)
         }
 
@@ -223,7 +224,7 @@ class ArchiveViewModelTest {
         runTest(mainDispatcherRule.dispatcher) {
             repository.folders = listOf(insurance)
             repository.root.value = rootUri
-            repository.saveFailure = IllegalArgumentException("A document already exists")
+            repository.saveFailure = ArchiveException(R.string.cause_name_taken, "Duplicate.pdf")
             val viewModel = viewModel()
             advanceUntilIdle()
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
@@ -233,8 +234,8 @@ class ArchiveViewModelTest {
 
             assertSame(scanUri, viewModel.uiState.pendingScanUri)
             assertEquals(
-                "Could not save document: A document already exists",
-                viewModel.uiState.message
+                "Could not save document: A document named 'Duplicate.pdf' already exists",
+                viewModel.shownMessage()
             )
             assertFalse(viewModel.uiState.isLoading)
         }
@@ -251,7 +252,7 @@ class ArchiveViewModelTest {
 
             assertEquals(taxes, viewModel.uiState.selectedFolder)
             assertTrue(viewModel.uiState.folders.contains(taxes))
-            assertEquals("Folder 'Taxes' ready", viewModel.uiState.message)
+            assertEquals("Folder 'Taxes' ready", viewModel.shownMessage())
         }
 
     @Test
@@ -272,7 +273,7 @@ class ArchiveViewModelTest {
             assertEquals("New name", repository.lastRequestedRenameName)
             assertNull(viewModel.uiState.documentBeingRenamed)
             assertEquals("New name.pdf", viewModel.uiState.documents.single().name)
-            assertEquals("Document renamed to New name.pdf", viewModel.uiState.message)
+            assertEquals("Document renamed to New name.pdf", viewModel.shownMessage())
         }
 
     @Test
@@ -291,7 +292,7 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
 
             assertSame(document, viewModel.uiState.documentBeingRenamed)
-            assertEquals("Could not rename document: IOException", viewModel.uiState.message)
+            assertEquals("Could not rename document: IOException", viewModel.shownMessage())
         }
 
     @Test
@@ -313,7 +314,7 @@ class ArchiveViewModelTest {
             assertSame(document, repository.lastDeletedDocument)
             assertTrue(viewModel.uiState.documents.isEmpty())
             assertNull(viewModel.uiState.documentPendingDeletion)
-            assertEquals("Document deleted", viewModel.uiState.message)
+            assertEquals("Document deleted", viewModel.shownMessage())
         }
 
     @Test
@@ -334,7 +335,7 @@ class ArchiveViewModelTest {
             assertSame(document, viewModel.uiState.documentPendingDeletion)
             assertEquals(
                 "Could not delete document: provider refused",
-                viewModel.uiState.message
+                viewModel.shownMessage()
             )
         }
 
@@ -398,7 +399,7 @@ class ArchiveViewModelTest {
                 LocalDate.of(2025, 6, 12),
                 viewModel.uiState.documents.single().documentDate
             )
-            assertEquals("Document details updated", viewModel.uiState.message)
+            assertEquals("Document details updated", viewModel.shownMessage())
         }
 
     @Test
@@ -439,8 +440,57 @@ class ArchiveViewModelTest {
 
             assertEquals(FolderColor.PURPLE, viewModel.uiState.folders.single().color)
             assertEquals(FolderColor.PURPLE, viewModel.uiState.selectedFolder?.color)
-            assertEquals("Folder color updated", viewModel.uiState.message)
+            assertEquals("Folder color updated", viewModel.shownMessage())
         }
+
+    @Test
+    fun `a message follows the language, except for technical text`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val document = ArchiveDocument("Old.pdf", documentUri, 1L, insurance.name)
+            repository.folders = listOf(insurance)
+            repository.documents[insurance.name] = listOf(document)
+            repository.root.value = rootUri
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            viewModel.beginRename(document)
+
+            repository.renameFailure = ArchiveException(R.string.cause_name_taken, "New.pdf")
+            viewModel.renameDocument("New")
+            advanceUntilIdle()
+            assertEquals(
+                "Das Dokument konnte nicht umbenannt werden: " +
+                    "Es gibt bereits ein Dokument mit dem Namen „New.pdf“",
+                viewModel.shownMessage("de-DE")
+            )
+
+            repository.renameFailure = IOException("provider refused")
+            viewModel.renameDocument("New")
+            advanceUntilIdle()
+            assertEquals(
+                "Das Dokument konnte nicht umbenannt werden: provider refused",
+                viewModel.shownMessage("de-DE")
+            )
+        }
+
+    @Test
+    fun `an error does not outlive the dialog it belongs to`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.folders = listOf(insurance)
+            repository.root.value = rootUri
+            repository.saveFailure = IOException("provider refused")
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+            viewModel.savePendingScan("Letter", null)
+            advanceUntilIdle()
+
+            viewModel.cancelPendingScan()
+
+            assertNull(viewModel.uiState.message)
+        }
+
+    private fun ArchiveViewModel.shownMessage(phoneLanguages: String = "en-US") =
+        uiState.message?.resolve(contextFor(phoneLanguages).resources)
 
     private fun viewModel() = ArchiveViewModel(
         repository = repository,

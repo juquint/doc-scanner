@@ -72,6 +72,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    androidResources {
+        // Libraries bring texts in many more languages. With them in the app, a phone set to French and
+        // then German would count as served in French, and show the app's own texts in English.
+        localeFilters += listOf("de", "en")
+    }
     buildFeatures {
         compose = true
         buildConfig = true

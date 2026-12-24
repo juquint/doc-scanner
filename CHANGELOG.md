@@ -4,6 +4,15 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+### Neu
+
+- Die App gibt es jetzt auf Deutsch und Englisch. Sie richtet sich nach der Sprache deines Handys. In den neuen Einstellungen, oben rechts über das Zahnrad, kannst du die Sprache auch selbst wählen
+
+### Geändert
+
+- Der Tab „Library“ heißt jetzt „Dokumente“
+- Die installierte Version steht jetzt in den Einstellungen statt im Tab „Ordner“
+
 ## 1.2.0 - 2026-12-24
 
 ### Neu

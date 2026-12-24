@@ -1,3 +1,166 @@
 <resources>
-    <string name="app_name">DocScanner</string>
+    <string name="app_name" translatable="false">DocScanner</string>
+    <string name="error_with_cause" translatable="false">%1$s: %2$s</string>
+
+    <!-- How dates are written, and the language to write them in. Each values folder names its own. -->
+    <string name="language_tag">en</string>
+    <string name="date_pattern">d MMM yyyy</string>
+
+    <!-- App bar, tabs and archive -->
+    <string name="my_documents">My documents</string>
+    <string name="archive">Archive</string>
+    <string name="change_archive_location">Change archive location</string>
+    <string name="documents">Documents</string>
+    <string name="folders">Folders</string>
+    <string name="scan">Scan</string>
+    <string name="setup_title">Set up your archive</string>
+    <string name="setup_text">Choose a directory that will contain all archive folders and PDFs.</string>
+    <string name="setup_choose">Choose archive directory</string>
+    <string name="reconnect_title">Reconnect your archive</string>
+    <string name="reconnect_text">Android no longer allows this app to read the selected directory. Select the same directory again. Your folders and PDFs have not been deleted.</string>
+    <string name="reconnect_choose">Reconnect archive</string>
+
+    <!-- Buttons used in several places -->
+    <string name="apply">Apply</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete">Delete</string>
+    <string name="ok">OK</string>
+    <string name="rename">Rename</string>
+    <string name="save">Save</string>
+    <string name="back">Back</string>
+
+    <!-- Settings -->
+    <string name="settings">Settings</string>
+    <string name="language">Language</string>
+    <string name="language_system">System</string>
+    <string name="version">Version %1$s</string>
+
+    <!-- Searching and sorting -->
+    <string name="search_placeholder">Search titles and folders</string>
+    <string name="search_clear">Clear search</string>
+    <string name="filter_all">All</string>
+    <string name="filter_date">Date</string>
+    <string name="filter_date_clear">Clear date</string>
+    <string name="filter_date_label">%1$s: %2$s</string>
+    <string name="date_range">%1$s–%2$s</string>
+    <string name="no_documents">No documents here yet.</string>
+    <string name="no_matches">No documents match your filters.</string>
+    <string name="sort_file_newest">File: newest</string>
+    <string name="sort_file_oldest">File: oldest</string>
+    <string name="sort_document_date_newest">Document date: newest</string>
+    <string name="sort_document_date_oldest">Document date: oldest</string>
+    <string name="sort_added_newest">Added: newest</string>
+    <string name="sort_added_oldest">Added: oldest</string>
+    <string name="sort_updated_newest">Updated: newest</string>
+    <string name="sort_updated_oldest">Updated: oldest</string>
+    <string name="sort_name_ascending">Name A–Z</string>
+    <string name="sort_name_descending">Name Z–A</string>
+
+    <!-- Date filter -->
+    <string name="date_filter_title">Filter by date</string>
+    <string name="date_field">Date field</string>
+    <string name="date_field_document">Document date</string>
+    <string name="date_field_added">Added date</string>
+    <string name="date_field_updated">Updated date</string>
+    <string name="date_filter_month">Month</string>
+    <string name="date_filter_custom_range">Custom range</string>
+    <string name="previous">Previous</string>
+    <string name="next">Next</string>
+    <string name="date_from">From</string>
+    <string name="date_through">Through</string>
+    <string name="date_range_invalid">The end date must not be before the start date.</string>
+
+    <!-- Documents -->
+    <string name="document_date_line">Document: %1$s</string>
+    <string name="file_date_line">File: %1$s</string>
+    <string name="document_options">More options for %1$s</string>
+    <string name="open">Open</string>
+    <string name="edit_details">Edit details</string>
+    <string name="delete_title">Delete document?</string>
+    <string name="delete_text">Delete \'%1$s\' permanently? This cannot be undone.</string>
+    <string name="name_scan_title">Name scanned document</string>
+    <string name="rename_title">Rename document</string>
+    <string name="pdf_name">PDF name</string>
+    <string name="pdf_name_hint">.pdf is added automatically if omitted</string>
+    <string name="recognizing_name">Recognizing name…</string>
+    <string name="recognizing_date">Recognizing date…</string>
+    <string name="set_document_date">Set document date</string>
+    <string name="clear_document_date">Clear document date</string>
+    <string name="no_date">No date</string>
+    <string name="details_title">Edit document details</string>
+    <string name="added_on">Added %1$s</string>
+    <string name="updated_on">Updated %1$s</string>
+
+    <!-- Folders -->
+    <plurals name="document_count">
+        <item quantity="one">%1$d document</item>
+        <item quantity="other">%1$d documents</item>
+    </plurals>
+    <string name="new_folder">New folder</string>
+    <string name="create_folder">Create folder</string>
+    <string name="folder_options">More options for folder %1$s</string>
+    <string name="change_color">Change color</string>
+    <string name="folder_color">Folder color</string>
+    <string name="folder_color_text">Choose a color for \'%1$s\'.</string>
+    <string name="color_blue">Blue</string>
+    <string name="color_teal">Teal</string>
+    <string name="color_green">Green</string>
+    <string name="color_yellow">Yellow</string>
+    <string name="color_orange">Orange</string>
+    <string name="color_red">Red</string>
+    <string name="color_purple">Purple</string>
+    <string name="color_pink">Pink</string>
+
+    <!-- Messages -->
+    <string name="folder_ready">Folder \'%1$s\' ready</string>
+    <string name="folder_color_updated">Folder color updated</string>
+    <string name="document_saved">Document saved as %1$s</string>
+    <string name="document_renamed">Document renamed to %1$s</string>
+    <string name="document_deleted">Document deleted</string>
+    <string name="details_updated">Document details updated</string>
+    <string name="scan_cancelled">Scan cancelled</string>
+    <string name="scanner_opening">Opening scanner…</string>
+    <string name="scan_needs_folder">Create or select a folder before scanning</string>
+    <string name="save_needs_folder">Select a folder before scanning</string>
+    <string name="no_pdf_viewer">No PDF viewer is installed</string>
+    <string name="scanner_no_pdf">The scanner did not return a PDF</string>
+
+    <!-- What failed. The cause follows after a colon, see error_with_cause -->
+    <string name="failed_retain_access">Could not retain access to that folder</string>
+    <string name="failed_open_scanner">Could not open scanner</string>
+    <string name="failed_select_archive">Could not select archive</string>
+    <string name="failed_open_archive">Could not open archive</string>
+    <string name="failed_create_folder">Could not create folder</string>
+    <string name="failed_open_folder">Could not open folder</string>
+    <string name="failed_change_folder_color">Could not change folder color</string>
+    <string name="failed_save_document">Could not save document</string>
+    <string name="failed_rename_document">Could not rename document</string>
+    <string name="failed_update_details">Could not update document details</string>
+    <string name="failed_delete_document">Could not delete document</string>
+
+    <!-- Known causes -->
+    <string name="cause_permission_denied">permission denied</string>
+    <string name="cause_unknown">unknown error</string>
+    <string name="cause_document_name_empty">Document name cannot be empty</string>
+    <string name="cause_document_name_slash">Document name cannot contain / or \\</string>
+    <string name="cause_folder_name_empty">Folder name cannot be empty</string>
+    <string name="cause_folder_name_slash">Folder name cannot contain / or \\</string>
+    <string name="cause_folder_name_is_document">A document with that name already exists</string>
+    <string name="cause_folder_not_created">The storage provider could not create the folder</string>
+    <string name="cause_folder_gone">Folder \'%1$s\' no longer exists</string>
+    <string name="cause_not_a_folder">\'%1$s\' is not a folder</string>
+    <string name="cause_name_taken">A document named \'%1$s\' already exists</string>
+    <string name="cause_document_gone">The document no longer exists</string>
+    <string name="cause_document_not_deleted">The storage provider could not delete the document</string>
+    <string name="cause_pdf_not_created">Could not create the destination PDF</string>
+    <string name="cause_scan_not_readable">Could not open scanned PDF</string>
+    <string name="cause_pdf_not_writable">Could not open destination PDF</string>
+    <string name="cause_metadata_missing">Document metadata is unavailable</string>
+    <string name="cause_metadata_not_indexed">Could not index document metadata</string>
+    <string name="cause_access_lost">Android no longer grants access to this archive. Select the same directory again</string>
+    <string name="cause_archive_gone">The archive location is no longer available</string>
+    <string name="cause_archive_unavailable">The selected archive directory is unavailable</string>
+    <string name="cause_rename_unsupported">This storage provider supports neither renaming nor creating a replacement PDF</string>
+    <string name="cause_rename_copy_failed">Could not copy the PDF while renaming</string>
+    <string name="cause_rename_original_kept">The provider cannot rename or delete the original PDF; the original was preserved</string>
 </resources>

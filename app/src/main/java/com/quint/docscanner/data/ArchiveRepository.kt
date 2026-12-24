@@ -7,6 +7,8 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.documentfile.provider.DocumentFile
+import com.quint.docscanner.R
+import com.quint.docscanner.UiText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -42,8 +44,8 @@ class ArchiveRepository(
         }
     }
 
-    override suspend fun rootName(rootUri: Uri): String = withContext(Dispatchers.IO) {
-        root(rootUri).name ?: "Selected archive"
+    override suspend fun rootName(rootUri: Uri): String? = withContext(Dispatchers.IO) {
+        root(rootUri).name
     }
 
     override suspend fun listFolders(rootUri: Uri): List<ArchiveFolder> = withContext(Dispatchers.IO) {
@@ -63,17 +65,17 @@ class ArchiveRepository(
     override suspend fun createFolder(rootUri: Uri, requestedName: String): ArchiveFolder =
         withContext(Dispatchers.IO) {
             val name = requestedName.trim()
-            require(name.isNotEmpty()) { "Folder name cannot be empty" }
-            require('/' !in name && '\\' !in name) { "Folder name cannot contain / or \\" }
+            if (name.isEmpty()) throw ArchiveException(R.string.cause_folder_name_empty)
+            if ('/' in name || '\\' in name) throw ArchiveException(R.string.cause_folder_name_slash)
 
             val archiveRoot = root(rootUri)
             val existing = archiveRoot.findFile(name)
             if (existing != null) {
-                require(existing.isDirectory) { "A document with that name already exists" }
+                if (!existing.isDirectory) throw ArchiveException(R.string.cause_folder_name_is_document)
                 return@withContext ArchiveFolder(name)
             }
 
-            checkNotNull(archiveRoot.createDirectory(name)) { "Could not create folder" }
+            archiveRoot.createDirectory(name) ?: throw ArchiveException(R.string.cause_folder_not_created)
             ArchiveFolder(name)
         }
 
@@ -82,7 +84,8 @@ class ArchiveRepository(
         folder: ArchiveFolder,
         color: FolderColor
     ) = withContext(Dispatchers.IO) {
-        checkNotNull(root(rootUri).findFile(folder.name)) { "Folder '${folder.name}' no longer exists" }
+        root(rootUri).findFile(folder.name)
+            ?: throw ArchiveException(R.string.cause_folder_gone, folder.name)
         folderMetadataDao.upsert(
             FolderMetadataEntity(rootUri.toString(), folder.name, color.name)
         )
@@ -125,15 +128,14 @@ class ArchiveRepository(
         val fileName = DocumentNamePolicy.normalizePdfName(requestedName)
         val archiveFolder = resolveFolder(rootUri, folder)
         checkNameAvailable(archiveFolder, fileName)
-        val destination = checkNotNull(
-            archiveFolder.createFile(PDF_MIME_TYPE, fileName)
-        ) { "Could not create the destination PDF" }
+        val destination = archiveFolder.createFile(PDF_MIME_TYPE, fileName)
+            ?: throw ArchiveException(R.string.cause_pdf_not_created)
 
         try {
             contentResolver.openInputStream(sourceUri).use { input ->
                 contentResolver.openOutputStream(destination.uri).use { output ->
-                    requireNotNull(input) { "Could not open scanned PDF" }
-                    requireNotNull(output) { "Could not open destination PDF" }
+                    if (input == null) throw ArchiveException(R.string.cause_scan_not_readable)
+                    if (output == null) throw ArchiveException(R.string.cause_pdf_not_writable)
                     input.copyTo(output)
                 }
             }
@@ -171,7 +173,7 @@ class ArchiveRepository(
         checkNameAvailable(archiveFolder, fileName, document.uri)
 
         val target = DocumentFile.fromSingleUri(appContext, document.uri)
-        checkNotNull(target) { "The document no longer exists" }
+            ?: throw ArchiveException(R.string.cause_document_gone)
 
         val renamedTarget = if (runCatching { target.renameTo(fileName) }.getOrDefault(false)) {
             target
@@ -195,8 +197,8 @@ class ArchiveRepository(
     ) = withContext(Dispatchers.IO) {
         val archiveFolder = resolveFolder(rootUri, folder)
         val target = archiveFolder.listFiles().firstOrNull { it.uri == document.uri }
-        checkNotNull(target) { "The document no longer exists" }
-        check(target.delete()) { "The storage provider could not delete the document" }
+            ?: throw ArchiveException(R.string.cause_document_gone)
+        if (!target.delete()) throw ArchiveException(R.string.cause_document_not_deleted)
         metadataDao.deleteByUri(rootUri.toString(), document.uri.toString())
     }
 
@@ -206,7 +208,7 @@ class ArchiveRepository(
         documentDate: LocalDate?
     ) = withContext(Dispatchers.IO) {
         val existing = metadataDao.findByUri(rootUri.toString(), document.uri.toString())
-        checkNotNull(existing) { "Document metadata is unavailable" }
+            ?: throw ArchiveException(R.string.cause_metadata_missing)
         metadataDao.update(
             existing.copy(
                 documentDateEpochDay = documentDate?.toEpochDay(),
@@ -226,19 +228,19 @@ class ArchiveRepository(
 
     private fun root(rootUri: Uri): DocumentFile {
         val permission = contentResolver.persistedUriPermissions.firstOrNull { it.uri == rootUri }
-        check(permission?.isReadPermission == true && permission.isWritePermission) {
-            "Android no longer grants access to this archive. Select the same directory again"
+        if (permission?.isReadPermission != true || !permission.isWritePermission) {
+            throw ArchiveException(R.string.cause_access_lost)
         }
         val root = DocumentFile.fromTreeUri(appContext, rootUri)
-        checkNotNull(root) { "The archive location is no longer available" }
-        check(root.isDirectory) { "The selected archive directory is unavailable" }
+            ?: throw ArchiveException(R.string.cause_archive_gone)
+        if (!root.isDirectory) throw ArchiveException(R.string.cause_archive_unavailable)
         return root
     }
 
     private fun resolveFolder(rootUri: Uri, folder: ArchiveFolder): DocumentFile {
         val result = root(rootUri).findFile(folder.name)
-        checkNotNull(result) { "Folder '${folder.name}' no longer exists" }
-        check(result.isDirectory) { "'${folder.name}' is not a folder" }
+            ?: throw ArchiveException(R.string.cause_folder_gone, folder.name)
+        if (!result.isDirectory) throw ArchiveException(R.string.cause_not_a_folder, folder.name)
         return result
     }
 
@@ -250,7 +252,7 @@ class ArchiveRepository(
         val duplicate = folder.listFiles().firstOrNull { candidate ->
             candidate.name.equals(fileName, ignoreCase = true) && candidate.uri != currentDocumentUri
         }
-        require(duplicate == null) { "A document named '$fileName' already exists" }
+        if (duplicate != null) throw ArchiveException(R.string.cause_name_taken, fileName)
     }
 
     private fun copyDocumentAndDeleteOriginal(
@@ -259,11 +261,11 @@ class ArchiveRepository(
         source: DocumentFile,
         fileName: String
     ): DocumentFile {
-        val destination = checkNotNull(folder.createFile(PDF_MIME_TYPE, fileName)) {
-            "This storage provider supports neither renaming nor creating a replacement PDF"
-        }
+        val destination = folder.createFile(PDF_MIME_TYPE, fileName)
+            ?: throw ArchiveException(R.string.cause_rename_unsupported)
 
         try {
+            // Never shown: the exception below replaces these two.
             contentResolver.openInputStream(sourceUri).use { input ->
                 contentResolver.openOutputStream(destination.uri).use { output ->
                     requireNotNull(input) { "Could not open the original PDF" }
@@ -273,14 +275,12 @@ class ArchiveRepository(
             }
         } catch (error: Exception) {
             destination.delete()
-            throw IOException("Could not copy the PDF while renaming", error)
+            throw ArchiveException(UiText(R.string.cause_rename_copy_failed), error)
         }
 
         if (!source.delete()) {
             destination.delete()
-            throw IOException(
-                "The provider cannot rename or delete the original PDF; the original was preserved"
-            )
+            throw ArchiveException(R.string.cause_rename_original_kept)
         }
 
         return destination
@@ -320,9 +320,8 @@ class ArchiveRepository(
         )
         val id = metadataDao.insert(inserted)
         return if (id > 0L) inserted.copy(id = id) else {
-            checkNotNull(metadataDao.findByUri(archiveUri, documentUri)) {
-                "Could not index document metadata"
-            }
+            metadataDao.findByUri(archiveUri, documentUri)
+                ?: throw ArchiveException(R.string.cause_metadata_not_indexed)
         }
     }
 

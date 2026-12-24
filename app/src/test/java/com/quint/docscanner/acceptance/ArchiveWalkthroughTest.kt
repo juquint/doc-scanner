@@ -26,7 +26,7 @@ class ArchiveWalkthroughTest {
         app.waitForText("Choose archive directory")
         app.screenshot("setup")
         app.openSampleArchive()
-        app.screenshot("library")
+        app.screenshot("documents")
     }
 
     @Test
@@ -135,10 +135,10 @@ class ArchiveWalkthroughTest {
     }
 
     @Test
-    fun foldersTab_showsTheInstalledVersion() {
+    fun settings_showTheInstalledVersion() {
         app.openSampleArchive()
-        app.compose.onNodeWithText("Folders").performClick()
-        app.screenshot("folders")
+        app.compose.onNodeWithContentDescription("Settings").performClick()
+        app.screenshot("settings")
 
         val activity = app.compose.activity
         val installed = activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
