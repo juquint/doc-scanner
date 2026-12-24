@@ -29,12 +29,23 @@ class DetailSelectionTest {
     }
 
     @Test
+    fun `a wrong case that several documents share can be corrected`() {
+        val others = listOf(document(kind = "spendenbrief", sender = "vodafone"))
+
+        assertEquals(
+            DocumentDetails(date, "Spendenbrief", "Vodafone"),
+            edit(" Spendenbrief", "Vodafone ", others, learned = "vodafone")
+        )
+        assertEquals(DocumentDetails(date, "SPENDENBRIEF", "VODAFONE"), edit("SPENDENBRIEF", "VODAFONE", others))
+    }
+
+    @Test
     fun `what was left alone stays as it is, however it is spelled elsewhere`() {
         val others = listOf(document(kind = "Spendenbrief", sender = "VODAFONE"))
 
         assertEquals(DocumentDetails(date, "spendenbrief", "vodafone"), edit("spendenbrief", "vodafone", others, "Vodafone"))
         assertEquals(DocumentDetails(date, "spendenbrief", null), edit("spendenbrief", "", others))
-        assertEquals(DocumentDetails(date, null, "VODAFONE"), edit("", "Vodafone", others))
+        assertEquals(DocumentDetails(date, null, null), edit("", "", others))
     }
 
     private fun edit(

@@ -63,23 +63,13 @@ data class ArchiveUiState(
     }
 
     /**
-     * What to store when the user has edited [document] and its fields now say [entered]. Kind and
-     * sender take the spelling of an existing entry, but what the user left alone stays as it is.
+     * What to store when the user has edited [document] and its fields now say [entered]. What they
+     * left alone stays as it is.
      */
-    fun editedDetails(document: ArchiveDocument, entered: DocumentDetails): DocumentDetails {
-        // Not the spelling of this document itself, or it could never be corrected. The app has
-        // often learned that one from this very document.
-        val others = documents.filter { it.uri != document.uri }
-        val otherLearned = learnedSenders.filter { it.name != document.sender }
-        return entered.copy(
-            kind = entered.kind?.let {
-                if (it == document.kind) it else DetailSelection.ofKinds(others).spellingOf(it)
-            },
-            sender = entered.sender?.let {
-                if (it == document.sender) it else DetailSelection.ofSenders(others, otherLearned).spellingOf(it)
-            }
-        )
-    }
+    fun editedDetails(document: ArchiveDocument, entered: DocumentDetails) = entered.copy(
+        kind = entered.kind?.let { kindSelection.spellingAfterChange(from = document.kind.orEmpty(), to = it) },
+        sender = entered.sender?.let { senderSelection.spellingAfterChange(from = document.sender.orEmpty(), to = it) }
+    )
 
     /** The name for the pending scan, made from the [details] that are now in the dialog. */
     fun suggestedScanName(details: DocumentDetails): String = suggestName(

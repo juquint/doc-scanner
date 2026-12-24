@@ -16,8 +16,8 @@ interface LearnedSenders {
     val all: Flow<List<LearnedSender>>
 
     /**
-     * Adds the [marks] of a document to the sender called [name], apart from case. Without marks,
-     * nothing is learned.
+     * Adds the [marks] of a document to the sender called [name]. If it is known in a different case,
+     * it takes this one. Without marks, nothing is learned.
      *
      * If the user has replaced the suggestion of a learned sender, [replaced] is the mark it was
      * recognised by. That sender is renamed if [name] is new and the document has all its marks.

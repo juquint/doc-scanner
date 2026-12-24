@@ -462,6 +462,61 @@ class ArchiveWalkthroughTest {
         app.compose.onNodeWithText("Sender").assertTextContains("Musterfunk")
     }
 
+    @Test
+    fun aCorrectedCase_countsAndIsSuggestedNextTime() {
+        app.openSampleArchive()
+        saveScanAs("vodafone", "First bill", ibanOnly)
+        app.finishScan { ibanOnly }
+        app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
+        app.compose.onNodeWithText("Save").performClick()
+        app.waitForText("Document saved as Rechnung vodafone.pdf")
+        assertEquals("vodafone", app.document("Rechnung vodafone.pdf").sender)
+
+        app.finishScan { shopBill }
+        app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
+        app.compose.onNodeWithText("Sender").assertTextContains("vodafone")
+        // The whole word is deleted, the phone turned, and then it is typed again.
+        app.compose.onNodeWithText("Sender").performTextReplacement("")
+        app.compose.activityRule.scenario.recreate()
+        app.waitForText("Sender")
+        app.compose.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        app.compose.activityRule.scenario.recreate()
+        app.waitForText("Sender")
+        app.compose.onNodeWithText("PDF name").assertTextContains("Rechnung Vodafone (2)")
+        app.screenshot("corrected-case-1-typed")
+        saveScanAs("Vodafone", "Third bill")
+
+        // Known by a mark of the third bill, so there is still only one learned sender.
+        app.finishScan { shopBill }
+        app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
+        app.compose.onNodeWithText("Sender").assertTextContains("Vodafone")
+        app.screenshot("corrected-case-2-suggested")
+        app.compose.onNodeWithText("Cancel").performClick()
+        app.finishScan { listOf("www.shop.example") }
+        app.waitForText("Learned, recognized by shop.example")
+        app.compose.onNodeWithText("Cancel").performClick()
+
+        // Typed into an empty field, any case takes the spelling of the entry.
+        app.finishScan { listOf("Notiz") }
+        app.waitForText("Sender")
+        app.compose.onNodeWithText("Sender").assertTextEquals("Sender", "").performTextReplacement("vodafone")
+        app.compose.onNodeWithText("PDF name").performTextReplacement("Note")
+        app.compose.onNodeWithText("Save").performClick()
+        app.waitForText("Document saved as Note.pdf")
+        assertEquals("Vodafone", app.document("Note.pdf").sender)
+
+        // The first two bills still share the old spelling. Each can be corrected by itself.
+        openDetails("First bill.pdf")
+        app.compose.onNodeWithText("Sender").performTextReplacement("VODAFONE")
+        saveDetails()
+        assertEquals("VODAFONE", app.document("First bill.pdf").sender)
+        assertEquals("vodafone", app.document("Rechnung vodafone.pdf").sender)
+        app.compose.onNodeWithContentDescription("Settings").performClick()
+        app.compose.onNodeWithText("Vodafone").performScrollTo().assertIsDisplayed()
+        app.screenshot("corrected-case-3-learned-once")
+        listOf("vodafone", "VODAFONE").forEach { app.compose.onNodeWithText(it).assertDoesNotExist() }
+    }
+
     /** Fills in the dialog for a scan of [page], or the one that is open, and saves it. */
     private fun saveScanAs(sender: String, name: String, page: List<String>? = null) {
         page?.let { app.finishScan { it } }

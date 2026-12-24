@@ -104,8 +104,21 @@ class LearnedSendersTest {
         )
 
         val learned = learnedSenders.all.first().single()
-        assertEquals("Musterfunk Mobil", learned.name)
+        assertEquals("MUSTERFUNK mobil", learned.name)
         assertEquals(listOf(iban, domain, recognizedName), learned.marks)
+    }
+
+    @Test
+    fun aNewCase_isTakenOverByTheLearnedSender() = runBlocking {
+        learnedSenders.learn("überlandwerke", listOf(iban, domain))
+
+        // Not all its marks are on this document, and still there is no second sender.
+        learnedSenders.learn("Überlandwerke", listOf(domain, vatId), replaced = domain)
+
+        val learned = learnedSenders.all.first().single()
+        assertEquals("Überlandwerke", learned.name)
+        assertEquals(listOf(vatId, iban, domain), learned.marks)
+        assertEquals(SenderSuggestion("Überlandwerke", iban), suggestion(iban))
     }
 
     @Test
@@ -152,11 +165,11 @@ class LearnedSendersTest {
         learnedSenders.learn("MUSTER shop", listOf(iban, domain), replaced = iban)
 
         assertEquals(
-            listOf("Musterfunk" to listOf(iban), "Muster Shop" to listOf(iban, domain, shopDomain)),
+            listOf("Musterfunk" to listOf(iban), "MUSTER shop" to listOf(iban, domain, shopDomain)),
             learnedSenders.all.first().map { it.name to it.marks }
         )
         assertNull(suggestion(iban))
-        assertEquals("Muster Shop", suggestion(iban, domain)?.sender)
+        assertEquals("MUSTER shop", suggestion(iban, domain)?.sender)
     }
 
     @Test

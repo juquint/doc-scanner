@@ -1251,14 +1251,19 @@ private fun DocumentNameDialog(
     ) { mutableStateOf<String?>(null) }
     var typedKind by rememberSaveable(state.pendingScanUri) { mutableStateOf<String?>(null) }
     var typedSender by rememberSaveable(state.pendingScanUri) { mutableStateOf<String?>(null) }
-    // A result that arrives after the user has changed the sender is never shown.
-    var suggestionSeen by rememberSaveable(state.pendingScanUri) { mutableStateOf(true) }
+    // What the fields showed when the user first changed them. A result that arrives later is never shown.
+    var kindBefore by rememberSaveable(state.pendingScanUri) { mutableStateOf("") }
+    var senderBefore by rememberSaveable(state.pendingScanUri) { mutableStateOf("") }
+    val suggestionSeen = typedSender == null || senderBefore.isNotEmpty()
     val kinds = state.kindSelection
     val senders = state.senderSelection
     val kind = typedKind ?: kinds.spellingOf(state.recognizedDocument.kind.orEmpty())
     val sender = typedSender ?: state.senderSuggestion?.sender.orEmpty()
-    val details =
-        DocumentDetails.fromFields(documentDate, kinds.spellingOf(kind), senders.spellingOf(sender))
+    val details = DocumentDetails.fromFields(
+        documentDate,
+        kinds.spellingAfterChange(from = kindBefore, to = kind),
+        senders.spellingAfterChange(from = senderBefore, to = sender)
+    )
     val documentName = typedName
         ?: if (isNamingScan) state.suggestedScanName(details) else state.suggestedDocumentName.orEmpty()
     val isRecognizingName = isNamingScan && state.isRecognizing && typedName == null
@@ -1302,7 +1307,10 @@ private fun DocumentNameDialog(
                         }
                         DetailField(
                             value = kind,
-                            onValueChange = { typedKind = it },
+                            onValueChange = {
+                                if (typedKind == null) kindBefore = kind
+                                typedKind = it
+                            },
                             selection = kinds,
                             label = if (state.isRecognizing && typedKind == null) R.string.recognizing_kind
                             else R.string.kind,
@@ -1311,7 +1319,7 @@ private fun DocumentNameDialog(
                         DetailField(
                             value = sender,
                             onValueChange = {
-                                if (typedSender == null) suggestionSeen = state.senderSuggestion != null
+                                if (typedSender == null) senderBefore = sender
                                 typedSender = it
                             },
                             selection = senders,

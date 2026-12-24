@@ -36,7 +36,7 @@ interface LearnedSenderDao {
         val known = learned.firstOrNull { it.name.equals(name, ignoreCase = true) }
             ?: replaced?.let { learned.senderOf(it) }
                 ?.takeIf { sender -> sender.marks.all { mark -> marks.any(mark::isSameAs) } }
-                ?.also { rename(it.id, name) }
+        if (known != null && known.name != name) rename(known.id, name)
         val id = known?.id ?: insert(LearnedSenderEntity(name = name))
         insert(
             marks.filterNot { known?.has(it) == true }.map { LearnedSenderMarkEntity(id, it.type, it.value) }

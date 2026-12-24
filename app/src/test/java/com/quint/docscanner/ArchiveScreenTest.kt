@@ -398,6 +398,7 @@ class ArchiveScreenTest {
         dialog.recognise(LocalDate.of(2026, 8, 20), "Rechnung", "VODAFONE")
         composeRule.onNodeWithText("Sender").assertTextContains("Vodafone")
 
+        dialog.recognise(LocalDate.of(2026, 8, 20), "Mahnung", "Shop")
         composeRule.onNodeWithText("Kind").performTextReplacement(" spendenBRIEF ")
         composeRule.onNodeWithText("Sender").performTextReplacement(" vodafone")
         composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Spendenbrief Vodafone")
@@ -414,6 +415,42 @@ class ArchiveScreenTest {
             ),
             dialog.savedDetails
         )
+    }
+
+    @Test
+    fun changingOnlyTheCaseOfWhatTheFieldShowed_counts() {
+        val dialog = openScanDialog(
+            filed("a", kind = "spendenbrief", sender = "vodafone"), filed("b", kind = "spendenbrief", sender = "vodafone")
+        )
+        dialog.recognise(LocalDate.of(2026, 8, 20), "SPENDENBRIEF", "VODAFONE")
+        composeRule.onNodeWithText("Kind").assertTextContains("spendenbrief")
+        composeRule.onNodeWithText("Sender").assertTextContains("vodafone")
+
+        // What was typed in between does not matter.
+        listOf("", "Vod", "Vodafone").forEach { composeRule.onNodeWithText("Sender").performTextReplacement(it) }
+        listOf("", "Spenden", "Spendenbrief").forEach { composeRule.onNodeWithText("Kind").performTextReplacement(it) }
+        composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Spendenbrief Vodafone")
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(
+            DocumentDetails(LocalDate.of(2026, 8, 20), "Spendenbrief", "Vodafone"),
+            dialog.savedDetails.single()
+        )
+    }
+
+    @Test
+    fun whatWasTypedBeforeTheResult_correctsNothing() {
+        val dialog = openScanDialog(filed("a", kind = "Spendenbrief", sender = "Vodafone"))
+        composeRule.onNodeWithText("Recognizing kind…").performTextReplacement("spendenbrief")
+        composeRule.onNodeWithText("Recognizing sender…").performTextReplacement("vodafone")
+
+        dialog.recognise(null, "Spendenbrief", "VODAFONE")
+        // Changed again, now that there is a result. The fields never showed it.
+        composeRule.onNodeWithText("Kind").performTextReplacement("SPENDENBRIEF")
+        composeRule.onNodeWithText("Sender").performTextReplacement("VODAFONE")
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(DocumentDetails(null, "Spendenbrief", "Vodafone"), dialog.savedDetails.single())
     }
 
     @Test

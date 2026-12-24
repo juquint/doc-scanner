@@ -18,6 +18,13 @@ class DetailSelection private constructor(val entries: List<String>) {
     fun spellingOf(input: String): String =
         entries.firstOrNull { it.equals(input.trim(), ignoreCase = true) } ?: input
 
+    /**
+     * The spelling to store when the user has changed a field [from] what it showed [to] their input.
+     * If they changed only the case, they corrected it, and theirs counts. Otherwise as [spellingOf].
+     */
+    fun spellingAfterChange(from: String, to: String): String =
+        if (to.trim().equals(from.trim(), ignoreCase = true)) to else spellingOf(to)
+
     companion object {
         /** The fixed list and every kind in use. */
         fun ofKinds(documents: List<ArchiveDocument>) =
