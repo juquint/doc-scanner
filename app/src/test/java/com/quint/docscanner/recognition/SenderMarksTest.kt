@@ -83,6 +83,8 @@ class SenderMarksTest {
             assertVatIds(null, "inkl. 19 % MwSt., Auftrag $it")
         }
         assertVatIds("DE123456789", "USt-IdNr. DE 123 456 789 12345 Musterstadt")
+        assertVatIds("DE123456789", "USt-IdNr.DE123456789")
+        assertVatIds("DE123456789", "USt-IdNr.DE 123 456 789 12345 Musterstadt")
         assertVatIds("DE123456789", "USt-ldNr. DE 12 3456789")
     }
 
@@ -135,6 +137,43 @@ class SenderMarksTest {
             "Steuernummer 12/345/67890", "St.-Nr. 123456789", "Steuer-Nr. DE12/345/678", "DE1234567890",
             "Gläubiger-ID DE98ZZZ09999999999", "Auftrag ATU12345678", "Kundennummer 123 456 789", "Modell 123456789"
         ).forEach { assertEquals(it, emptyList<SenderMark>(), marks(it)) }
+    }
+
+    @Test
+    fun `the ending of an address does not start a VAT ID`() {
+        val addresses = listOf(
+            "www.musterfunk.de", "info@musterfunk.de", "https://musterfunk.de", "Mehr auf musterfunk.de",
+            "WWW.MUSTERFUNK.DE", "Musterfunk.DE", "muster-funk24.de", "covid.de",
+            // Misread: a space in the address, or no dot.
+            "musterfunk. de", "www.musterfunk. de", "info@musterfunk .de", "www. musterfunk . de", "www.musterfunk de", "info@musterfunk,de"
+        )
+        val numbers = listOf(" 089 123456-0", " 030 123 456 78", " 123456789", "089123456", " 123 456 789")
+        for (address in addresses) for (number in numbers) {
+            assertVatIds(null, address + number)
+            assertVatIds(null, "USt-IdNr. siehe $address$number")
+            assertVatIds("DE123456789", "USt-IdNr. DE123456789 $address$number")
+        }
+    }
+
+    @Test
+    fun `the ending of an address does not start an IBAN`() {
+        // Phone and fax happen to have the right length and checksum.
+        val numbers = "0221 123456 0221 123481"
+        listOf("www.musterfunk.de", "info@musterfunk.de", "musterfunk.de", "www.musterfunk. de", "www.musterfunk de").forEach {
+            assertEquals(it, emptyList<SenderMark>(), marks("$it $numbers").filter { it.type == IBAN })
+        }
+        listOf(
+            "IBAN.DE89 3704 0044 0532 0130 00", "IBAN-Nr.DE89 3704 0044 0532 0130 00", "Musterbank Köln. DE89 3704 0044 0532 0130 00",
+            "www.musterfunk.com DE89370400440532013000"
+        ).forEach { assertEquals(it, listOf(SenderMark(IBAN, "DE89370400440532013000")), marks(it).filter { it.type == IBAN }) }
+    }
+
+    @Test
+    fun `other parts of a footer are no VAT ID or IBAN`() {
+        assertVatIds(null, "Hotline DE 089 123456, AT 01 123456")
+        assertVatIds(null, "www.service.musterfunk de 030 123 456 78")
+        // As long as an IBAN with the word after it, and with a matching checksum.
+        assertEquals(listOf(SenderMark(VAT_ID, "DE123456704")), marks("USt-IdNr. DE123456704 Amtsgericht Musterstadt"))
     }
 
     @Test

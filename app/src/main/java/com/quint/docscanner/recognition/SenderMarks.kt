@@ -34,7 +34,7 @@ fun findSenderMarks(lines: List<TextLine>, recognizedSender: String?): List<Send
 }
 
 private fun vatIds(line: String): List<String> {
-    val text = line.uppercase(Locale.ROOT)
+    val text = withoutAddresses(line)
     val german = GERMAN_VAT_ID.findAll(text).map { it.value.replace(WHITESPACE, "") }
     // Others vary too much to tell them from an order number, unless they follow their label directly.
     val labelled = LABELLED_VAT_ID.findAll(text).map { it.groupValues[1].replace(WHITESPACE, "") }
@@ -42,8 +42,11 @@ private fun vatIds(line: String): List<String> {
     return (german + labelled).filter { id -> ibans.none { it.startsWith(id) } }.toList()
 }
 
+/** The line in capitals without web and email addresses, so that ".DE" and the number after it are no mark. */
+private fun withoutAddresses(line: String) = line.uppercase(Locale.ROOT).replace(MARKED_ADDRESS, " ; ")
+
 private fun ibans(line: String): List<String> {
-    val text = line.uppercase(Locale.ROOT)
+    val text = withoutAddresses(line)
     return IBAN_START.findAll(text).mapNotNull { start ->
         val length = IBAN_LENGTHS[start.groupValues[1]] ?: return@mapNotNull null
         val iban = StringBuilder()
@@ -55,7 +58,9 @@ private fun ibans(line: String): List<String> {
             iban.append(char)
         }
         iban.toString().takeIf {
-            it.length == length && text.getOrNull(end)?.isLetterOrDigit() != true && hasValidChecksum(it)
+            // A German one has no letters, else a VAT ID and the word after it could pass for one.
+            it.length == length && (!it.startsWith("DE") || it.drop(2).all(Char::isDigit)) &&
+                text.getOrNull(end)?.isLetterOrDigit() != true && hasValidChecksum(it)
         }
     }.toList()
 }
@@ -118,7 +123,12 @@ private fun isGluedWord(labels: List<String>): Boolean {
 
 private fun isCommonEnding(label: String?) = label?.lowercase(Locale.ROOT) in COMMON_ENDINGS
 
-private val GERMAN_VAT_ID = Regex("""(?<![\p{L}\d])(?<!IBAN[\s:.]{0,3})DE\s?\d{3}\s?\d{3}\s?\d{3}(?!\d)""")
+/** It never starts with 0, unlike a phone number, as in "Hotline DE 089 123456". */
+private const val GERMAN_ID_IN_THREES = """DE\s?[1-9]\d{2}\s?\d{3}\s?\d{3}(?!\d)"""
+
+/** Not after a dot, which is where "musterfunk.de" ends. After its label, [LABELLED_VAT_ID] finds it. */
+private val GERMAN_VAT_ID =
+    Regex("""(?<![\p{L}\d])(?<!IBAN[\s:.]{0,3})(?<!\.\s{0,3})$GERMAN_ID_IN_THREES""")
 
 /**
  * How VAT IDs of the EU and the United Kingdom look: the country, then "9" for a digit, "X" for a
@@ -165,11 +175,12 @@ private val LABELLED_VAT_ID = run {
     Regex(
         // The tax alone is also printed next to amounts: "inkl. MwSt."
         """(?<!\p{L})(?:VAT|UID|$tax$space*$number)(?:$space|$tax|$number|VAT|UID|EU|EG)*""" +
-            """(?<![\p{L}\d])($inOnePiece|(?!$groupsOfFour)(?>$grouped)(?!$moreFollows))"""
+            """(?<![\p{L}\d])($GERMAN_ID_IN_THREES|$inOnePiece|(?!$groupsOfFour)(?>$grouped)(?!$moreFollows))"""
     )
 }
 
-private val IBAN_START = Regex("""(?<![\p{L}\d])(?:IBAN)?([A-Z]{2})\s?\d\d""")
+/** Not right after a dot, as in "musterfunk.de", unless it belongs to "IBAN." or "IBAN-Nr.". */
+private val IBAN_START = Regex("""(?<![\p{L}\d.])(?:IBAN(?:-?NR)?[\s:.]{0,3})?([A-Z]{2})\s?\d\d""")
 
 /** The countries of the euro payment area, SEPA. */
 private val IBAN_LENGTHS = mapOf(
@@ -202,6 +213,19 @@ private val ADDRESS = Regex(
         """(?!@|\s?\.[\s.]*(?:${COMMON_ENDINGS.joinToString("|")})(?!\p{L}))(?:[/?#]\S*)?""",
     RegexOption.IGNORE_CASE
 )
+
+/**
+ * An address in capitals that is marked as one, also if a space was read in it or no dot before its
+ * ending. Unlike [ADDRESS], it only has to cover the ending, not to tell what the domain is.
+ */
+private val MARKED_ADDRESS = run {
+    val endings = COMMON_ENDINGS.map { it.uppercase(Locale.ROOT) } + IBAN_LENGTHS.keys
+    val ending = endings.distinct().joinToString("|", "(?:", """)(?!\p{L})""")
+    Regex(
+        """(?:HTTPS?://|(?<![\p{L}\d])WWW\s?\.\s?|[\p{L}\d._%+-]+@\s?)""" +
+            """(?:[\p{L}\d-]+(?:\s?[.,]\s?|\s)$ending|(?:[^\s.,:;|()]|\.(?=[^\s.]))*(?:\s?\.\s?$ending)?)"""
+    )
+}
 
 /** Something that can be an ending or a word, unlike "deBitte", "de0221" or "T-Shirts". */
 private val WORD = Regex("""\p{L}\p{Ll}+|\p{Lu}{2,}""")
