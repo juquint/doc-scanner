@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var archiveViewModel: ArchiveViewModel
     private var isScannerOpening by mutableStateOf(false)
     private var language by mutableStateOf(AppLanguage.SYSTEM)
+    private var appearance by mutableStateOf(Appearance.SYSTEM)
 
     private val archiveRootLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -182,6 +183,9 @@ class MainActivity : ComponentActivity() {
                 DocumentRecognizer(MlKitPageTextReader(applicationContext))
             )
         )[ArchiveViewModel::class.java]
+        appearance = Appearance.current(this)
+        // On a new phone the choice has been transferred, but Android does not know it yet.
+        appearance.apply(this)
         enableEdgeToEdge()
 
         setContent {
@@ -214,6 +218,11 @@ class MainActivity : ComponentActivity() {
                     onLanguageChange = {
                         it.saveAsAppLanguage(this)
                         language = it
+                    },
+                    appearance = appearance,
+                    onAppearanceChange = {
+                        it.save(this)
+                        appearance = it
                     },
                     onMessageShown = archiveViewModel::messageShown
                 )
@@ -299,6 +308,8 @@ fun ArchiveScreen(
     onDateFilterChange: (DocumentDateFilter?) -> Unit,
     language: AppLanguage,
     onLanguageChange: (AppLanguage) -> Unit,
+    appearance: Appearance,
+    onAppearanceChange: (Appearance) -> Unit,
     onMessageShown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -321,6 +332,8 @@ fun ArchiveScreen(
         SettingsScreen(
             language = language,
             onLanguageChange = onLanguageChange,
+            appearance = appearance,
+            onAppearanceChange = onAppearanceChange,
             onClose = { settingsOpen = false },
             modifier = modifier
         )

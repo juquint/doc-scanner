@@ -4,6 +4,14 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+### Neu
+
+- In den Einstellungen kannst du unter „Darstellung“ wählen, ob die App hell oder dunkel ist. Ohne Auswahl richtet sie sich weiter nach deinem Handy
+
+### Behoben
+
+- Ist dein Handy dunkel eingestellt, blitzt die App beim Start nicht mehr hell auf
+
 ## 1.3.0 - 2026-12-24
 
 ### Neu

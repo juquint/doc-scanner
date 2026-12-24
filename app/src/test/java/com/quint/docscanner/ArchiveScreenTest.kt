@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.quint.docscanner.acceptance.option
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.FolderColor
@@ -414,7 +415,7 @@ class ArchiveScreenTest {
             DocScannerTheme { TestArchiveScreen(state = ArchiveUiState(isLoading = false)) }
         }
         composeRule.onNodeWithContentDescription("Settings").performClick()
-        composeRule.onNodeWithText("System").assertIsSelected()
+        composeRule.onNode(option("System", R.string.language)).assertIsSelected()
         composeRule.onNodeWithText("Deutsch").performClick()
         composeRule.onNodeWithText("Deutsch").assertIsSelected()
         composeRule.onNodeWithText("English").assertIsNotSelected()
@@ -580,6 +581,8 @@ private fun TestArchiveScreen(
         },
         language = language,
         onLanguageChange = { language = it },
+        appearance = Appearance.SYSTEM,
+        onAppearanceChange = {},
         onMessageShown = { screenState = screenState.copy(message = null) }
     )
 }

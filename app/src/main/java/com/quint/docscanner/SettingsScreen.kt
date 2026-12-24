@@ -27,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -34,6 +36,8 @@ import androidx.compose.ui.unit.dp
 fun SettingsScreen(
     language: AppLanguage,
     onLanguageChange: (AppLanguage) -> Unit,
+    appearance: Appearance,
+    onAppearanceChange: (Appearance) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -57,31 +61,20 @@ fun SettingsScreen(
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
         ) {
-            Text(
-                stringResource(R.string.language),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 4.dp)
+            SettingsChoice(
+                title = stringResource(R.string.language),
+                options = AppLanguage.entries,
+                selected = language,
+                optionName = { it.displayName() },
+                onSelect = onLanguageChange
             )
-            Column(modifier = Modifier.selectableGroup()) {
-                AppLanguage.entries.forEach { option ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectable(
-                                selected = option == language,
-                                role = Role.RadioButton,
-                                onClick = { onLanguageChange(option) }
-                            )
-                            .heightIn(min = 56.dp)
-                            .padding(horizontal = 20.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(selected = option == language, onClick = null)
-                        Text(option.displayName(), modifier = Modifier.padding(start = 16.dp))
-                    }
-                }
-            }
+            SettingsChoice(
+                title = stringResource(R.string.appearance),
+                options = Appearance.entries,
+                selected = appearance,
+                optionName = { it.displayName() },
+                onSelect = onAppearanceChange
+            )
             Text(
                 stringResource(R.string.version, BuildConfig.VERSION_NAME),
                 style = MaterialTheme.typography.bodySmall,
@@ -92,12 +85,55 @@ fun SettingsScreen(
     }
 }
 
+@Composable
+private fun <T> SettingsChoice(
+    title: String,
+    options: List<T>,
+    selected: T,
+    optionName: @Composable (T) -> String,
+    onSelect: (T) -> Unit
+) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 4.dp)
+    )
+    // Named for screen readers, because several settings have an option "System".
+    Column(modifier = Modifier.selectableGroup().semantics { contentDescription = title }) {
+        options.forEach { option ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectable(
+                        selected = option == selected,
+                        role = Role.RadioButton,
+                        onClick = { onSelect(option) }
+                    )
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(selected = option == selected, onClick = null)
+                Text(optionName(option), modifier = Modifier.padding(start = 16.dp))
+            }
+        }
+    }
+}
+
 /** Each language in its own words, so that it can be found whatever the app is set to. */
 @Composable
 private fun AppLanguage.displayName(): String = when (this) {
-    AppLanguage.SYSTEM -> stringResource(R.string.language_system)
+    AppLanguage.SYSTEM -> stringResource(R.string.follow_system)
     AppLanguage.GERMAN -> "Deutsch"
     AppLanguage.ENGLISH -> "English"
+}
+
+@Composable
+private fun Appearance.displayName(): String = when (this) {
+    Appearance.SYSTEM -> stringResource(R.string.follow_system)
+    Appearance.LIGHT -> stringResource(R.string.appearance_light)
+    Appearance.DARK -> stringResource(R.string.appearance_dark)
 }
 
 @Composable

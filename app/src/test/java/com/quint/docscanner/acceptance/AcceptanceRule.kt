@@ -2,10 +2,15 @@ package com.quint.docscanner.acceptance
 
 import android.app.Activity
 import android.app.LocaleManager
+import android.app.UiModeManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.annotation.StringRes
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -27,6 +32,8 @@ import org.junit.runner.Description
 import org.junit.runners.model.Statement
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowUIModeManager
 import java.io.File
 
 /**
@@ -102,16 +109,43 @@ class AcceptanceRule : TestRule {
         compose.waitForIdle()
     }
 
+    /**
+     * The same for light and dark: gives the app the appearance it has set with Android, or the
+     * phone's if it has set none, and recreates the activity.
+     */
+    fun deliverAppearanceChange(phoneIsDark: Boolean = false) {
+        compose.waitForIdle()
+        val uiModeManager = RuntimeEnvironment.getApplication().getSystemService(UiModeManager::class.java)
+        val dark = when (Shadow.extract<ShadowUIModeManager>(uiModeManager).applicationNightMode) {
+            UiModeManager.MODE_NIGHT_YES -> true
+            UiModeManager.MODE_NIGHT_NO -> false
+            else -> phoneIsDark
+        }
+        RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+        compose.activityRule.scenario.recreate()
+        compose.waitForIdle()
+    }
+
+    /** Whether the background is light, taken from the left edge, where nothing else is drawn. */
+    fun isScreenLight(): Boolean {
+        val image = takeScreenshot()
+        return image.getColor(2, image.height / 2).luminance() > 0.5f
+    }
+
     fun waitForText(text: String) = compose.waitUntil(TIMEOUT_MILLIS) {
         compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     }
 
     /** Saves what is on screen, dialogs included, to `app/build/acceptance/<name>.png`. */
     fun screenshot(name: String) {
-        compose.waitForIdle()
-        val image = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        val image = takeScreenshot()
         val target = File("build/acceptance/$name.png").apply { parentFile?.mkdirs() }
         target.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun takeScreenshot(): Bitmap {
+        compose.waitForIdle()
+        return InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
     }
 
     /**
@@ -137,4 +171,10 @@ class AcceptanceRule : TestRule {
     private companion object {
         const val TIMEOUT_MILLIS = 10_000L
     }
+}
+
+/** An option of the settings in the section with the given title, since "System" is in several. */
+fun option(name: String, @StringRes section: Int): SemanticsMatcher {
+    val title = RuntimeEnvironment.getApplication().getString(section)
+    return hasText(name) and hasAnyAncestor(hasContentDescription(title))
 }

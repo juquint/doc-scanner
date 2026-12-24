@@ -28,7 +28,10 @@
     <!-- Settings -->
     <string name="settings">Einstellungen</string>
     <string name="language">Sprache</string>
-    <string name="language_system">System</string>
+    <string name="appearance">Darstellung</string>
+    <string name="appearance_light">Hell</string>
+    <string name="appearance_dark">Dunkel</string>
+    <string name="follow_system">System</string>
     <string name="version">Version %1$s</string>
 
     <!-- Searching and sorting -->
