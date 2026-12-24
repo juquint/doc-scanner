@@ -252,7 +252,14 @@ class ArchiveViewModel(
 
     fun deleteLearnedSender(id: Long) {
         viewModelScope.launch {
-            runOperation(R.string.failed_delete_learned_sender) { learnedSenders.delete(id) }
+            // Not with runOperation: it would end the loading state of an operation that is still running.
+            try {
+                learnedSenders.delete(id)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                uiState = uiState.copy(message = failureText(R.string.failed_delete_learned_sender, error))
+            }
         }
     }
 

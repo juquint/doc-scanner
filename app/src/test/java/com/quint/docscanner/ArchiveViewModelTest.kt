@@ -717,6 +717,27 @@ class ArchiveViewModelTest {
         }
 
     @Test
+    fun `deleting a learned sender does not end the loading of the archive`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val documentsRead = CompletableDeferred<Unit>()
+            repository.folders = listOf(insurance)
+            repository.beforeListingDocuments = { documentsRead.await() }
+            repository.root.value = rootUri
+            taught.all.value = listOf(LearnedSender(1, "Musterfunk", listOf(domain)))
+            val viewModel = viewModel()
+            advanceUntilIdle()
+
+            viewModel.deleteLearnedSender(1)
+            advanceUntilIdle()
+
+            assertEquals(emptyList<LearnedSender>(), viewModel.uiState.learnedSenders)
+            assertTrue(viewModel.uiState.isLoading)
+            documentsRead.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.isLoading)
+        }
+
+    @Test
     fun `a learned sender that cannot be deleted stays, with a message`() =
         runTest(mainDispatcherRule.dispatcher) {
             taught.all.value = listOf(LearnedSender(1, "Musterfunk", listOf(domain)))
