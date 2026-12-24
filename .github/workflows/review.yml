@@ -1,0 +1,135 @@
+name: Review
+
+# Reviews a PR when it is opened or, if it was a draft, when it is marked ready. Adding the label `needs-review` starts another review.
+# What happens with the findings is described in docs/agents/review.md.
+on:
+  pull_request:
+    types: [opened, ready_for_review, labeled]
+    # Keep this list the same as in ci.yml.
+    paths-ignore: ["docs/**", ".claude/**", "*.md"]
+
+permissions: {}
+
+# Any other label also starts this workflow. It gets a group of its own, so that it does not
+# cancel a running review.
+concurrency:
+  group: review-${{ github.event.pull_request.number }}-${{ (github.event.action != 'labeled' || github.event.label.name == 'needs-review') && 'review' || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  # The token can only read, so text in a PR cannot get the reviewer to change the repository or the
+  # PR. It could still write files on the runner, which is thrown away after the job. A PR that edits
+  # this file can lift these limits, because GitHub runs the PR's version of it.
+  review:
+    name: Review the change
+    if: >-
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      (github.event.action == 'labeled'
+        && github.event.label.name == 'needs-review'
+        || github.event.action != 'labeled' && !github.event.pull_request.draft)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      result: ${{ steps.claude.outputs.structured_output }}
+      usage: ${{ steps.usage.outputs.line }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - id: claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Without this the action would use the Claude GitHub App, which has write access.
+          github_token: ${{ github.token }}
+          prompt: |
+            Review pull request #${{ github.event.pull_request.number }} of ${{ github.repository }}.
+
+            Read .claude/skills/code-review/SKILL.md and follow it, with these differences:
+
+            - Nobody can answer questions. If there is no spec, skip the Spec axis and say so.
+            - The fixed point is ${{ github.event.pull_request.base.sha }}. The diff is
+              `git diff ${{ github.event.pull_request.base.sha }}...HEAD`, without untracked files.
+              In the working tree, `.claude/` and `CLAUDE.md` come from the base branch: read the
+              PR's version with `git show HEAD:<path>`.
+            - Find the spec through the issues that the PR body and the commits refer to. Read them
+              with `gh pr view <n> --json title,body,comments` and
+              `gh issue view <n> --json title,body,comments`.
+            - Besides the two axes, both sub-agents report bugs: inputs or states in which the
+              changed code does the wrong thing.
+            - Build, tests and lint run in CI. Do not run them.
+            - Search with the Grep tool. `git grep` is not allowed.
+
+            Check every finding against the code yourself and drop those that do not hold.
+            Number the rest across both axes (F1, F2, …) and mark each as **must fix** (a missed
+            requirement, a bug, or a breach of a documented rule) or **hint** (everything else,
+            always including code smells). Name file and line, what is wrong, and why it matters.
+
+            Return the report as GitHub Markdown in English, in the field `report`: the headings
+            `## Standards` and `## Spec`, then the summary line. If there are no findings, say so.
+            Set `complete` to false if you could not read something you needed, such as an issue the
+            PR refers to, or if a sub-agent failed, and say what is missing at the top of the report.
+            A PR that refers to no issue is still complete.
+          # `default` denies every tool that is not listed here.
+          claude_args: >-
+            --model claude-opus-5-6
+            --permission-mode default
+            --allowedTools "Read,Grep,Glob,Agent,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git rev-parse:*),Bash(git merge-base:*),Bash(git ls-tree:*),Bash(gh pr view:*),Bash(gh issue view:*)"
+            --json-schema '{"type":"object","properties":{"report":{"type":"string"},"complete":{"type":"boolean"}},"required":["report","complete"]}'
+      # The action keeps the token counts out of the log, and this file is gone after the job.
+      - name: Sum up the usage
+        id: usage
+        continue-on-error: true
+        env:
+          FILE: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          LINE=$(jq -r '
+            def k: if . < 1000 then "\(.)" else "\(. / 1000 | round)k" end;
+            map(select(.type == "result")) | last
+            | (.modelUsage | to_entries | map(
+                .value as $u
+                | ($u.inputTokens + $u.cacheReadInputTokens + $u.cacheCreationInputTokens) as $in
+                | "`\(.key)`: \($in | k) tokens in (\($u.cacheReadInputTokens | k) from cache), \($u.outputTokens | k) out"
+              ) | join("; "))
+              + " · $\(.total_cost_usd * 100 | round / 100) at API prices · \(.duration_ms / 1000 | round) s"
+          ' "$FILE")
+          echo "line=$LINE" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: Post the review
+    needs: review
+    if: ${{ !cancelled() && needs.review.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      # Also after a failed review, so that adding the label again starts another one.
+      - name: Remove the label
+        run: gh api --method DELETE "repos/$REPO/issues/$PR/labels/needs-review" --silent || true
+      - name: Post the report
+        env:
+          RESULT: ${{ needs.review.outputs.result }}
+          USAGE: ${{ needs.review.outputs.usage }}
+          COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          REPORT=$(jq -r '.report // empty' <<< "$RESULT")
+          if [ -z "$REPORT" ]; then
+            echo "::error::The review did not finish. See the job \"Review the change\"."
+            exit 1
+          fi
+          printf '# Review of %s\n\n%s\n\n---\nUsage: %s\n' "$COMMIT" "$REPORT" "${USAGE:-unknown}" > "$RUNNER_TEMP/review.md"
+          gh pr comment "$PR" --repo "$REPO" --body-file "$RUNNER_TEMP/review.md"
+          if [ "$(jq -r '.complete' <<< "$RESULT")" != true ]; then
+            echo "::error::The review is incomplete. The top of the report says what is missing."
+            exit 1
+          fi

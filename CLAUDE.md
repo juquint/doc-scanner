@@ -16,6 +16,19 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 An issue that changes visible behaviour or stored data is done only once it has passed its acceptance check: run the `acceptance-check` skill before reporting it done, in cloud and local sessions alike. If the check cannot run, or covers only part of the change, report "implemented, not accepted", name the gap, and leave the issue open.
 
+### Implementation and review
+
+Make every change through the `implement` skill, or `implement-spec` for a spec with several tickets, even when nothing was grilled or specified before. The exception is a change that gets no CI run (see "Continuous integration"): it needs neither these skills nor a review.
+
+One issue gets one PR. Everything for that issue goes there, including small follow-ups and fixes from the review.
+
+- An issue too large to review in one PR: propose to the user how to split it into sub-issues, each with its own PR.
+- A spec built with `implement-spec`: one PR for the spec and all its tickets.
+- An issue still open after its PR was merged: the rest gets a new PR.
+- A change without an issue: one PR, like an issue.
+
+These skills end with a PR that you open yourself; the user permits that here, in cloud sessions too, without being asked again. Every PR with a CI run, except those from Dependabot, gets an automatic review. Do not merge such a PR, or call it ready to merge, before a review has finished and every finding is settled. Read `docs/agents/review.md` before opening the PR and before acting on a finding.
+
 ### Continuous integration
 
 Every PR is built, tested and linted by `.github/workflows/ci.yml`, unless it changes only `docs/`, `.claude/` or Markdown files in the repo root. Such a PR gets no run and may be merged without one. Do not merge any other PR, or call it ready to merge, while its run is missing, red or unfinished. GitHub cannot block such a merge on this repo's plan, so this rule is the only gate.
