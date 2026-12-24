@@ -18,6 +18,14 @@ _Avoid_: Scan date, creation date, file date
 The organisation or person who issued a document. It is never the recipient. A service provider that mails or bills on someone's behalf counts only if the document shows no one else as its issuer.
 _Avoid_: Issuer, author, company
 
+**Learned sender**:
+A **Sender** the user has entered or corrected after a scan, which the app recognises on later documents by its **Sender marks**.
+_Avoid_: Known sender, contact, correction
+
+**Sender mark**:
+Something printed on a document that points to its **Sender**, such as a web domain or an IBAN. A mark can turn out to be shared by several senders.
+_Avoid_: Feature, fingerprint, identifier
+
 **Kind**:
 What a document is, named by one term from a fixed German list, such as "Rechnung" or "Steuerbescheid". A document that matches none has no kind.
 _Avoid_: Type, category, document class
