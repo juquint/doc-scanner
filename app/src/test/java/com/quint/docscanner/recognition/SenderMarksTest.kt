@@ -73,6 +73,20 @@ class SenderMarksTest {
     }
 
     @Test
+    fun `a German VAT ID is found in any grouping after its label only`() {
+        listOf(
+            "DE 12 34 56 789", "DE 12 3456789", "DE12 3456 789", "DE 1 2 3 4 5 6 7 8 9", "DE 1234 56789, Amtsgericht Musterstadt"
+        ).forEach {
+            assertVatIds("DE123456789", "USt-IdNr.: $it")
+            assertVatIds("DE123456789", "Umsatzsteuer-Identifikationsnummer $it")
+            assertVatIds(null, it)
+            assertVatIds(null, "inkl. 19 % MwSt., Auftrag $it")
+        }
+        assertVatIds("DE123456789", "USt-IdNr. DE 123 456 789 12345 Musterstadt")
+        assertVatIds("DE123456789", "USt-ldNr. DE 12 3456789")
+    }
+
+    @Test
     fun `no part of an IBAN is a VAT ID`() {
         assertVatIds("CZ12345678", "VAT: CZ12345678 IBAN: CZ65 0800 0000 1920 0014 5399")
         assertVatIds("BE0123456789", "VAT BE 0123.456.789 IBAN BE68 5390 0754 7034 / VAT BE 0123 456 789")
