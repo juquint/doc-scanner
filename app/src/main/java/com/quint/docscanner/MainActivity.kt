@@ -1508,11 +1508,14 @@ private fun DocumentDetailsDialog(
                     // has often learned that one from this very document.
                     val others = documents.filter { it.uri != document.uri }
                     val otherLearned = learnedSenders.filter { it.name != document.sender }
+                    // What the user leaves alone stays as it is, however it is spelled elsewhere.
                     onSave(
                         DocumentDetails.fromFields(
                             documentDate,
-                            DetailSelection.ofKinds(others).spellingOf(kind),
-                            DetailSelection.ofSenders(others, otherLearned).spellingOf(sender)
+                            if (kind == document.kind.orEmpty()) kind
+                            else DetailSelection.ofKinds(others).spellingOf(kind),
+                            if (sender == document.sender.orEmpty()) sender
+                            else DetailSelection.ofSenders(others, otherLearned).spellingOf(sender)
                         )
                     )
                 },

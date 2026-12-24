@@ -487,6 +487,34 @@ class ArchiveScreenTest {
         assertEquals(listOf("Vodafone", "Musterfunk"), saved.map { it.sender })
     }
 
+    @Test
+    fun editingDetails_keepsTheSpellingOfWhatWasNotTouched() {
+        val edited = filed("a", kind = "Spendenbrief", sender = "Vodafone")
+        val saved = mutableListOf<DocumentDetails>()
+        composeRule.setContent {
+            DocScannerTheme {
+                TestArchiveScreen(
+                    populatedState().copy(
+                        documents = listOf(filed("b", kind = "spendenbrief", sender = "VODAFONE"), edited),
+                        learnedSenders = listOf(LearnedSender(1, "vodafone", listOf(domain))),
+                        documentBeingEdited = edited
+                    ),
+                    onUpdateDocumentDetails = { saved += it }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Save").performClick()
+        composeRule.onNodeWithText("Sender").performTextReplacement("Musterfunk")
+        composeRule.onNodeWithText("Save").performClick()
+        composeRule.onNodeWithText("Kind").performTextReplacement("Rechnung")
+        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf("Spendenbrief", "Spendenbrief", "Rechnung"), saved.map { it.kind })
+        assertEquals(listOf("Vodafone", "Musterfunk", "Vodafone"), saved.map { it.sender })
+    }
+
     private val domain = SenderMark(SenderMarkType.DOMAIN, "musterfunk.de")
     private val iban = SenderMark(SenderMarkType.IBAN, "DE89370400440532013000")
 
