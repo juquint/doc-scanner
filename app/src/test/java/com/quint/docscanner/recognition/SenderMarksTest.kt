@@ -88,11 +88,46 @@ class SenderMarksTest {
     }
 
     @Test
+    fun `a word after a missing space does not become part of the domain`() {
+        mapOf(
+            "Besuchen Sie www.musterfunk.de.Bitte beachten" to "musterfunk.de",
+            "info@musterfunk.de.Tel. 0221 123" to "musterfunk.de",
+            "https://service.musterfunk.de.Bitte beachten" to "musterfunk.de",
+            "WWW.MUSTERFUNK.DE.BITTE BEACHTEN" to "musterfunk.de",
+            "www.musterfunk.de.oder" to "musterfunk.de",
+            // These words could be an ending themselves.
+            "www.musterfunk.de.Info" to "musterfunk.de",
+            "www.musterfunk.com.Im Juli" to "musterfunk.com",
+            "www.muster.co.uk.Bitte" to "muster.co.uk",
+            "www.musterfunk.shop.Bitte" to "musterfunk.shop",
+            "www.musterstadt.bayern.Bitte" to "musterstadt.bayern",
+            "info@musterfunk.deTel. 0221 123" to "musterfunk.de"
+        ).forEach { (line, domain) -> assertEquals(line, listOf(SenderMark(DOMAIN, domain)), marks(line)) }
+        assertEquals(emptyList<SenderMark>(), marks("praxis@web.de.Tel. 0221 123"))
+    }
+
+    @Test
+    fun `unusual endings are kept`() {
+        mapOf(
+            "www.musterstadt.bayern" to "musterstadt.bayern",
+            "www.shop.bayern" to "shop.bayern",
+            "www.Musterstadt.Bayern" to "musterstadt.bayern",
+            "info@mail.shop.bayern" to "shop.bayern",
+            "https://portal.at.musterfunk.bayern" to "musterfunk.bayern",
+            "https://portal.at.musterfunk.com" to "musterfunk.com",
+            "https://de.musterfunk.online" to "musterfunk.online",
+            "www.de.musterfunk.De" to "musterfunk.de",
+            "www.muster.com.tr" to "muster.com.tr",
+            "www.muster.or.at" to "muster.or.at"
+        ).forEach { (line, domain) -> assertEquals(line, listOf(SenderMark(DOMAIN, domain)), marks(line)) }
+    }
+
+    @Test
     fun `mail providers and other text with dots are no domain`() {
         listOf(
             "praxis@gmx.net", "praxis@gmail.com", "praxis@t-online.de", "praxis@web.de", "praxis@outlook.de",
             "poststelle@musterstadt.de-mail.de",
-            "Dr.med. Eva Beispiel", "z.B. heute", "Turnverein e.V.", "12.03.2026", "Danke.Ihre Praxis", "1.234,00", "info@"
+            "Dr.med. Eva Beispiel", "z.B. heute", "Turnverein e.V.", "12.03.2026", "Danke.Ihre Praxis", "Eva.deBeispiel", "1.234,00", "info@"
         ).forEach { assertEquals(it, emptyList<SenderMark>(), marks(it)) }
     }
 

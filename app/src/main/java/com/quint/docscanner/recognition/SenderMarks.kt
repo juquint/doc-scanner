@@ -68,9 +68,10 @@ private fun hasValidChecksum(iban: String): Boolean {
     return BigInteger(digits).mod(BigInteger.valueOf(97)) == BigInteger.ONE
 }
 
-private fun domains(line: String): List<String> = ADDRESS.findAll(line.lowercase(Locale.ROOT)).mapNotNull { address ->
-    val labels = address.groupValues[2].split('.')
-    val isMarked = address.groupValues[1].isNotEmpty() || labels.first() == "www"
+private fun domains(line: String): List<String> = ADDRESS.findAll(line).mapNotNull { address ->
+    val read = address.groupValues[2].split('.')
+    val isMarked = address.groupValues[1].isNotEmpty() || read.first().equals("www", ignoreCase = true)
+    val labels = (if (isMarked) withoutGluedWord(read) else read).map { it.lowercase(Locale.ROOT) }
     // "Dr.med" and a missing space after a full stop look the same as a domain.
     if (!isMarked && labels.last() !in USUAL_ENDINGS) return@mapNotNull null
     // "co.uk" is where British companies register, so it says nothing by itself.
@@ -81,6 +82,20 @@ private fun domains(line: String): List<String> = ADDRESS.findAll(line.lowercase
             it !in MAIL_PROVIDERS && own.first() !in MAIL_PROVIDERS_IN_MANY_COUNTRIES
     }
 }.toList()
+
+/** Drops a word that follows without a space, as in "muster.de.Bitte" or "muster.deBitte". */
+private fun withoutGluedWord(labels: List<String>): List<String> {
+    val word = labels.last()
+    GLUED_TO_ENDING.matchEntire(word)?.let { return labels.dropLast(1) + it.groupValues[1] }
+    val ownLabels = labels.dropWhile { it.equals("www", ignoreCase = true) }
+    // Without this word there would be no domain left, so it is the ending: "www.shop.bayern".
+    if (ownLabels.size < 3 || word.lowercase(Locale.ROOT) in COMMON_ENDINGS) return labels
+    val previous = labels[labels.size - 2]
+    val startsSentence = word.first().isUpperCase() && previous.none(Char::isUpperCase)
+    // With two letters it can be a country, as in "com.tr".
+    val followsEnding = word.length > 2 && previous.lowercase(Locale.ROOT) in COMMON_ENDINGS
+    return if (startsSentence || followsEnding) labels.dropLast(1) else labels
+}
 
 private const val MIN_VAT_ID_DIGITS = 7
 
@@ -104,10 +119,14 @@ private val IBAN_LENGTHS = mapOf(
 
 /** Group 1 is what marks an address as one, group 2 the domain with its subdomains. */
 private val ADDRESS = Regex(
-    """(?<![\p{L}\d.@/_-])(https?://|[\p{L}\d._%+-]+@)?((?:[\p{L}\d][\p{L}\d-]*\.)+\p{L}{2,})(?![\p{L}\d@_-])"""
+    """(?<![\p{L}\d.@/_-])(https?://|[\p{L}\d._%+-]+@)?((?:[\p{L}\d][\p{L}\d-]*\.)+\p{L}{2,})(?![\p{L}\d@_-])""",
+    RegexOption.IGNORE_CASE
 )
-private val USUAL_ENDINGS =
-    setOf("de", "com", "net", "org", "eu", "info", "at", "ch", "online", "shop", "app", "io", "biz")
+private val GLUED_TO_ENDING = Regex("""(\p{Ll}{2,})\p{Lu}\p{L}*""")
+
+/** So common that hardly anyone uses them as a name, unlike "shop" or "info". */
+private val COMMON_ENDINGS = setOf("de", "com", "net", "org", "eu", "at", "ch")
+private val USUAL_ENDINGS = COMMON_ENDINGS + setOf("info", "online", "shop", "app", "io", "biz")
 private val SECOND_LEVEL_ENDINGS = setOf("co", "com", "org", "net", "gov", "gv", "or", "ac", "edu")
 
 private val MAIL_PROVIDERS_IN_MANY_COUNTRIES = setOf(
