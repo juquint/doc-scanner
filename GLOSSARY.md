@@ -31,7 +31,7 @@ What a document is, named by one term such as "Rechnung" or "Steuerbescheid". Th
 _Avoid_: Type, category, document class
 
 **Suggested name**:
-The name the app proposes for a new scan, made of the **Document date**, **Kind** and **Sender** as far as they are recognised.
+The name the app proposes for a new scan, made of its **Document date**, **Kind** and **Sender** as far as they are known, whether the app recognised them or the user entered them.
 _Avoid_: Default name, generated title
 
 ### Verifying changes
