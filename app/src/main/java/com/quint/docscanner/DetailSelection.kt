@@ -30,9 +30,12 @@ class DetailSelection private constructor(val entries: List<String>) {
         fun ofKinds(documents: List<ArchiveDocument>) =
             of(RECOGNIZED_KINDS + documents.mapNotNull { it.kind })
 
-        /** Every sender in use and those in [learned]. */
+        /**
+         * Every sender in use and those in [learned]. The learned ones come first, or an older document
+         * could undo a spelling that the user has corrected since.
+         */
         fun ofSenders(documents: List<ArchiveDocument>, learned: List<LearnedSender>) =
-            of(documents.mapNotNull { it.sender } + learned.map { it.name })
+            of(learned.map { it.name } + documents.mapNotNull { it.sender })
 
         /** Of spellings that differ only in case, the first of [names] counts. */
         private fun of(names: List<String>) = DetailSelection(

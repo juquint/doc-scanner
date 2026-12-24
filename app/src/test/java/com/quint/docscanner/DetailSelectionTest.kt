@@ -40,6 +40,21 @@ class DetailSelectionTest {
     }
 
     @Test
+    fun `a learned sender's spelling counts before that of a document`() {
+        val others = listOf(document(kind = "Bauplan", sender = "musterfunk"))
+
+        assertEquals(
+            DocumentDetails(date, "Bauplan", "Musterfunk"),
+            edit("Bauplan", "MUSTERFUNK", others, learned = "Musterfunk")
+        )
+        // Correcting only the case still counts for the edited document.
+        assertEquals(
+            DocumentDetails(date, "Bauplan", "VODAFONE"),
+            edit("Bauplan", "VODAFONE", others, learned = "Vodafone")
+        )
+    }
+
+    @Test
     fun `what was left alone stays as it is, however it is spelled elsewhere`() {
         val others = listOf(document(kind = "Spendenbrief", sender = "VODAFONE"))
 

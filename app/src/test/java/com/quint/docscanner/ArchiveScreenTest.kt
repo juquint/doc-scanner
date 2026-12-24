@@ -439,6 +439,25 @@ class ArchiveScreenTest {
     }
 
     @Test
+    fun aNewScan_startsWithoutWhatWasTypedForTheLastOne() {
+        val dialog = openScanDialog(filed("a", kind = "Spendenbrief", sender = "Vodafone"))
+        dialog.recognise(null, "Spendenbrief", "Vodafone")
+        composeRule.onNodeWithText("Kind").performTextReplacement("SPENDENBRIEF")
+        composeRule.onNodeWithText("Sender").performTextReplacement("VODAFONE")
+
+        dialog.state = dialog.state.copy(pendingScanUri = Uri.parse("content://scanner/next-document"))
+        composeRule.onNodeWithText("Kind").assertTextContains("Spendenbrief")
+        composeRule.onNodeWithText("Sender").assertTextContains("Vodafone")
+
+        // Typed into fields that show nothing yet, so it corrects nothing.
+        dialog.recognise(null)
+        composeRule.onNodeWithText("Kind").performTextReplacement("SPENDENBRIEF")
+        composeRule.onNodeWithText("Sender").performTextReplacement("VODAFONE")
+        composeRule.onNodeWithText("Save").performClick()
+        assertEquals(DocumentDetails(null, "Spendenbrief", "Vodafone"), dialog.savedDetails.single())
+    }
+
+    @Test
     fun whatWasTypedBeforeTheResult_correctsNothing() {
         val dialog = openScanDialog(filed("a", kind = "Spendenbrief", sender = "Vodafone"))
         composeRule.onNodeWithText("Recognizing kind…").performTextReplacement("spendenbrief")
@@ -493,7 +512,8 @@ class ArchiveScreenTest {
 
         composeRule.onNodeWithText("Recognizing sender…").performClick()
 
-        assertEquals(listOf("Musterfunk", "Vodafone"), offered())
+        // Their spelling counts, not the one of the document.
+        assertEquals(listOf("Musterfunk", "VODAFONE"), offered())
     }
 
     @Test

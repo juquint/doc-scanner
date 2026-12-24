@@ -517,6 +517,44 @@ class ArchiveWalkthroughTest {
         listOf("vodafone", "VODAFONE").forEach { app.compose.onNodeWithText(it).assertDoesNotExist() }
     }
 
+    @Test
+    fun aCorrectedCase_isStillSuggestedOnceItsDocumentIsDeleted() {
+        correctTheCaseAndDeleteThatDocument()
+
+        app.finishScan { ibanOnly }
+        app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
+        app.compose.onNodeWithText("Sender").assertTextContains("Vodafone")
+        app.screenshot("corrected-case-4-suggested-after-deletion")
+        app.compose.onNodeWithText("Save").performClick()
+        app.waitForText("Document saved as Rechnung Vodafone.pdf")
+        assertEquals("Vodafone", app.document("Rechnung Vodafone.pdf").sender)
+        assertEquals("vodafone", app.document("First bill.pdf").sender)
+    }
+
+    @Test
+    fun aLearnedSenderTypedAsItIsLearned_keepsItsSpelling() {
+        correctTheCaseAndDeleteThatDocument()
+
+        // Nothing on this page is known yet, so there is no suggestion.
+        saveScanAs("Vodafone", "Second bill", listOf("www.shop.example"))
+
+        app.compose.onNodeWithContentDescription("Settings").performClick()
+        app.compose.onNodeWithText("shop.example", substring = true).performScrollTo().assertIsDisplayed()
+        app.compose.onNodeWithText("Vodafone").assertIsDisplayed()
+        app.compose.onNodeWithText("vodafone").assertDoesNotExist()
+    }
+
+    /** Leaves "Vodafone" learned, and "First bill" as the only document from them, with "vodafone". */
+    private fun correctTheCaseAndDeleteThatDocument() {
+        app.openSampleArchive()
+        saveScanAs("vodafone", "First bill", ibanOnly)
+        saveScanAs("Vodafone", "Corrected bill", ibanOnly)
+        app.compose.onNodeWithContentDescription("More options for Corrected bill.pdf").performClick()
+        app.compose.onNodeWithText("Delete").performClick()
+        app.compose.onNode(hasText("Delete") and hasClickAction()).performClick()
+        app.waitForText("Document deleted")
+    }
+
     /** Fills in the dialog for a scan of [page], or the one that is open, and saves it. */
     private fun saveScanAs(sender: String, name: String, page: List<String>? = null) {
         page?.let { app.finishScan { it } }
