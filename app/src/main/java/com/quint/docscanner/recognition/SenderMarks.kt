@@ -71,33 +71,54 @@ private fun hasValidChecksum(iban: String): Boolean {
 private fun domains(line: String): List<String> = ADDRESS.findAll(line).mapNotNull { address ->
     val read = address.groupValues[2].split('.')
     val isMarked = address.groupValues[1].isNotEmpty() || read.first().equals("www", ignoreCase = true)
-    val labels = (if (isMarked) withoutGluedWord(read) else read).map { it.lowercase(Locale.ROOT) }
+    val labels = (if (isMarked) upToEnding(read) else read).map { it.lowercase(Locale.ROOT) }
     // "Dr.med" and a missing space after a full stop look the same as a domain.
-    if (!isMarked && labels.last() !in USUAL_ENDINGS) return@mapNotNull null
+    if (labels.size < 2 || !isMarked && labels.last() !in USUAL_ENDINGS) return@mapNotNull null
     // "co.uk" is where British companies register, so it says nothing by itself.
     val hasDoubleEnding = labels.last().length == 2 && labels[labels.size - 2] in SECOND_LEVEL_ENDINGS
     val own = labels.takeLast(if (hasDoubleEnding) 3 else 2)
     own.joinToString(".").takeIf {
-        own.first().any(Char::isLetter) && own.first() != "www" &&
+        isOwnName(own.first()) && !hasTextInEnding(own.last()) &&
             it !in MAIL_PROVIDERS && own.first() !in MAIL_PROVIDERS_IN_MANY_COUNTRIES
     }
 }.toList()
 
-/** Drops a word that follows without a space, as in "muster.de.Bitte" or "muster.deBitte". */
-private fun withoutGluedWord(labels: List<String>): List<String> {
+/** "de" is none: in "www.muster.de.am 1. Mai" the text after the address was taken for its ending. */
+private fun isOwnName(label: String) =
+    label.any(Char::isLetter) && '_' !in label && !label.endsWith('-') && label != "www" && label !in COMMON_ENDINGS
+
+/** Whether it is more likely a common ending with text after it, as in "muster.deoder", than one of its own. */
+private fun hasTextInEnding(ending: String) =
+    ending !in COMMON_ENDINGS && ending !in ENDINGS_LIKE_A_COMMON_ONE && COMMON_ENDINGS.any(ending::startsWith)
+
+/**
+ * Drops what follows the address without a space, as in "muster.de.Bitte", "muster.deBitte" or
+ * "muster.de0221". Empty if it is not clear where the address ends.
+ */
+private fun upToEnding(read: List<String>): List<String> {
+    val labels = read.dropLastWhile { it.all(Char::isDigit) }
+    val last = labels.lastOrNull() ?: return emptyList()
+    if (WORD.matches(last)) return if (isGluedWord(labels)) upToEnding(labels.dropLast(1)) else labels
+    val before = labels.dropLast(1)
+    val ending = ENDING_BEFORE_TEXT.find(last)?.value
+    if (isCommonEnding(ending)) return before + ending.orEmpty()
+    return before.dropLastWhile { !WORD.matches(it) }.takeIf { isCommonEnding(it.lastOrNull()) }.orEmpty()
+}
+
+private fun isGluedWord(labels: List<String>): Boolean {
     val word = labels.last()
-    GLUED_TO_ENDING.matchEntire(word)?.let { return labels.dropLast(1) + it.groupValues[1] }
     val ownLabels = labels.dropWhile { it.equals("www", ignoreCase = true) }
     // Without this word there would be no domain left, so it is the ending: "www.shop.bayern".
-    if (ownLabels.size < 3 || word.lowercase(Locale.ROOT) in COMMON_ENDINGS) return labels
+    if (ownLabels.size < 3 || isCommonEnding(word)) return false
     val previous = labels[labels.size - 2]
     // Ambiguous: "www.musterstadt.bayern.Info" ends in a word, "www.service.musterfunk.Info" probably
     // in its ending. Both look the same, and an ending with a capital of its own is the rarer case.
     val startsSentence = word.first().isUpperCase() && previous.none(Char::isUpperCase)
     // With two letters it can be a country, as in "com.tr".
-    val followsEnding = word.length > 2 && previous.lowercase(Locale.ROOT) in COMMON_ENDINGS
-    return if (startsSentence || followsEnding) labels.dropLast(1) else labels
+    return startsSentence || word.length > 2 && isCommonEnding(previous)
 }
+
+private fun isCommonEnding(label: String?) = label?.lowercase(Locale.ROOT) in COMMON_ENDINGS
 
 private const val MIN_VAT_ID_DIGITS = 7
 
@@ -119,17 +140,32 @@ private val IBAN_LENGTHS = mapOf(
     "VA" to 22
 )
 
-/** Group 1 is what marks an address as one, group 2 the domain with its subdomains. */
-private val ADDRESS = Regex(
-    """(?<![\p{L}\d.@/_-])(https?://|[\p{L}\d._%+-]+@)?((?:[\p{L}\d][\p{L}\d-]*\.)+\p{L}{2,})(?![\p{L}\d@_-])""",
-    RegexOption.IGNORE_CASE
-)
-private val GLUED_TO_ENDING = Regex("""(\p{Ll}{2,})\p{Lu}\p{L}*""")
-
 /** So common that hardly anyone uses them as a name, unlike "shop" or "info". */
 private val COMMON_ENDINGS = setOf("de", "com", "net", "org", "eu", "at", "ch")
+/** Real endings that start with one of [COMMON_ENDINGS]. The names of single companies are left out. */
+private val ENDINGS_LIKE_A_COMMON_ONE = setOf(
+    "dealer", "deals", "degree", "delivery", "democrat", "dental", "dentist", "desi", "design", "dev", "community",
+    "company", "compare", "computer", "network", "organic", "eus", "attorney", "channel", "charity", "chat", "cheap",
+    "christmas", "church"
+)
 private val USUAL_ENDINGS = COMMON_ENDINGS + setOf("info", "online", "shop", "app", "io", "biz")
 private val SECOND_LEVEL_ENDINGS = setOf("co", "com", "org", "net", "gov", "gv", "or", "ac", "edu")
+
+/**
+ * Group 1 is what marks an address as one, group 2 the domain with its subdomains and any text that
+ * follows without a space. It takes all of that at once ("+"), so that it never steps back to a
+ * shorter address that is wrong. A path is skipped, because it can name other domains.
+ */
+private val ADDRESS = Regex(
+    """(?<![\p{L}\d.@/_-])(https?://|[\p{L}\d._%+-]+@)?([\p{L}\d][\p{L}\d_-]*+(?:\.[\p{L}\d][\p{L}\d_-]*+)++)""" +
+        // Not in "muster. de" either, where a space was read before the ending.
+        """(?!@|\s?\.[\s.]*(?:${COMMON_ENDINGS.joinToString("|")})(?!\p{L}))(?:[/?#]\S*)?""",
+    RegexOption.IGNORE_CASE
+)
+
+/** Something that can be an ending or a word, unlike "deBitte", "de0221" or "T-Shirts". */
+private val WORD = Regex("""\p{L}\p{Ll}+|\p{Lu}{2,}""")
+private val ENDING_BEFORE_TEXT = Regex("""^(?:\p{Ll}+(?=-?\p{Lu})|\p{L}+(?=\d))""")
 
 private val MAIL_PROVIDERS_IN_MANY_COUNTRIES = setOf(
     "gmx", "gmail", "googlemail", "yahoo", "ymail", "hotmail", "outlook", "live", "msn", "aol", "icloud",

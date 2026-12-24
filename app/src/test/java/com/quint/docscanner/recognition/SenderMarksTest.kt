@@ -110,6 +110,48 @@ class SenderMarksTest {
     }
 
     @Test
+    fun `text around an address does not change its domain`() {
+        val addresses = listOf(
+            "www.musterfunk.de", "www.service.musterfunk.de", "https://musterfunk.de", "https://service.musterfunk.de",
+            "info@musterfunk.de", "info@mail.musterfunk.de"
+        )
+        val following = listOf(
+            "0221 123", "0221/123", "0221-123", "0221.123", ".0221 123", ".12.Mai", "-Portal", "Tel.0221", "Tel0221",
+            ".T-Shirts", ".Bitte", ".", "...", ". Bitte", ",", ":", ";", ")", "!", "/", "/Hilfe", "/hilfe/konto.html",
+            "/?von=beispiel.com", "?von=beispiel.com", "#beispiel.com", "/info@beispiel.com", " - Portal", " 0221 123"
+        )
+        val preceding = listOf("", "Web:", "(", "Tel. 0221/123 ", "Besuchen Sie:")
+        for (address in addresses) {
+            for (before in preceding) assertDomain("musterfunk.de", before + address)
+            for (after in following) assertDomain("musterfunk.de", address + after)
+        }
+        assertDomain("musterfunk.de", "WWW.SERVICE.MUSTERFUNK.DE0221 123")
+        assertDomain("musterstadt.bayern", "www.service.musterstadt.bayern/hilfe-2.html")
+        assertDomain("musterstadt.bayern", "www.service.musterstadt.bayern.")
+        assertDomain("musterfunk.de", "https://my_shop.musterfunk.de")
+    }
+
+    @Test
+    fun `an address whose end cannot be told is no domain`() {
+        listOf(
+            "www.service.musterfunk.de_neu", "www.musterfunk.de_neu", "www.service.musterfunk.de-", "www.service.musterfunk.de@",
+            "www.service.musterfunk.deoder", "WWW.SERVICE.MUSTERFUNK.DEBITTE", "www.service.musterfunk.d",
+            "www.service.musterfunk.d3", "www.service.musterfunk-", "www.service.muster_funk", "info@muster_funk.de",
+            // A space or a second dot before the ending.
+            "www.service.musterfunk. de", "www.service.musterfunk .de", "www.service.musterfunk..de",
+            "www.musterfunk.de.am 12.03.2026", "info@12.03.2026", "https://de.0221", "www.de0221", "https://de.T-Shirts", "www..de",
+            // Text right before the address.
+            "x/www.service.musterfunk.de", "_www.service.musterfunk.de", "0221-/info@service.musterfunk.de"
+        ).forEach { assertEquals(it, emptyList<SenderMark>(), marks(it)) }
+    }
+
+    @Test
+    fun `an ending that starts like a common one is kept`() {
+        listOf("musterfunk.dev", "musterfunk.design", "musterfunk.community", "musterfunk.network", "musterfunk.church")
+            .forEach { assertDomain(it, "www.service.$it") }
+    }
+
+    @Test
     fun `unusual endings are kept`() {
         mapOf(
             "www.musterstadt.bayern" to "musterstadt.bayern",
@@ -142,6 +184,9 @@ class SenderMarksTest {
         assertEquals(false, mark.isSameAs(SenderMark(RECOGNIZED_SENDER, "Musterfunk Shop")))
         assertEquals(false, mark.isSameAs(SenderMark(DOMAIN, "Musterfunk")))
     }
+
+    private fun assertDomain(domain: String, line: String) =
+        assertEquals(line, listOf(SenderMark(DOMAIN, domain)), marks(line))
 
     private fun marks(vararg lines: String) = findSenderMarks(lines(*lines), recognizedSender = null)
 
