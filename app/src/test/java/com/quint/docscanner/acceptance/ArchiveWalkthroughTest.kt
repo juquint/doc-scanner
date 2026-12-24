@@ -170,6 +170,26 @@ class ArchiveWalkthroughTest {
         app.screenshot("fields-next-scan")
     }
 
+    @Test
+    fun turningThePhone_keepsWhatWasTypedAlsoFromALateResult() {
+        app.openSampleArchive()
+        val page = CompletableDeferred<List<String>>()
+        app.finishScan { page.await() }
+        app.compose.onNodeWithText("Recognizing kind…").performTextReplacement("Brief")
+        app.compose.onNodeWithText("Recognizing sender…").performTextReplacement("Musterwerke")
+        app.compose.onNodeWithText("PDF name").performTextReplacement("Heating")
+
+        app.compose.activityRule.scenario.recreate()
+        page.complete(listOf("Stadtwerke Musterstadt GmbH", "Rechnung Nr. 4711", "Rechnungsdatum: 02.03.2026"))
+
+        app.waitForText("2 Mar 2026")
+        app.compose.onNodeWithText("Kind").assertTextContains("Brief")
+        app.compose.onNodeWithText("Sender").assertTextContains("Musterwerke")
+        app.compose.onNodeWithText("PDF name").assertTextContains("Heating")
+        app.compose.onNodeWithText("Reset name").performClick()
+        app.compose.onNodeWithText("PDF name").assertTextContains("2026-03-02 Brief Musterwerke")
+    }
+
     private fun assertDetails(name: String) {
         val document = app.document(name)
         assertEquals(LocalDate.of(2026, 3, 2), document.documentDate)
