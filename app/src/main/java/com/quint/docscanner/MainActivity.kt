@@ -117,7 +117,6 @@ import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
-import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.data.RoomLearnedSenders
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.MlKitPageTextReader
@@ -471,9 +470,7 @@ fun ArchiveScreen(
         onCancelRename = onCancelRename
     )
     DocumentDetailsDialog(
-        document = state.documentBeingEdited,
-        documents = state.documents,
-        learnedSenders = state.learnedSenders,
+        state = state,
         busy = busy,
         onSave = onUpdateDocumentDetails,
         onCancel = onCancelEditDetails
@@ -1444,20 +1441,17 @@ private fun DetailField(
 
 @Composable
 private fun DocumentDetailsDialog(
-    document: ArchiveDocument?,
-    documents: List<ArchiveDocument>,
-    learnedSenders: List<LearnedSender>,
+    state: ArchiveUiState,
     busy: Boolean,
     onSave: (DocumentDetails) -> Unit,
     onCancel: () -> Unit
 ) {
-    if (document == null) return
+    val document = state.documentBeingEdited ?: return
     val dates = dateFormats()
     var documentDate by rememberSaveable(document.uri) { mutableStateOf(document.documentDate) }
     var kind by rememberSaveable(document.uri) { mutableStateOf(document.kind.orEmpty()) }
     var sender by rememberSaveable(document.uri) { mutableStateOf(document.sender.orEmpty()) }
-    val kinds = remember(documents) { DetailSelection.ofKinds(documents) }
-    val senders = remember(documents, learnedSenders) { DetailSelection.ofSenders(documents, learnedSenders) }
+    val kinds = remember(state.documents) { DetailSelection.ofKinds(state.documents) }
     var datePickerOpen by rememberSaveable { mutableStateOf(false) }
 
     AlertDialog(
@@ -1508,24 +1502,15 @@ private fun DocumentDetailsDialog(
                     }
                 }
                 DetailField(kind, { kind = it }, kinds, label = R.string.kind, enabled = !busy)
-                DetailField(sender, { sender = it }, senders, label = R.string.sender, enabled = !busy)
+                DetailField(sender, { sender = it }, state.senderSelection, label = R.string.sender, enabled = !busy)
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    // Not the spelling of this document itself, or it could never be corrected. The app
-                    // has often learned that one from this very document.
-                    val others = documents.filter { it.uri != document.uri }
-                    val otherLearned = learnedSenders.filter { it.name != document.sender }
-                    // What the user leaves alone stays as it is, however it is spelled elsewhere.
                     onSave(
-                        DocumentDetails.fromFields(
-                            documentDate,
-                            if (kind == document.kind.orEmpty()) kind
-                            else DetailSelection.ofKinds(others).spellingOf(kind),
-                            if (sender == document.sender.orEmpty()) sender
-                            else DetailSelection.ofSenders(others, otherLearned).spellingOf(sender)
+                        DetailSelection.editedDetails(
+                            document, documentDate, kind, sender, state.documents, state.learnedSenders
                         )
                     )
                 },
