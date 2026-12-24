@@ -4,6 +4,8 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+## 1.3.0 - 2026-12-24
+
 ### Neu
 
 - Die App gibt es jetzt auf Deutsch und Englisch. Sie richtet sich nach der Sprache deines Handys. In den neuen Einstellungen, oben rechts über das Zahnrad, kannst du die Sprache auch selbst wählen
