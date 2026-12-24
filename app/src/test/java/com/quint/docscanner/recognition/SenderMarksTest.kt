@@ -41,6 +41,30 @@ class SenderMarksTest {
     }
 
     @Test
+    fun `VAT IDs from other countries are found however they are grouped`() {
+        mapOf(
+            "UID: ATU 12345678" to "ATU12345678",
+            "UID: AT U12345678, FN 123456a" to "ATU12345678",
+            "UID-Nr. AT U 12 345 678 Musterstadt" to "ATU12345678",
+            "UID ATU 12345678 1010 Wien" to "ATU12345678",
+            "VAT No. NL 123456789 B01" to "NL123456789B01",
+            "VAT No. NL 1234.56.789.B01" to null,
+            "VAT ID IE 1234567 XA" to "IE1234567XA",
+            "VAT BE 0123 456 789" to "BE0123456789",
+            "VAT FR 12 345 678 901" to "FR12345678901",
+            "VAT GB 123 4567 89" to "GB123456789",
+            "VAT ES B12345678" to "ESB12345678",
+            "VAT CZ1234567890" to "CZ1234567890",
+            "VAT IT 12345678901 / PL 123-456-78-90" to "IT12345678901",
+            "UID: ATU 1234567" to null,
+            "UID: ATU 123456789" to null,
+            "VAT included at 12345678 items" to null
+        ).forEach { (line, id) ->
+            assertEquals(line, listOfNotNull(id?.let { SenderMark(VAT_ID, it) }), marks(line))
+        }
+    }
+
+    @Test
     fun `other numbers are no VAT ID`() {
         listOf(
             "Steuernummer 12/345/67890", "St.-Nr. 123456789", "Steuer-Nr. DE12/345/678", "DE1234567890",

@@ -39,8 +39,7 @@ private fun vatIds(line: String): List<String> {
     // Others vary too much to tell them from an order number without a word before them.
     val label = VAT_ID_LABEL.find(text)
     val foreign = if (label == null) emptySequence() else
-        FOREIGN_VAT_ID.findAll(text, label.range.last + 1).map { it.groupValues[1] + it.groupValues[2] }
-            .filter { it.count(Char::isDigit) >= MIN_VAT_ID_DIGITS }
+        FOREIGN_VAT_ID.findAll(text, label.range.last + 1).map { it.value.replace(WHITESPACE, "") }
     return (german + foreign).toList()
 }
 
@@ -120,13 +119,34 @@ private fun isGluedWord(labels: List<String>): Boolean {
 
 private fun isCommonEnding(label: String?) = label?.lowercase(Locale.ROOT) in COMMON_ENDINGS
 
-private const val MIN_VAT_ID_DIGITS = 7
-
 private val GERMAN_VAT_ID = Regex("""(?<![\p{L}\d])DE\s?\d{3}\s?\d{3}\s?\d{3}(?!\d)""")
 private val VAT_ID_LABEL = Regex("""(?<!\p{L})(?:UST|UMSATZSTEUER|VAT|UID|MWST)""")
+
+/**
+ * How VAT IDs of the EU and the United Kingdom look: "9" stands for a digit, "X" for a letter, "*" for
+ * either. If there are several, the shorter one comes first, so that no number after it is included.
+ */
+private val VAT_ID_FORMATS = listOf(
+    "ATU99999999", "BE9999999999", "BG999999999", "BG9999999999", "CY99999999X", "CZ99999999", "CZ999999999",
+    "CZ9999999999", "DK99999999", "EE999999999", "EL999999999", "ES*9999999*", "FI99999999", "FR**999999999",
+    "GB999999999", "GB999999999999", "HR99999999999", "HU99999999", "IE9999999X", "IE9999999XX", "IE9X99999X",
+    "IT99999999999", "LT999999999", "LT999999999999", "LU99999999", "LV99999999999", "MT99999999",
+    "NL999999999B99", "PL9999999999", "PT999999999", "RO99999999", "RO999999999", "RO9999999999",
+    "SE999999999999", "SI99999999", "SK9999999999", "XI999999999", "XI999999999999"
+)
+
+/** There may be a space anywhere, because every company groups its ID in its own way. */
 private val FOREIGN_VAT_ID = Regex(
-    """(?<![\p{L}\d])(AT|BE|BG|CY|CZ|DK|EE|EL|ES|FI|FR|GB|HR|HU|IE|IT|LT|LU|LV|MT|NL|PL|PT|RO|SE|SI|SK|XI)""" +
-        """\s?([A-Z\d]{8,12})(?![\p{L}\d])"""
+    VAT_ID_FORMATS.joinToString("|", """(?<![\p{L}\d])(?:""", """)(?![\p{L}\d])""") { format ->
+        format.map {
+            when (it) {
+                '9' -> """\d"""
+                'X' -> "[A-Z]"
+                '*' -> """[A-Z\d]"""
+                else -> it.toString()
+            }
+        }.joinToString("""\s?""")
+    }
 )
 
 private val IBAN_START = Regex("""(?<![\p{L}\d])(?:IBAN)?([A-Z]{2})\s?\d\d""")
