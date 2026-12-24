@@ -34,7 +34,7 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 6. If this changes the **frontier** of available tickets, kick off more **implementer subagents** to work on the new tickets. This allows for maximum concurrency.
 
-7. Once all tickets are complete, rewrite the draft PR's body (keeping the closing references) and mark it ready for review. That starts the review, so do not run `code-review` here as well.
+7. Once all tickets are complete, rewrite the draft PR's body (keeping the closing references) and mark it ready for review. That starts the review, which takes the place of one in this session.
 
 8. Follow `docs/agents/review.md` until the review is settled. Make all fixes in a single fresh **implementer subagent**.
 

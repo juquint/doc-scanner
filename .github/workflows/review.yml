@@ -1,6 +1,6 @@
 name: Review
 
-# Reviews a PR once when it is opened. Adding the label `needs-review` starts another review.
+# Reviews a PR when it is opened or, if it was a draft, when it is marked ready. Adding the label `needs-review` starts another review.
 # What happens with the findings is described in docs/agents/review.md.
 on:
   pull_request:
@@ -17,8 +17,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The token can only read, so nothing in a PR can make the reviewer change the repository or the
-  # PR. It could still write files on the runner, which is thrown away after the job.
+  # The token can only read, so text in a PR cannot get the reviewer to change the repository or the
+  # PR. It could still write files on the runner, which is thrown away after the job. A PR that edits
+  # this file can lift these limits, because GitHub runs the PR's version of it.
   review:
     name: Review the change
     if: >-

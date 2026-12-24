@@ -18,9 +18,9 @@ An issue that changes visible behaviour or stored data is done only once it has 
 
 ### Implementation and review
 
-Make every change through the `implement` skill, or `implement-spec` for a spec with several tickets, even when nothing was grilled or specified before. The exception is a change that touches only `docs/`, `.claude/` or Markdown files in the repo root.
+Make every change through the `implement` skill, or `implement-spec` for a spec with several tickets, even when nothing was grilled or specified before. The exception is a change that gets no CI run (see "Continuous integration"): it needs neither these skills nor a review.
 
-These skills end with a PR that you open yourself; the user permits that here. Every such PR gets an automatic review. Do not merge it, or call it ready to merge, before a review has finished and every finding is settled. Read `docs/agents/review.md` before opening the PR and before acting on a finding.
+These skills end with a PR that you open yourself; the user permits that here, in cloud sessions too, without being asked again. Every PR with a CI run, except those from Dependabot, gets an automatic review. Do not merge such a PR, or call it ready to merge, before a review has finished and every finding is settled. Read `docs/agents/review.md` before opening the PR and before acting on a finding.
 
 ### Continuous integration
 
