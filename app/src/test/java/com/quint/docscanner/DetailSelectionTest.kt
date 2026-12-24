@@ -42,11 +42,10 @@ class DetailSelectionTest {
         sender: String,
         others: List<ArchiveDocument> = emptyList(),
         learned: String? = null
-    ) = DetailSelection.editedDetails(
-        edited, date, kind, sender,
+    ) = ArchiveUiState(
         documents = listOf(edited) + others,
-        learned = listOfNotNull(learned?.let { LearnedSender(1, it, emptyList()) })
-    )
+        learnedSenders = listOfNotNull(learned?.let { LearnedSender(1, it, emptyList()) })
+    ).editedDetails(edited, DocumentDetails.fromFields(date, kind, sender))
 
     private fun document(kind: String, sender: String) =
         ArchiveDocument("Letter.pdf", mock(Uri::class.java), 1L, kind = kind, sender = sender)

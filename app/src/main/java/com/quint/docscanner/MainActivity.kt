@@ -1253,7 +1253,7 @@ private fun DocumentNameDialog(
     var typedSender by rememberSaveable(state.pendingScanUri) { mutableStateOf<String?>(null) }
     // A result that arrives after the user has changed the sender is never shown.
     var changedBeforeSuggestion by rememberSaveable(state.pendingScanUri) { mutableStateOf(false) }
-    val kinds = remember(state.documents) { DetailSelection.ofKinds(state.documents) }
+    val kinds = state.kindSelection
     val senders = state.senderSelection
     val kind = typedKind ?: kinds.spellingOf(state.recognizedDocument.kind.orEmpty())
     val sender = typedSender ?: state.senderSuggestion?.sender.orEmpty()
@@ -1451,7 +1451,6 @@ private fun DocumentDetailsDialog(
     var documentDate by rememberSaveable(document.uri) { mutableStateOf(document.documentDate) }
     var kind by rememberSaveable(document.uri) { mutableStateOf(document.kind.orEmpty()) }
     var sender by rememberSaveable(document.uri) { mutableStateOf(document.sender.orEmpty()) }
-    val kinds = remember(state.documents) { DetailSelection.ofKinds(state.documents) }
     var datePickerOpen by rememberSaveable { mutableStateOf(false) }
 
     AlertDialog(
@@ -1501,7 +1500,7 @@ private fun DocumentDetailsDialog(
                         )
                     }
                 }
-                DetailField(kind, { kind = it }, kinds, label = R.string.kind, enabled = !busy)
+                DetailField(kind, { kind = it }, state.kindSelection, label = R.string.kind, enabled = !busy)
                 DetailField(sender, { sender = it }, state.senderSelection, label = R.string.sender, enabled = !busy)
             }
         },
@@ -1509,9 +1508,7 @@ private fun DocumentDetailsDialog(
             Button(
                 onClick = {
                     onSave(
-                        DetailSelection.editedDetails(
-                            document, documentDate, kind, sender, state.documents, state.learnedSenders
-                        )
+                        state.editedDetails(document, DocumentDetails.fromFields(documentDate, kind, sender))
                     )
                 },
                 enabled = !busy
