@@ -2,7 +2,8 @@
 """Works out the next version and moves "Unreleased" in CHANGELOG.md under it.
 
 Used by .github/workflows/release.yml. Prints the version, changes CHANGELOG.md and writes the
-section's text to the notes file. Git is only read.
+section's text to the notes file. Without --notes, for a trial, it only prints the version. Git is
+only read.
 """
 import argparse
 import datetime
@@ -49,13 +50,16 @@ def release_changelog(changelog, version, date):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bump", choices=["patch", "minor", "major"])
-    parser.add_argument("--notes", type=pathlib.Path, required=True)
+    parser.add_argument("--notes", type=pathlib.Path)
     args = parser.parse_args()
 
     tags = subprocess.run(
         ["git", "tag", "--list"], check=True, capture_output=True, text=True
     ).stdout.split()
     version = next_version(tags, args.bump)
+    if args.notes is None:
+        print(version)
+        return
     path = pathlib.Path("CHANGELOG.md")
     try:
         changelog, notes = release_changelog(

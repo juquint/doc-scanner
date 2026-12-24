@@ -12,7 +12,7 @@ If a run fails, start it again. The exception is a failure in the last step, "Pu
 
 ### Trying a release first
 
-Run the same workflow with **Trial** ticked, on any branch. It publishes nothing: the signed APK is under **Artifacts** on the page of the run, for 7 days. It installs over the real app and keeps its data, and the next release installs over it if you choose the same `patch`, `minor` or `major` for both. Going back to the previous release means uninstalling the app, which loses folder colours and document dates.
+Run the same workflow with **Trial** ticked, on any branch. It publishes nothing: the signed APK is under **Artifacts** on the page of the run, for 7 days. It installs over the real app and keeps its data, and the next release installs over it if you choose the same `patch`, `minor` or `major` for both. If the branch changes the database, that release must contain the branch, or the app cannot open its data any more. Going back to the previous release means uninstalling the app, which loses folder colours and document dates.
 
 ### Reading a crash report
 
@@ -21,3 +21,5 @@ Release builds shorten the names in the code. Each release has a `DocScanner-<ve
 ```
 retrace DocScanner-<version>-mapping.txt crash.txt
 ```
+
+A trial shows the same version in the app as the release after it, but needs the mapping from its own run. Save that one if you keep using the trial for longer than 7 days.
