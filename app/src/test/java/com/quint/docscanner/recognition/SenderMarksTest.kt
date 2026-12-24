@@ -213,20 +213,34 @@ class SenderMarksTest {
             "IBAN:DE89370400440532013000" to "DE89370400440532013000",
             "IBAN DE 89 37040044 0532013000 BIC MUSTDEFF" to "DE89370400440532013000",
             "iban de89 3704 0044 0532 0130 00" to "DE89370400440532013000",
-            "NL91 ABNA 0417 1643 00" to "NL91ABNA0417164300",
-            "AT61 1904 3002 3457 3201" to "AT611904300234573201"
+            "IBAN NL91 ABNA 0417 1643 00" to "NL91ABNA0417164300",
+            "IBAN AT61 1904 3002 3457 3201" to "AT611904300234573201"
         ).forEach { (line, iban) -> assertEquals(line, listOf(SenderMark(IBAN, iban)), marks(line)) }
         assertEquals(
             listOf("DE89370400440532013000", "NL91ABNA0417164300"),
-            marks("DE89 3704 0044 0532 0130 00 / NL91 ABNA 0417 1643 00").map { it.value }
+            marks("DE89 3704 0044 0532 0130 00 / IBAN NL91 ABNA 0417 1643 00").map { it.value }
         )
+    }
+
+    @Test
+    fun `an IBAN from another country is found right after the word IBAN only`() {
+        listOf(
+            "IBAN NL91 ABNA 0417 1643 00", "IBAN: NL91ABNA0417164300", "IBANNL91ABNA0417164300", "IBAN-Nr.NL91 ABNA 0417 1643 00",
+            "IBAN-Nr.: NL91 ABNA 0417 1643 00", "IBAN No. NL91 ABNA 0417 1643 00", "IBAN Nummer NL91 ABNA 0417 1643 00",
+            "Bank Account Number (IBAN): NL91 ABNA 0417 1643 00 BIC ABNANL2A"
+        ).forEach { assertEquals(it, listOf(SenderMark(IBAN, "NL91ABNA0417164300")), marks(it)) }
+        listOf(
+            // Not IBANs, but with the right length and checksum.
+            "No 90 Baker Street", "Order No 2812345678901", "IBAN siehe Rechnung, Order No 2812345678901",
+            "NL91 ABNA 0417 1643 00", "BIC ABNANL2A NL91 ABNA 0417 1643 00", "Liban NL91 ABNA 0417 1643 00"
+        ).forEach { assertEquals(it, emptyList<SenderMark>(), marks(it)) }
     }
 
     @Test
     fun `a word after a missing space does not hide a German IBAN`() {
         listOf("IBAN DE89 3704 0044 0532 0130 00BIC MUSTDEFF", "DE89370400440532013000BIC: MUSTDEFF")
             .forEach { assertEquals(it, listOf(SenderMark(IBAN, "DE89370400440532013000")), marks(it)) }
-        listOf("DE89 3704 0044 0532 0130 01BIC", "DE89 3704 0044 0532 0130 0BIC", "NL91 ABNA 0417 1643 00BIC")
+        listOf("DE89 3704 0044 0532 0130 01BIC", "DE89 3704 0044 0532 0130 0BIC", "IBAN NL91 ABNA 0417 1643 00BIC")
             .forEach { assertEquals(it, emptyList<SenderMark>(), marks(it)) }
     }
 

@@ -39,19 +39,31 @@ private fun vatIds(line: String): List<String> {
     val afterIdNumber = GERMAN_VAT_ID_AFTER_ID_NUMBER.findAll(text).map { it.groupValues[1].replace(WHITESPACE, "") }
     // Others vary too much to tell them from an order number, unless they follow their label directly.
     val labelled = LABELLED_VAT_ID.findAll(text).map { it.groupValues[1].replace(WHITESPACE, "") }
-    val ibans = ibans(line)
+    val ibans = possibleIbans(text).map { it.value }
     return (german + afterIdNumber + labelled).filter { id -> ibans.none { it.startsWith(id) } }.toList()
 }
 
 /** The line in capitals without web and email addresses, so that ".DE" and the number after it are no mark. */
 private fun withoutAddresses(line: String) = line.uppercase(Locale.ROOT).replace(MARKED_ADDRESS, " ; ")
 
-private fun ibans(line: String): List<String> {
-    val text = withoutAddresses(line)
-    return IBAN_START.findAll(text).mapNotNull { start ->
+/**
+ * One from another country counts only right after the word "IBAN". Its code can be a word too, and it
+ * can have letters, so "No 90 Baker Street" or an order number could pass for one.
+ */
+private fun ibans(line: String): List<String> =
+    possibleIbans(withoutAddresses(line)).filter { it.isGerman || it.isLabelled }.map { it.value }
+
+private class PossibleIban(val value: String, val isLabelled: Boolean) {
+    val isGerman get() = value.startsWith("DE")
+}
+
+/** Everything in [text] with the length and checksum of an IBAN. */
+private fun possibleIbans(text: String): List<PossibleIban> =
+    IBAN_START.findAll(text).mapNotNull { start ->
         val length = IBAN_LENGTHS[start.groupValues[1]] ?: return@mapNotNull null
         val iban = StringBuilder()
-        var end = start.groups[1]!!.range.first
+        val first = start.groups[1]!!.range.first
+        var end = first
         while (iban.length < length && end < text.length) {
             val char = text[end++]
             if (char.isWhitespace()) continue
@@ -65,9 +77,8 @@ private fun ibans(line: String): List<String> {
             val isGerman = it.startsWith("DE")
             it.length == length && (!isGerman || it.drop(2).all(Char::isDigit)) &&
                 (next?.isLetterOrDigit() != true || isGerman && next.isLetter()) && hasValidChecksum(it)
-        }
+        }?.let { PossibleIban(it, isLabelled = IBAN_LABEL.containsMatchIn(text.take(first))) }
     }.toList()
-}
 
 /** ISO 13616: country and check digits go to the end, and letters count as 10 to 35. */
 private fun hasValidChecksum(iban: String): Boolean {
@@ -199,6 +210,10 @@ private val LABELLED_VAT_ID = run {
 
 /** Not right after a dot, as in "musterfunk.de", unless it belongs to "IBAN." or "IBAN-Nr.". */
 private val IBAN_START = Regex("""(?<![\p{L}\d.])(?:IBAN(?:-?NR)?[\s:.]{0,3})?([A-Z]{2})\s?\d\d""")
+
+/** The word "IBAN" at the end of a text, also as in "IBAN-Nr.:" or "(IBAN):". */
+private val IBAN_LABEL =
+    Regex("""(?<![\p{L}\d])IBAN[\s.:/()-]*(?:N(?:R|O|UMMER|UMBER|\s?[°º])[\s.:/()-]*)?$""")
 
 /** The countries of the euro payment area, SEPA. */
 private val IBAN_LENGTHS = mapOf(
