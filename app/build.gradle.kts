@@ -32,8 +32,8 @@ android {
         targetSdk = 37
         versionCode = appVersion?.let(::versionCodeOf) ?: 1
         versionName = appVersion ?: "dev"
-        // Text recognition adds about 11 MB per processor type, and phones only use these two.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        // Text recognition adds 7 to 11 MB per processor type, and every phone in use is 64-bit.
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     signingConfigs {
@@ -64,7 +64,7 @@ android {
         release {
             signingConfig = signingConfigs.findByName("release")
             optimization {
-                enable = false
+                enable = true
             }
         }
     }

@@ -8,6 +8,10 @@ on:
         type: choice
         options: [patch, minor, major]
         default: minor
+      trial:
+        description: "Trial: only build the signed APK, to try it on a phone. Publishes nothing and works on any branch."
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -27,7 +31,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Only release main
-        if: github.ref != 'refs/heads/main'
+        if: ${{ !inputs.trial && github.ref != 'refs/heads/main' }}
         run: |
           echo "::error::Start this workflow on main."
           exit 1
@@ -43,12 +47,18 @@ jobs:
       - name: Set version and changelog
         env:
           BUMP: ${{ inputs.bump }}
+          TRIAL: ${{ inputs.trial }}
         run: |
-          VERSION=$(python3 scripts/release.py "$BUMP" --notes "$RUNNER_TEMP/notes.md") || { echo "$VERSION"; exit 1; }
+          # A trial needs no changelog entries, so it gets only the version.
+          NOTES=(--notes "$RUNNER_TEMP/notes.md")
+          SUFFIX=
+          if [ "$TRIAL" = true ]; then NOTES=(); SUFFIX=-trial; fi
+          VERSION=$(python3 scripts/release.py "$BUMP" "${NOTES[@]}") || { echo "$VERSION"; exit 1; }
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "TAG=v$VERSION" >> "$GITHUB_ENV"
-          echo "APK=$RUNNER_TEMP/DocScanner-$VERSION.apk" >> "$GITHUB_ENV"
-          echo "## DocScanner $VERSION" >> "$GITHUB_STEP_SUMMARY"
+          echo "APK=$RUNNER_TEMP/DocScanner-$VERSION$SUFFIX.apk" >> "$GITHUB_ENV"
+          echo "MAPPING=$RUNNER_TEMP/DocScanner-$VERSION$SUFFIX-mapping.txt.gz" >> "$GITHUB_ENV"
+          echo "## DocScanner $VERSION$SUFFIX" >> "$GITHUB_STEP_SUMMARY"
 
       - run: ./gradlew testDebugUnitTest lintDebug --continue
 
@@ -63,6 +73,8 @@ jobs:
           printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RELEASE_KEYSTORE_FILE"
           ./gradlew assembleRelease --no-configuration-cache "-PappVersion=$VERSION"
           cp app/build/outputs/apk/release/app-release.apk "$APK"
+          # Crash reports of this build can only be read with its mapping.
+          gzip -c app/build/outputs/mapping/release/mapping.txt > "$MAPPING"
 
       - name: Verify signature, package and version
         run: |
@@ -72,15 +84,28 @@ jobs:
           "$TOOLS/aapt2" dump badging "$APK" | grep "^package:" | tee package.txt
           grep -q "name='$PACKAGE' .*versionName='$VERSION'" package.txt
 
+      - name: Upload trial
+        if: inputs.trial
+        uses: actions/upload-artifact@v7
+        with:
+          name: trial
+          path: |
+            ${{ env.APK }}
+            ${{ env.MAPPING }}
+          if-no-files-found: error
+          retention-days: 7
+
       # The draft is invisible and has no tag yet, so a failure up to the push leaves nothing
       # behind that matters, and the workflow can simply be started again.
       - name: Upload draft release
+        if: ${{ !inputs.trial }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete "$TAG" --yes 2>/dev/null || true
-          gh release create "$TAG" "$APK" --draft --title "DocScanner $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" "$APK" "$MAPPING" --draft --title "DocScanner $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
       - name: Commit changelog and tag
+        if: ${{ !inputs.trial }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -88,6 +113,7 @@ jobs:
           git tag "$TAG"
           git push --atomic origin HEAD:main "refs/tags/$TAG"
       - name: Publish release
+        if: ${{ !inputs.trial }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -55,3 +55,25 @@ jobs:
           name: reports
           path: app/build/reports/
           retention-days: 7
+
+  # Only the release build removes unused code, so nothing else notices when that step breaks.
+  # A job of its own, so that it runs alongside the tests. The APK is unsigned.
+  release-build:
+    name: Build release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+          # This file in the list gives the job a cache of its own. With a shared one, the job that
+          # ends first would save it without the libraries that only the other needs.
+          cache-dependency-path: |
+            **/*.gradle*
+            **/gradle-wrapper.properties
+            gradle/libs.versions.toml
+            .github/workflows/ci.yml
+      - run: ./gradlew assembleRelease

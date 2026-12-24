@@ -1,6 +1,11 @@
+import contextlib
+import io
+import pathlib
+import tempfile
 import unittest
+from unittest import mock
 
-from release import next_version, release_changelog
+from release import main, next_version, release_changelog
 
 
 class NextVersionTest(unittest.TestCase):
@@ -33,6 +38,23 @@ class ReleaseChangelogTest(unittest.TestCase):
             release_changelog(
                 "## Unreleased\n\n### Neu\n\n## 1.0.0 - 2026-12-24\n\n- A\n", "1.0.1", "2027-01-02"
             )
+
+
+class TrialTest(unittest.TestCase):
+    def test_without_notes_only_prints_the_version(self):
+        changelog = "# Changelog\n\n## Unreleased\n\n## 1.0.0 - 2026-12-24\n\n- A\n"
+        with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
+            path = pathlib.Path("CHANGELOG.md")
+            path.write_text(changelog, encoding="utf-8")
+            output = io.StringIO()
+            with (
+                mock.patch("sys.argv", ["release.py", "minor"]),
+                mock.patch("release.subprocess.run", return_value=mock.Mock(stdout="v1.0.0\n")),
+                contextlib.redirect_stdout(output),
+            ):
+                main()
+            self.assertEqual("1.1.0\n", output.getvalue())
+            self.assertEqual(changelog, path.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
