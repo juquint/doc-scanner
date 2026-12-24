@@ -549,6 +549,19 @@ class ArchiveViewModelTest {
         }
 
     @Test
+    fun `a sender entered before the learned suggestion was there replaces nothing`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            taught.all.value = listOf(LearnedSender(1, "Musterfunk", listOf(domain)))
+            val viewModel = viewModelWithScan("www.musterfunk.de")
+
+            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Muster Shop"), suggestionSeen = false)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Muster Shop" to listOf(domain)), taught.lessons)
+            assertNull(taught.replaced)
+        }
+
+    @Test
     fun `replacing what the app recognised by itself replaces no learned sender`() =
         runTest(mainDispatcherRule.dispatcher) {
             taught.all.value = listOf(LearnedSender(1, "Muster Shop", listOf(domain)))

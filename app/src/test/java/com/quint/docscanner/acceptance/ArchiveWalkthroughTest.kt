@@ -422,6 +422,46 @@ class ArchiveWalkthroughTest {
         app.screenshot("replace-6-musterfunk")
     }
 
+    @Test
+    fun aSenderTypedBeforeTheSuggestion_renamesNoLearnedSender() {
+        app.openSampleArchive()
+        saveScanAs("Stadtwerke", "Heating", ibanOnly)
+
+        // The user's own IBAN again, on a direct debit from someone else.
+        val page = CompletableDeferred<List<String>>()
+        app.finishScan { page.await() }
+        app.compose.onNodeWithText("Recognizing sender…").performTextReplacement("Muster Shop")
+        page.complete(shopBill)
+        app.waitForText("Sender")
+        app.screenshot("typed-before-the-suggestion")
+        saveScanAs("Muster Shop", "Shoes")
+
+        // Both have the IBAN now, so it says nothing any more.
+        app.finishScan { ibanOnly }
+        app.waitForText("Sender")
+        app.compose.onNodeWithText("Sender").assertTextEquals("Sender", "")
+        app.compose.onNodeWithText("Cancel").performClick()
+        app.finishScan { shopBill }
+        app.waitForText("Learned, recognized by shop.example")
+        app.compose.onNodeWithText("Sender").assertTextContains("Muster Shop")
+    }
+
+    @Test
+    fun aReplacedSuggestion_renamesTheLearnedSenderAlsoAfterTurningThePhone() {
+        app.openSampleArchive()
+        saveScanAs("Musterfunk Service", "First bill", ibanOnly)
+
+        app.finishScan { musterfunkBill(day = "02.03.2026") }
+        app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
+        app.compose.onNodeWithText("Sender").performTextReplacement("Musterfunk")
+        app.compose.activityRule.scenario.recreate()
+        saveScanAs("Musterfunk", "Second bill")
+
+        app.finishScan { ibanOnly }
+        app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
+        app.compose.onNodeWithText("Sender").assertTextContains("Musterfunk")
+    }
+
     /** Fills in the dialog for a scan of [page], or the one that is open, and saves it. */
     private fun saveScanAs(sender: String, name: String, page: List<String>? = null) {
         page?.let { app.finishScan { it } }
@@ -432,6 +472,8 @@ class ArchiveWalkthroughTest {
         app.waitForText("Document saved as $name.pdf")
         assertEquals(sender.ifEmpty { null }, app.document("$name.pdf").sender)
     }
+
+    private val ibanOnly = listOf("Rechnung", "IBAN DE89 3704 0044 0532 0130 00")
 
     private val shopBill = listOf("Rechnung", "www.shop.example", "IBAN DE89 3704 0044 0532 0130 00")
 

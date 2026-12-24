@@ -186,7 +186,11 @@ class ArchiveViewModel(
         }
     }
 
-    fun savePendingScan(requestedName: String, details: DocumentDetails) {
+    /**
+     * [suggestionSeen] says whether the sender field ever showed the suggestion. If the user entered
+     * a sender before it was there, they have not replaced it.
+     */
+    fun savePendingScan(requestedName: String, details: DocumentDetails, suggestionSeen: Boolean = true) {
         val rootUri = uiState.rootUri
         val folder = uiState.selectedFolder
         val sourceUri = uiState.pendingScanUri
@@ -209,7 +213,7 @@ class ArchiveViewModel(
                     details
                 )
                 if (details.sender != null && details.sender != suggestion?.sender) {
-                    learnSender(details.sender, marks, replaced = suggestion?.learnedBy)
+                    learnSender(details.sender, marks, replaced = suggestion?.learnedBy?.takeIf { suggestionSeen })
                 }
                 val documents = loadAllDocuments(rootUri, uiState.folders)
                 recognition?.cancel()

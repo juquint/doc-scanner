@@ -77,7 +77,7 @@ class ArchiveScreenTest {
             DocScannerTheme {
                 TestArchiveScreen(
                     state = state,
-                    onSavePendingScan = { name, _ -> submittedName = name }
+                    onSavePendingScan = { name, _, _ -> submittedName = name }
                 )
             }
         }
@@ -542,7 +542,7 @@ class ArchiveScreenTest {
                 TestArchiveScreen(
                     state = dialog.state,
                     onCancelPendingScan = { dialog.cancelled++ },
-                    onSavePendingScan = { name, details ->
+                    onSavePendingScan = { name, details, _ ->
                         dialog.savedNames += name
                         dialog.savedDetails += details
                     }
@@ -872,7 +872,7 @@ private fun TestArchiveScreen(
     onUpdateFolderColor: (ArchiveFolder, FolderColor) -> Unit = { _, _ -> },
     onRequestDelete: (ArchiveDocument) -> Unit = {},
     onConfirmDelete: () -> Unit = {},
-    onSavePendingScan: (String, DocumentDetails) -> Unit = { _, _ -> },
+    onSavePendingScan: (String, DocumentDetails, Boolean) -> Unit = { _, _, _ -> },
     onCancelPendingScan: () -> Unit = {},
     onUpdateDocumentDetails: (DocumentDetails) -> Unit = {}
 ) {

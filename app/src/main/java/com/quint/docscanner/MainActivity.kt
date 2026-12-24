@@ -307,7 +307,7 @@ fun ArchiveScreen(
     onBeginRename: (ArchiveDocument) -> Unit,
     onBeginEditDetails: (ArchiveDocument) -> Unit,
     onRequestDelete: (ArchiveDocument) -> Unit,
-    onSavePendingScan: (String, DocumentDetails) -> Unit,
+    onSavePendingScan: (String, DocumentDetails, Boolean) -> Unit,
     onCancelPendingScan: () -> Unit,
     onRenameDocument: (String) -> Unit,
     onCancelRename: () -> Unit,
@@ -1228,7 +1228,7 @@ private fun folderAccentColor(folderColor: FolderColor): Color {
 private fun DocumentNameDialog(
     state: ArchiveUiState,
     busy: Boolean,
-    onSavePendingScan: (String, DocumentDetails) -> Unit,
+    onSavePendingScan: (String, DocumentDetails, Boolean) -> Unit,
     onCancelPendingScan: () -> Unit,
     onRenameDocument: (String) -> Unit,
     onCancelRename: () -> Unit
@@ -1254,6 +1254,8 @@ private fun DocumentNameDialog(
     ) { mutableStateOf<String?>(null) }
     var typedKind by rememberSaveable(state.pendingScanUri) { mutableStateOf<String?>(null) }
     var typedSender by rememberSaveable(state.pendingScanUri) { mutableStateOf<String?>(null) }
+    // A result that arrives after the user has changed the sender is never shown.
+    var changedBeforeSuggestion by rememberSaveable(state.pendingScanUri) { mutableStateOf(false) }
     val kinds = remember(state.documents) { DetailSelection.ofKinds(state.documents) }
     val senders = state.senderSelection
     val kind = typedKind ?: kinds.spellingOf(state.recognizedDocument.kind.orEmpty())
@@ -1311,7 +1313,10 @@ private fun DocumentNameDialog(
                         )
                         DetailField(
                             value = sender,
-                            onValueChange = { typedSender = it },
+                            onValueChange = {
+                                if (typedSender == null) changedBeforeSuggestion = state.senderSuggestion == null
+                                typedSender = it
+                            },
                             selection = senders,
                             label = if (state.isRecognizing && typedSender == null) R.string.recognizing_sender
                             else R.string.sender,
@@ -1352,7 +1357,7 @@ private fun DocumentNameDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (isNamingScan) onSavePendingScan(documentName, details)
+                    if (isNamingScan) onSavePendingScan(documentName, details, !changedBeforeSuggestion)
                     else onRenameDocument(documentName)
                 },
                 enabled = documentName.isNotBlank() && !busy
