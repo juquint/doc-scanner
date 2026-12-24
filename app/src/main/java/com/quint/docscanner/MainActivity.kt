@@ -185,7 +185,7 @@ class MainActivity : ComponentActivity() {
         )[ArchiveViewModel::class.java]
         appearance = Appearance.current(this)
         // On a new phone the choice has been transferred, but Android does not know it yet.
-        appearance.apply(this)
+        appearance.handToAndroid(this)
         enableEdgeToEdge()
 
         setContent {

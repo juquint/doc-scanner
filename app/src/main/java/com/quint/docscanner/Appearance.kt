@@ -16,11 +16,11 @@ enum class Appearance(private val nightMode: Int) {
 
     fun save(context: Context) {
         preferences(context).edit { putString(KEY, name) }
-        apply(context)
+        handToAndroid(context)
     }
 
     /** Android recreates the activity if this changes whether the app is light or dark. */
-    fun apply(context: Context) {
+    fun handToAndroid(context: Context) {
         context.getSystemService(UiModeManager::class.java).setApplicationNightMode(nightMode)
     }
 

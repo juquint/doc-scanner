@@ -104,9 +104,7 @@ class AcceptanceRule : TestRule {
         compose.waitForIdle()
         val chosen = RuntimeEnvironment.getApplication()
             .getSystemService(LocaleManager::class.java).applicationLocales
-        RuntimeEnvironment.setQualifiers("+" + if (chosen.isEmpty) "en-rUS" else chosen[0].language)
-        compose.activityRule.scenario.recreate()
-        compose.waitForIdle()
+        recreateWith("+" + if (chosen.isEmpty) "en-rUS" else chosen[0].language)
     }
 
     /**
@@ -121,9 +119,7 @@ class AcceptanceRule : TestRule {
             UiModeManager.MODE_NIGHT_NO -> false
             else -> phoneIsDark
         }
-        RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
-        compose.activityRule.scenario.recreate()
-        compose.waitForIdle()
+        recreateWith(if (dark) "+night" else "+notnight")
     }
 
     /** Whether the background is light, taken from the left edge, where nothing else is drawn. */
@@ -141,6 +137,12 @@ class AcceptanceRule : TestRule {
         val image = takeScreenshot()
         val target = File("build/acceptance/$name.png").apply { parentFile?.mkdirs() }
         target.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun recreateWith(qualifiers: String) {
+        RuntimeEnvironment.setQualifiers(qualifiers)
+        compose.activityRule.scenario.recreate()
+        compose.waitForIdle()
     }
 
     private fun takeScreenshot(): Bitmap {
