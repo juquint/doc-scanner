@@ -20,6 +20,14 @@ _Avoid_: Scan date, creation date, file date
 Walking through an issue's change in the running app and looking at the result, before the issue is reported as done.
 _Avoid_: Testing (on its own), manual test, QA
 
+**Review**:
+Reading an issue's change and comparing it with the issue and the project's rules, done by someone who did not write it. The **Acceptance check** tries the change in the running app instead.
+_Avoid_: Check, approval, QA
+
+**Finding**:
+A single claim of a **Review** that something in the change is wrong or could be better. It can turn out to be mistaken.
+_Avoid_: Error, comment, issue
+
 **Regression test**:
 A permanent automated test that pins down behaviour an issue introduced or fixed. It outlives the issue, unlike the **Acceptance check**.
 _Avoid_: Testing (on its own), check

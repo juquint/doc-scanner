@@ -1,10 +1,9 @@
 ---
 name: implement
-description: "Implement a piece of work based on a spec or set of tickets."
-disable-model-invocation: true
+description: "Implement one ticket, or a change agreed in the conversation, up to a reviewed PR. Use before changing code, whenever the work fits in one session."
 ---
 
-Implement the work described by the user in the spec or tickets.
+Implement the work described in the spec or ticket, or agreed in the conversation.
 
 If the user passes a ticket reference, fetch it (and its spec, if any) from the issue tracker and state its title before starting. If the reference is ambiguous, ask.
 
@@ -14,4 +13,4 @@ Run typechecking regularly, single test files regularly, and the full test suite
 
 Once done, commit your work to the current branch.
 
-Then call the Skill tool with "code-review" to review all commits made in this session. Commit any fixes on top.
+Then open a PR and follow `docs/agents/review.md` until its review is settled. The review runs there, so do not run "code-review" here as well.
