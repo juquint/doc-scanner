@@ -42,8 +42,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.quint.docscanner.data.LearnedSender
-import java.text.Collator
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -139,10 +137,7 @@ private fun <T> SettingsChoice(
 @Composable
 private fun LearnedSendersSection(senders: List<LearnedSender>, onDelete: (Long) -> Unit) {
     var idToDelete by rememberSaveable { mutableStateOf<Long?>(null) }
-    // The same order as in the selection of senders.
-    val sorted = remember(senders) {
-        senders.sortedWith(compareBy(Collator.getInstance(Locale.GERMAN), LearnedSender::name))
-    }
+    val sorted = remember(senders) { senders.sortedWith(compareBy(ALPHABETICAL, LearnedSender::name)) }
 
     SectionTitle(stringResource(R.string.learned_senders))
     if (sorted.isEmpty()) {

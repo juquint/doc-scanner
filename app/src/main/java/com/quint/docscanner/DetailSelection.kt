@@ -8,6 +8,9 @@ import java.text.Collator
 import java.time.LocalDate
 import java.util.Locale
 
+/** The order of kinds and senders in every list. Kinds are German, and English sorts umlauts the same way. */
+val ALPHABETICAL: Comparator<Any> = Collator.getInstance(Locale.GERMAN)
+
 /** What the field for a kind or a sender offers: [entries] in alphabetical order, each only once. */
 class DetailSelection private constructor(val entries: List<String>) {
     fun narrowedTo(input: String): List<String> =
@@ -52,8 +55,7 @@ class DetailSelection private constructor(val entries: List<String>) {
 
         /** Of spellings that differ only in case, the first of [names] counts. */
         private fun of(names: List<String>) = DetailSelection(
-            // Kinds are German, and English sorts umlauts the same way.
-            names.distinctBy { it.lowercase(Locale.ROOT) }.sortedWith(Collator.getInstance(Locale.GERMAN))
+            names.distinctBy { it.lowercase(Locale.ROOT) }.sortedWith(ALPHABETICAL)
         )
     }
 }
