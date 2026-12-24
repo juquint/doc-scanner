@@ -36,10 +36,11 @@ fun findSenderMarks(lines: List<TextLine>, recognizedSender: String?): List<Send
 private fun vatIds(line: String): List<String> {
     val text = withoutAddresses(line)
     val german = GERMAN_VAT_ID.findAll(text).map { it.value.replace(WHITESPACE, "") }
+    val afterIdNumber = GERMAN_VAT_ID_AFTER_ID_NUMBER.findAll(text).map { it.groupValues[1].replace(WHITESPACE, "") }
     // Others vary too much to tell them from an order number, unless they follow their label directly.
     val labelled = LABELLED_VAT_ID.findAll(text).map { it.groupValues[1].replace(WHITESPACE, "") }
     val ibans = ibans(line)
-    return (german + labelled).filter { id -> ibans.none { it.startsWith(id) } }.toList()
+    return (german + afterIdNumber + labelled).filter { id -> ibans.none { it.startsWith(id) } }.toList()
 }
 
 /** The line in capitals without web and email addresses, so that ".DE" and the number after it are no mark. */
@@ -126,9 +127,22 @@ private fun isCommonEnding(label: String?) = label?.lowercase(Locale.ROOT) in CO
 /** It never starts with 0, unlike a phone number, as in "Hotline DE 089 123456". */
 private const val GERMAN_ID_IN_THREES = """DE\s?[1-9]\d{2}\s?\d{3}\s?\d{3}(?!\d)"""
 
-/** Not after a dot, which is where "musterfunk.de" ends. After its label, [LABELLED_VAT_ID] finds it. */
+/**
+ * Not after a dot, which is where "musterfunk.de" ends. After its label, [LABELLED_VAT_ID] or
+ * [GERMAN_VAT_ID_AFTER_ID_NUMBER] finds it.
+ */
 private val GERMAN_VAT_ID =
     Regex("""(?<![\p{L}\d])(?<!IBAN[\s:.]{0,3})(?<!\.\s{0,3})$GERMAN_ID_IN_THREES""")
+
+/**
+ * The ID as group 1 after "Id.-Nr.", "EG-Ident-Nr." or "Tax ID No.", which do not say that it is for
+ * the VAT. With another word before it, as in "Kunden-ID Nr.", it is some other number. With two more
+ * digits after a space, it is as long as a personal tax ID.
+ */
+private val GERMAN_VAT_ID_AFTER_ID_NUMBER = Regex(
+    """(?:(?<!\p{L})(?:EG|EU|TAX|STEUER)[\s.-]{1,3}|(?<!\p{L}[\s.-]{0,3})(?<!\d))""" +
+        """[IL1]D(?:ENT)?[\s.-]{0,3}N[RO]\.\s{0,3}($GERMAN_ID_IN_THREES)(?!\s\d\d(?!\d))"""
+)
 
 /**
  * How VAT IDs of the EU and the United Kingdom look: the country, then "9" for a digit, "X" for a

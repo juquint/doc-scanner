@@ -103,6 +103,22 @@ class SenderMarksTest {
     }
 
     @Test
+    fun `a German VAT ID is found after a label that only says ID number`() {
+        listOf(
+            "EG-Ident-Nr. DE123456789", "Id.-Nr. DE123456789", "Tax ID No. DE123456789", "IdNr.DE 123 456 789", "Ident.-Nr. DE 123456789",
+            "Musterfunk GmbH, Id.-Nr. DE123456789", "HRB 1234 Id.-Nr. DE123456789 12345 Musterstadt", "Musterfunk GmbH Steuer-ID Nr. DE123456789"
+        ).forEach { assertVatIds("DE123456789", it) }
+        listOf(
+            "Kunden-ID Nr. DE123456789", "Kunden ID-Nr. DE123456789", "Kd.-Id.-Nr. DE123456789", "Customer ID No. DE123456789",
+            "Auftrags-Ident-Nr. DE123456789", "Artikel-Nr. DE123456789", "Id.-Nr. des Kunden. DE123456789", "Covid Nr. DE123456789",
+            "Gläubiger-ID Nr. DE98ZZZ09999999999", "Id.-Nr. DE98ZZZ09999999999",
+            // The personal tax ID has eleven digits.
+            "Steuer-ID Nr. DE12345678901", "Steuer-ID Nr. DE 12 345 678 901", "Steuer-ID Nr. DE 123 456 789 01", "Steuer-Id.-Nr. 12345678901",
+            "Id.-Nr. DE 089 123456", "Id.-Nr. FI 12345678", "Id.-Nr. ATU12345678", "Id.-Nr. siehe musterfunk.de 123456789"
+        ).forEach { assertVatIds(null, it) }
+    }
+
+    @Test
     fun `what follows a VAT ID does not become part of it`() {
         mapOf(
             "BG 123 456 7890" to "BG1234567890",
