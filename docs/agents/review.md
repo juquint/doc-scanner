@@ -5,7 +5,7 @@
 ## From change to merge
 
 1. **Open the PR** once the change is committed and pushed, and the acceptance check has run where `CLAUDE.md` asks for one.
-2. **Stay on it** until CI and the review have finished. In a cloud session, subscribe to the PR's activity; locally, use `gh pr checks <n> --watch`. A failed review run is not a review: find the cause and start another.
+2. **Stay on it** until CI and the review have finished. In a cloud session, subscribe to the PR's activity; locally, use `gh pr checks <n> --watch`. A failed review run is not a review: find the cause and start another. If CI ran but no review did, because the PR first changed only exempt files, start one with the label.
 3. **Settle every finding** as described below, and push the fixes together.
 4. **Report to the user**: what the review found, what you did about it, and what is theirs to decide. The merge is the user's decision.
 
