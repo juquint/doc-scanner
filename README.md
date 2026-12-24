@@ -5,12 +5,12 @@ An Android app that scans paper documents to PDF and files them in folders you c
 ## Releasing
 
 1. On GitHub, open **Actions > Release > Run workflow** and choose `patch` (only fixes), `minor` (new features) or `major` (big change). The first release is always `1.0.0`.
-2. After about 5 minutes the signed APK is on the **Releases** page, with the entries from `CHANGELOG.md`.
+2. After about 5 minutes, or longer right after a merge, the signed APK is on the **Releases** page, with the entries from `CHANGELOG.md`.
 3. Pass the APK on, not the mapping file next to it. Every phone has to be authorised once in the [Android Developer Console](https://android.google.com/developerconsole/developers).
 
 The release needs a passed CI run on `main` for the same code. Right after a merge it waits for that run, and if CI failed it publishes nothing.
 
-If a run fails, start it again. The exception is a failure in the last step, "Publish release": then publish the draft on the Releases page by hand.
+If CI failed, get it to pass on `main` before you start the release again. If the release itself fails, just start it again. The exception is a failure in the last step, "Publish release": then publish the draft on the Releases page by hand.
 
 ### Trying a release first
 

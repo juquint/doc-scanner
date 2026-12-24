@@ -2,7 +2,7 @@ name: CI
 
 # Skipped when every changed file is listed here, because none of them affects the build or tests.
 # Keep both lists the same, and in step with review.yml and "Continuous integration" in CLAUDE.md.
-# scripts/require_ci.py reads them for the release.
+# scripts/require_ci.py reads them for the release, so each must stay on one line in this format.
 on:
   pull_request:
     paths-ignore: ["docs/**", ".claude/**", "*.md"]
@@ -30,6 +30,7 @@ jobs:
           java-version: 25
       # Each job has a cache of its own, because each needs other libraries. After a change to a Gradle
       # file, restore-keys falls back to the latest earlier cache, so only what is new is downloaded.
+      # Keep the list in hashFiles the same in all jobs here and in release.yml.
       - uses: actions/cache@v6
         with:
           path: |

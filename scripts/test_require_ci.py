@@ -4,7 +4,9 @@ import subprocess
 import tempfile
 import unittest
 
-from require_ci import require_ci
+from require_ci import ignored_by_ci, require_ci
+
+REPOSITORY = pathlib.Path(__file__).resolve().parent.parent
 
 CI = 'on:\n  pull_request:\n    paths-ignore: ["docs/**", "*.md"]\n  push:\n    paths-ignore: ["docs/**", "*.md"]\n'
 
@@ -43,9 +45,16 @@ class RequireCiTest(unittest.TestCase):
         return git("rev-parse", "HEAD")
 
     def check(self, *answers, wait=False):
-        """Each answer is what GitHub returns to one request, newest run first."""
+        """Each answer is what GitHub returns to one request, newest run first. None is a failed one."""
         answers = list(answers)
-        require_ci(lambda: answers.pop(0) if len(answers) > 1 else answers[0], wait, lambda _: None)
+
+        def fetch_runs():
+            answer = answers.pop(0) if len(answers) > 1 else answers[0]
+            if answer is None:
+                raise subprocess.CalledProcessError(1, "gh")
+            return answer
+
+        require_ci(fetch_runs, wait, lambda _: None)
 
     def assert_stops(self, message, *answers, wait=False):
         with self.assertRaisesRegex(SystemExit, message):
@@ -83,6 +92,19 @@ class RequireCiTest(unittest.TestCase):
     def test_stops_when_the_two_lists_in_ci_differ(self):
         code = self.commit(".github/workflows/ci.yml", CI.replace('"docs/**", ', "", 1))
         self.assert_stops("same one-line", [run(code, "success")])
+
+    def test_survives_a_failed_request_but_not_a_lasting_failure(self):
+        self.check(None, [run(self.code, "success")])
+        self.assert_stops("GitHub did not answer", None)
+
+    def test_stops_waiting_for_a_run_that_never_ends(self):
+        self.assert_stops("still running", [run(self.code, None)], wait=True)
+
+
+class RealWorkflowTest(unittest.TestCase):
+    def test_reads_the_list_from_the_real_workflow(self):
+        with contextlib.chdir(REPOSITORY):
+            self.assertIn("*.md", ignored_by_ci())
 
 
 if __name__ == "__main__":

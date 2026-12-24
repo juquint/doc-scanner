@@ -50,7 +50,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 25
-      # The CI job that builds the release needs almost the same libraries.
+      # The CI job that builds the release needs almost the same libraries, and
+      # its cache is the newer one after a library update. Keep the lists in hashFiles as in ci.yml.
       - uses: actions/cache@v6
         with:
           path: |
@@ -58,6 +59,7 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-release-signed-${{ hashFiles('**/*.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
+            gradle-release-build-${{ hashFiles('**/*.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
             gradle-release-signed-
             gradle-release-build-
 
