@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_1_2
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_2_3
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_3_4
+import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_4_5
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -79,11 +80,31 @@ class ArchiveMigrationTest {
     }
 
     @Test
-    fun from1To4_keepsDocuments() {
+    fun from4To5_keepsDocumentsAndStartsWithoutLearnedSenders() {
+        helper.createDatabase(database, 4).use { db ->
+            db.execSQL(
+                "INSERT INTO document_metadata VALUES " +
+                    "(7, 'archive', 'scan', 'Scan.pdf', 'Letters', 20000, 300, 0, 400, 50, " +
+                    "'Rechnung', 'Musterfunk')"
+            )
+            db.execSQL("INSERT INTO folder_metadata VALUES ('archive', 'Letters', 'PURPLE')")
+        }
+
+        helper.runMigrationsAndValidate(database, 5, true, MIGRATION_4_5).use { db ->
+            assertEquals(listOf("7|archive|scan|Scan.pdf|Letters|20000|300|0|400|50"), documents(db))
+            assertEquals(listOf("Rechnung|Musterfunk"), rows(db, "SELECT kind, sender FROM document_metadata"))
+            assertEquals(listOf("archive|Letters|PURPLE"), rows(db, "SELECT * FROM folder_metadata"))
+            assertEquals(emptyList<String>(), rows(db, "SELECT * FROM learned_sender"))
+            assertEquals(emptyList<String>(), rows(db, "SELECT * FROM learned_sender_mark"))
+        }
+    }
+
+    @Test
+    fun from1To5_keepsDocuments() {
         helper.createDatabase(database, 1).use(::insertVersion1Documents)
 
         helper.runMigrationsAndValidate(
-            database, 4, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4
+            database, 5, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5
         ).use { db ->
             assertVersion1DocumentsSurvived(db)
         }

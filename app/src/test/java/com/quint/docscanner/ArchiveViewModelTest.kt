@@ -8,15 +8,23 @@ import com.quint.docscanner.data.ArchiveException
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.data.LearnedSender
+import com.quint.docscanner.data.LearnedSenders
+import com.quint.docscanner.data.SenderSuggestion
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.RecognizedDocument
+import com.quint.docscanner.recognition.SenderMark
+import com.quint.docscanner.recognition.SenderMarkType
 import com.quint.docscanner.recognition.TextLine
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -27,6 +35,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
+import org.robolectric.shadows.ShadowLog
 import java.io.IOException
 import java.time.LocalDateTime
 import java.time.LocalDate
@@ -44,6 +53,9 @@ class ArchiveViewModelTest {
     private val pageUri: Uri = mock(Uri::class.java)
     private val pageText = CompletableDeferred<String>()
     private var readPage: suspend (Uri) -> String = { pageText.await() }
+    private val taught = FakeLearnedSenders()
+    private var learnedSenders: LearnedSenders = taught
+    private val domain = SenderMark(SenderMarkType.DOMAIN, "musterfunk.de")
     private val insurance = ArchiveFolder("Insurance")
     private val taxes = ArchiveFolder("Taxes")
 
@@ -498,6 +510,170 @@ class ArchiveViewModelTest {
             assertNull(viewModel.uiState.message)
         }
 
+    @Test
+    fun `saving a sender the user entered teaches its marks, not the name of the document`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithScan("www.musterfunk.de")
+
+            viewModel.savePendingScan("Phone bill", DocumentDetails(sender = "Musterfunk"))
+            advanceUntilIdle()
+
+            assertEquals(listOf("Musterfunk" to listOf(domain)), taught.lessons)
+            assertEquals("Phone bill.pdf", viewModel.uiState.documents.single().name)
+        }
+
+    @Test
+    fun `correcting only the case of a recognised sender teaches it`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithScan("MUSTERFUNK MOBIL GMBH")
+            assertEquals(SenderSuggestion("MUSTERFUNK MOBIL"), viewModel.uiState.senderSuggestion)
+
+            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk Mobil"))
+            advanceUntilIdle()
+
+            val recognizedName = SenderMark(SenderMarkType.RECOGNIZED_SENDER, "MUSTERFUNK MOBIL")
+            assertEquals(listOf("Musterfunk Mobil" to listOf(recognizedName)), taught.lessons)
+        }
+
+    @Test
+    fun `an unchanged suggestion in the spelling of an entry teaches nothing`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.documents[insurance.name] =
+                listOf(ArchiveDocument("Bill.pdf", documentUri, 1L, sender = "Musterfunk Mobil"))
+            val viewModel = viewModelWithScan("MUSTERFUNK MOBIL GMBH")
+            assertEquals(SenderSuggestion("Musterfunk Mobil"), viewModel.uiState.senderSuggestion)
+
+            viewModel.savePendingScan("Bill 2", DocumentDetails(sender = "Musterfunk Mobil"))
+            advanceUntilIdle()
+
+            assertEquals(emptyList<Any>(), taught.lessons)
+            assertNull(viewModel.uiState.pendingScanUri)
+        }
+
+    @Test
+    fun `an unchanged suggestion or an empty field teaches nothing`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            taught.all.value = listOf(LearnedSender(1, "Musterfunk Mobil", listOf(domain)))
+            listOf("Musterfunk Mobil", null).forEach { sender ->
+                val viewModel = viewModelWithScan("www.musterfunk.de")
+                assertEquals(SenderSuggestion("Musterfunk Mobil", domain), viewModel.uiState.senderSuggestion)
+
+                viewModel.savePendingScan("Named after Someone", DocumentDetails(sender = sender))
+                advanceUntilIdle()
+                assertNull(viewModel.uiState.pendingScanUri)
+            }
+
+            assertEquals(emptyList<Any>(), taught.lessons)
+        }
+
+    @Test
+    fun `a cancelled scan and one that cannot be saved teach nothing`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithScan("www.musterfunk.de")
+            repository.saveFailure = IOException("provider refused")
+            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk"))
+            advanceUntilIdle()
+            viewModel.cancelPendingScan()
+            advanceUntilIdle()
+
+            assertEquals(emptyList<Any>(), taught.lessons)
+        }
+
+    @Test
+    fun `a scan saved before recognition is done teaches nothing`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.beforeSaving = {
+                pageText.complete("www.musterfunk.de")
+                yield()
+            }
+            repository.folders = listOf(insurance)
+            repository.root.value = rootUri
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+            advanceUntilIdle()
+
+            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk"))
+            advanceUntilIdle()
+
+            assertEquals("Bill", repository.lastRequestedSaveName)
+            assertEquals(emptyList<Any>(), taught.lessons)
+        }
+
+    @Test
+    fun `the document is saved even if learning fails`() = runTest(mainDispatcherRule.dispatcher) {
+        taught.failure = IOException("disk full at musterfunk.de")
+        val viewModel = viewModelWithScan("www.musterfunk.de")
+
+        viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk"))
+        advanceUntilIdle()
+
+        assertEquals("Document saved as Bill.pdf", viewModel.shownMessage())
+        assertNull(viewModel.uiState.pendingScanUri)
+        // Marks are never logged, not even by way of an error.
+        val logged = ShadowLog.getLogs().map { "${it.msg} ${it.throwable}" }
+        assertTrue(logged.any { "Could not learn the sender" in it })
+        assertTrue(logged.none { "musterfunk" in it })
+    }
+
+    @Test
+    fun `learned senders apply to every archive`() = runTest(mainDispatcherRule.dispatcher) {
+        taught.all.value = listOf(LearnedSender(1, "Musterfunk", listOf(domain)))
+        readPage = { "www.musterfunk.de" }
+        val viewModel = viewModel()
+        advanceUntilIdle()
+
+        // No archive at first, then one after the other.
+        listOf(rootUri, mock(Uri::class.java)).forEach { archive ->
+            repository.root.value = archive
+            advanceUntilIdle()
+            viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+            advanceUntilIdle()
+            assertEquals(SenderSuggestion("Musterfunk", domain), viewModel.uiState.senderSuggestion)
+            assertEquals(listOf("Musterfunk"), viewModel.uiState.senderSelection.entries)
+        }
+    }
+
+    @Test
+    fun `editing details teaches nothing`() = runTest(mainDispatcherRule.dispatcher) {
+        val document = ArchiveDocument("Bill.pdf", documentUri, 1L, insurance.name)
+        repository.documents[insurance.name] = listOf(document)
+        repository.folders = listOf(insurance)
+        repository.root.value = rootUri
+        val viewModel = viewModel()
+        advanceUntilIdle()
+
+        viewModel.beginEditDetails(document)
+        viewModel.updateDocumentDetails(DocumentDetails(sender = "Musterfunk"))
+        advanceUntilIdle()
+
+        assertEquals("Musterfunk", viewModel.uiState.documents.single().sender)
+        assertEquals(emptyList<Any>(), taught.lessons)
+    }
+
+    @Test
+    fun `scanning works when the learned senders cannot be read`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            learnedSenders = object : LearnedSenders by FakeLearnedSenders() {
+                override val all = flow<List<LearnedSender>> { throw IOException("disk error") }
+            }
+            val viewModel = viewModelWithScan("Musterfunk GmbH")
+
+            assertEquals(SenderSuggestion("Musterfunk"), viewModel.uiState.senderSuggestion)
+        }
+
+    /** The page of the scan says [text], and recognition is done. */
+    private fun TestScope.viewModelWithScan(text: String): ArchiveViewModel {
+        readPage = { text }
+        repository.folders = listOf(insurance)
+        repository.root.value = rootUri
+        val viewModel = viewModel()
+        advanceUntilIdle()
+        viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+        advanceUntilIdle()
+        return viewModel
+    }
+
     private fun ArchiveViewModel.shownMessage(phoneLanguages: String = "en-US") =
         uiState.message?.resolve(contextFor(phoneLanguages).resources)
 
@@ -507,8 +683,20 @@ class ArchiveViewModelTest {
             reader = { page -> listOf(TextLine(readPage(page), 0, 0, 100, 20)) },
             today = { LocalDate.of(2026, 8, 30) }
         ),
+        learnedSenders = learnedSenders,
         currentTime = { LocalDateTime.of(2026, 8, 30, 12, 34, 56) }
     )
+
+    private class FakeLearnedSenders : LearnedSenders {
+        override val all = MutableStateFlow(emptyList<LearnedSender>())
+        val lessons = mutableListOf<Pair<String, List<SenderMark>>>()
+        var failure: Exception? = null
+
+        override suspend fun learn(name: String, marks: List<SenderMark>) {
+            failure?.let { throw it }
+            if (marks.isNotEmpty()) lessons += name to marks
+        }
+    }
 
     private class FakeArchiveDataSource : ArchiveDataSource {
         val root = MutableStateFlow<Uri?>(null)
@@ -516,6 +704,7 @@ class ArchiveViewModelTest {
         var folders: List<ArchiveFolder> = emptyList()
         val documents = mutableMapOf<String, List<ArchiveDocument>>()
         var beforeListingDocuments: suspend () -> Unit = {}
+        var beforeSaving: suspend () -> Unit = {}
         var saveFailure: Exception? = null
         var renameFailure: Exception? = null
         var deleteFailure: Exception? = null
@@ -565,6 +754,7 @@ class ArchiveViewModelTest {
             requestedName: String,
             details: DocumentDetails
         ): String {
+            beforeSaving()
             saveFailure?.let { throw it }
             lastSavedSource = sourceUri
             lastRequestedSaveName = requestedName

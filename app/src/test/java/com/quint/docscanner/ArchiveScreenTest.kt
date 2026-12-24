@@ -31,7 +31,10 @@ import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.recognition.RecognizedDocument
+import com.quint.docscanner.recognition.SenderMark
+import com.quint.docscanner.recognition.SenderMarkType
 import com.quint.docscanner.ui.theme.DocScannerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -294,9 +297,14 @@ class ArchiveScreenTest {
         val savedDetails = mutableListOf<DocumentDetails>()
         val savedDates get() = savedDetails.map { it.date }
 
-        fun recognise(date: LocalDate?, kind: String? = null, sender: String? = null) {
+        fun recognise(
+            date: LocalDate?,
+            kind: String? = null,
+            sender: String? = null,
+            marks: List<SenderMark> = emptyList()
+        ) {
             state = state.copy(
-                recognizedDocument = RecognizedDocument(date, kind, sender),
+                recognizedDocument = RecognizedDocument(date, kind, sender, marks),
                 isRecognizing = false
             )
         }
@@ -409,6 +417,49 @@ class ArchiveScreenTest {
     }
 
     @Test
+    fun senderHint_saysWhereTheSuggestionComesFromUntilTheFieldIsChanged() {
+        val dialog = openScanDialog()
+        val byDomain = "Learned, recognized by musterfunk.de"
+        val byApp = "Recognized automatically, please check"
+        dialog.state = dialog.state.copy(
+            learnedSenders = listOf(LearnedSender(1, "Musterfunk Mobil", listOf(domain, iban)))
+        )
+
+        dialog.recognise(null, sender = "Shop", marks = listOf(iban, domain))
+        composeRule.onNodeWithText("Sender").assertTextContains("Musterfunk Mobil")
+        composeRule.onNodeWithText("Learned, recognized by DE89 3704 0044 0532 0130 00").assertIsDisplayed()
+
+        dialog.recognise(null, sender = "Shop", marks = listOf(domain))
+        composeRule.onNodeWithText(byDomain).assertIsDisplayed()
+        composeRule.onNodeWithText(byApp).assertDoesNotExist()
+
+        dialog.recognise(null, kind = "Rechnung", sender = "Shop")
+        composeRule.onNodeWithText("Sender").assertTextContains("Shop")
+        composeRule.onNodeWithText(byApp).assertIsDisplayed()
+
+        dialog.recognise(null, kind = "Rechnung")
+        composeRule.onNodeWithText(byApp).assertDoesNotExist()
+
+        dialog.recognise(null, sender = "Shop")
+        composeRule.onNodeWithText("Sender").performTextReplacement("Shop 2")
+        composeRule.onNodeWithText(byApp).assertDoesNotExist()
+        composeRule.onNodeWithText("Sender").performTextClearance()
+        composeRule.onNodeWithText(byApp).assertDoesNotExist()
+    }
+
+    @Test
+    fun senderField_offersLearnedSendersNoDocumentHas() {
+        val dialog = openScanDialog(filed("a", sender = "Vodafone"))
+        dialog.state = dialog.state.copy(
+            learnedSenders = listOf(LearnedSender(1, "Musterfunk", listOf(domain)), LearnedSender(2, "VODAFONE", listOf(iban)))
+        )
+
+        composeRule.onNodeWithText("Recognizing sender…").performClick()
+
+        assertEquals(listOf("Musterfunk", "Vodafone"), offered())
+    }
+
+    @Test
     fun editingDetails_canChangeTheSpellingOnlyThisDocumentHas() {
         val edited = filed("a", kind = "spendenbrief", sender = "vodafone")
         val saved = mutableListOf<DocumentDetails>()
@@ -416,7 +467,9 @@ class ArchiveScreenTest {
             DocScannerTheme {
                 TestArchiveScreen(
                     populatedState().copy(
-                        documents = listOf(edited, filed("b", sender = "Vodafone")),
+                        documents = listOf(edited, filed("b", sender = "Musterfunk")),
+                        // Learned when this document was scanned.
+                        learnedSenders = listOf(LearnedSender(1, "vodafone", listOf(domain))),
                         documentBeingEdited = edited
                     ),
                     onUpdateDocumentDetails = { saved += it }
@@ -425,11 +478,17 @@ class ArchiveScreenTest {
         }
 
         composeRule.onNodeWithText("Kind").performTextReplacement("Spendenbrief")
-        composeRule.onNodeWithText("Sender").performTextReplacement("VODAFONE")
+        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        composeRule.onNodeWithText("Save").performClick()
+        composeRule.onNodeWithText("Sender").performTextReplacement("MUSTERfunk")
         composeRule.onNodeWithText("Save").performClick()
 
-        assertEquals(listOf(DocumentDetails(kind = "Spendenbrief", sender = "Vodafone")), saved)
+        assertEquals(listOf("Spendenbrief", "Spendenbrief"), saved.map { it.kind })
+        assertEquals(listOf("Vodafone", "Musterfunk"), saved.map { it.sender })
     }
+
+    private val domain = SenderMark(SenderMarkType.DOMAIN, "musterfunk.de")
+    private val iban = SenderMark(SenderMarkType.IBAN, "DE89370400440532013000")
 
     /** What the open selection lists, from top to bottom. */
     private fun offered(): List<String> = composeRule

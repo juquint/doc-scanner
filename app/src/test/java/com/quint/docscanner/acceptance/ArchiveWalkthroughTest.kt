@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -314,6 +315,79 @@ class ArchiveWalkthroughTest {
         saveDetails()
         assertEquals("Versicherungsschein", app.document("Car policy.pdf").kind)
         assertEquals("Musterhilfe", app.document("Car policy.pdf").sender)
+    }
+
+    @Test
+    fun aCorrectedSender_isSuggestedOnTheNextDocument() {
+        app.openSampleArchive()
+        app.finishScan { musterfunkBill(day = "02.03.2026") }
+        app.waitForText("Recognized automatically, please check")
+        app.compose.onNodeWithText("Sender").assertTextContains("Musterfunk Service")
+        app.screenshot("learn-recognized-automatically")
+        app.compose.onNodeWithText("Sender").performTextReplacement("Musterfunk")
+        app.compose.onNodeWithText("Recognized automatically, please check").assertDoesNotExist()
+        app.compose.onNodeWithText("PDF name").performTextReplacement("Phone bill")
+        app.screenshot("learn-corrected")
+        app.compose.onNodeWithText("Save").performClick()
+        app.waitForText("Document saved as Phone bill.pdf")
+
+        // The next one looks different, and only the web address says who it is from.
+        app.finishScan { listOf("Mahnung", "Datum: 02.04.2026", "www.musterfunk.example/hilfe") }
+        app.waitForText("Learned, recognized by musterfunk.example")
+        app.compose.onNodeWithText("PDF name").assertTextContains("2026-04-02 Mahnung Musterfunk")
+        app.screenshot("learn-suggested")
+        app.compose.onNodeWithText("Save").performClick()
+        app.waitForText("Document saved as 2026-04-02 Mahnung Musterfunk.pdf")
+        assertEquals("Musterfunk", app.document("2026-04-02 Mahnung Musterfunk.pdf").sender)
+
+        // It is offered even without a document that has it.
+        listOf("Phone bill.pdf", "2026-04-02 Mahnung Musterfunk.pdf").forEach {
+            openDetails(it)
+            app.compose.onNodeWithText("Sender").performTextReplacement("Someone else")
+            saveDetails()
+        }
+        app.finishScan { musterfunkBill(day = "02.05.2026") }
+        app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
+        app.compose.onNodeWithText("Sender").performClick()
+        app.compose.onNodeWithText("Someone else").assertIsDisplayed()
+        app.screenshot("learn-selection-below-the-hint")
+        app.compose.onNodeWithText("Sender").performTextReplacement("must")
+        app.compose.onNodeWithText("Musterfunk").assertIsDisplayed()
+        app.screenshot("learn-selection-narrowed")
+    }
+
+    private fun musterfunkBill(day: String) = listOf(
+        "Musterfunk Service GmbH", "Rechnung Nr. 4711", "Rechnungsdatum: $day", "www.musterfunk.example",
+        "IBAN DE89 3704 0044 0532 0130 00"
+    )
+
+    @Test
+    @Config(qualifiers = "+de-rDE-h400dp")
+    fun inGerman_theHintsAreGermanAndFitASmallScreen() {
+        app.openSampleArchive()
+        app.finishScan { musterfunkBill(day = "02.03.2026") }
+        app.waitForText("Automatisch erkannt, bitte prüfen")
+        app.screenshot("learn-recognized-german")
+        app.compose.onNodeWithText("Abbrechen").performClick()
+        saveScanInGerman("Musterfunk", musterfunkBill(day = "02.03.2026"))
+        // Nothing on these pages points to anyone, so nothing is learned from them.
+        listOf("Anderer Absender", "Dritter Absender").forEach { saveScanInGerman(it, listOf("Notiz")) }
+
+        app.finishScan { listOf("www.musterfunk.example") }
+        app.waitForText("Gelernt, erkannt an musterfunk.example")
+        app.screenshot("learn-suggested-german")
+        app.compose.onNodeWithText("Absender").performClick()
+        app.compose.onNodeWithText("Anderer Absender").assertIsDisplayed()
+        app.screenshot("learn-selection-on-a-small-screen")
+    }
+
+    private fun saveScanInGerman(sender: String, page: List<String>) {
+        app.finishScan { page }
+        app.waitForText("Absender")
+        app.compose.onNodeWithText("Absender").performTextReplacement(sender)
+        app.compose.onNodeWithText("PDF-Name").performScrollTo().performTextReplacement(sender)
+        app.compose.onNodeWithText("Speichern").performClick()
+        app.waitForText("Dokument gespeichert als $sender.pdf")
     }
 
     @Test

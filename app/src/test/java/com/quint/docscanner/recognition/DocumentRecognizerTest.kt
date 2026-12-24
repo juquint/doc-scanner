@@ -57,4 +57,15 @@ class DocumentRecognizerTest {
 
         assertEquals(RecognizedDocument(kind = "Rechnung"), recognizer.recognize(pages))
     }
+
+    @Test
+    fun `sender marks come from the first page only`() = runTest {
+        texts[pages[0]] = "Muster GmbH"
+        texts[pages[2]] = "www.musterfunk.de"
+
+        assertEquals(
+            listOf(SenderMark(SenderMarkType.RECOGNIZED_SENDER, "Muster")),
+            recognizer.recognize(pages).senderMarks
+        )
+    }
 }

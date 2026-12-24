@@ -111,11 +111,14 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.RESULT_
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.SCANNER_MODE_FULL
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.data.LearnedSender
+import com.quint.docscanner.data.RoomLearnedSenders
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.MlKitPageTextReader
 import com.quint.docscanner.ui.theme.DocScannerTheme
@@ -188,7 +191,8 @@ class MainActivity : ComponentActivity() {
             this,
             ArchiveViewModel.Factory(
                 ArchiveRepository(applicationContext),
-                DocumentRecognizer(MlKitPageTextReader(applicationContext))
+                DocumentRecognizer(MlKitPageTextReader(applicationContext)),
+                RoomLearnedSenders(ArchiveDatabase.getInstance(applicationContext).learnedSenderDao())
             )
         )[ArchiveViewModel::class.java]
         appearance = Appearance.current(this)
@@ -464,6 +468,7 @@ fun ArchiveScreen(
     DocumentDetailsDialog(
         document = state.documentBeingEdited,
         documents = state.documents,
+        learnedSenders = state.learnedSenders,
         busy = busy,
         onSave = onUpdateDocumentDetails,
         onCancel = onCancelEditDetails
@@ -1245,9 +1250,9 @@ private fun DocumentNameDialog(
     var typedKind by rememberSaveable(state.pendingScanUri) { mutableStateOf<String?>(null) }
     var typedSender by rememberSaveable(state.pendingScanUri) { mutableStateOf<String?>(null) }
     val kinds = remember(state.documents) { DetailSelection.ofKinds(state.documents) }
-    val senders = remember(state.documents) { DetailSelection.ofSenders(state.documents) }
+    val senders = state.senderSelection
     val kind = typedKind ?: kinds.spellingOf(state.recognizedDocument.kind.orEmpty())
-    val sender = typedSender ?: senders.spellingOf(state.recognizedDocument.sender.orEmpty())
+    val sender = typedSender ?: state.senderSuggestion?.sender.orEmpty()
     val details =
         DocumentDetails.fromFields(documentDate, kinds.spellingOf(kind), senders.spellingOf(sender))
     val documentName = typedName
@@ -1305,7 +1310,12 @@ private fun DocumentNameDialog(
                             selection = senders,
                             label = if (state.isRecognizing && typedSender == null) R.string.recognizing_sender
                             else R.string.sender,
-                            enabled = !busy
+                            enabled = !busy,
+                            hint = state.senderSuggestion?.takeIf { typedSender == null }?.let { suggestion ->
+                                suggestion.learnedBy
+                                    ?.let { stringResource(R.string.sender_learned, it.displayText()) }
+                                    ?: stringResource(R.string.sender_recognized)
+                            }
                         )
                     }
                     OutlinedTextField(
@@ -1371,7 +1381,8 @@ private fun DetailField(
     onValueChange: (String) -> Unit,
     selection: DetailSelection,
     @StringRes label: Int,
-    enabled: Boolean
+    enabled: Boolean,
+    hint: String? = null
 ) {
     var open by remember { mutableStateOf(false) }
     // A field that is already filled still shows every entry when it is opened.
@@ -1398,6 +1409,7 @@ private fun DetailField(
             },
             label = { Text(stringResource(label)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = isOpen) },
+            supportingText = hint?.let { { Text(it) } },
             singleLine = true,
             enabled = enabled,
             modifier = Modifier
@@ -1424,6 +1436,7 @@ private fun DetailField(
 private fun DocumentDetailsDialog(
     document: ArchiveDocument?,
     documents: List<ArchiveDocument>,
+    learnedSenders: List<LearnedSender>,
     busy: Boolean,
     onSave: (DocumentDetails) -> Unit,
     onCancel: () -> Unit
@@ -1434,7 +1447,7 @@ private fun DocumentDetailsDialog(
     var kind by rememberSaveable(document.uri) { mutableStateOf(document.kind.orEmpty()) }
     var sender by rememberSaveable(document.uri) { mutableStateOf(document.sender.orEmpty()) }
     val kinds = remember(documents) { DetailSelection.ofKinds(documents) }
-    val senders = remember(documents) { DetailSelection.ofSenders(documents) }
+    val senders = remember(documents, learnedSenders) { DetailSelection.ofSenders(documents, learnedSenders) }
     var datePickerOpen by rememberSaveable { mutableStateOf(false) }
 
     AlertDialog(
@@ -1491,13 +1504,15 @@ private fun DocumentDetailsDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    // Not the spelling of this document itself, or it could never be corrected.
+                    // Not the spelling of this document itself, or it could never be corrected. The app
+                    // has often learned that one from this very document.
                     val others = documents.filter { it.uri != document.uri }
+                    val otherLearned = learnedSenders.filter { it.name != document.sender }
                     onSave(
                         DocumentDetails.fromFields(
                             documentDate,
                             DetailSelection.ofKinds(others).spellingOf(kind),
-                            DetailSelection.ofSenders(others).spellingOf(sender)
+                            DetailSelection.ofSenders(others, otherLearned).spellingOf(sender)
                         )
                     )
                 },

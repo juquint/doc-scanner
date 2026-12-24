@@ -15,11 +15,17 @@ import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.data.LearnedSender
+import com.quint.docscanner.data.LearnedSenders
+import com.quint.docscanner.data.SenderSuggestion
 import com.quint.docscanner.data.suggestName
+import com.quint.docscanner.data.suggestSender
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.RecognizedDocument
+import com.quint.docscanner.recognition.SenderMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
@@ -40,11 +46,21 @@ data class ArchiveUiState(
     /** What was recognised on the pending scan. Empty while recognising. */
     val recognizedDocument: RecognizedDocument = RecognizedDocument(),
     val isRecognizing: Boolean = false,
+    /** What the app has learned in any archive. */
+    val learnedSenders: List<LearnedSender> = emptyList(),
     val searchFilter: DocumentSearchFilter = DocumentSearchFilter(),
     val archiveLoadFailed: Boolean = false,
     val isLoading: Boolean = true,
     val message: UiText? = null
 ) {
+    val senderSelection: DetailSelection by lazy { DetailSelection.ofSenders(documents, learnedSenders) }
+
+    /** What the sender field of the pending scan starts with, in the spelling of an existing entry. */
+    val senderSuggestion: SenderSuggestion? by lazy {
+        suggestSender(recognizedDocument, learnedSenders)
+            ?.let { it.copy(sender = senderSelection.spellingOf(it.sender)) }
+    }
+
     /** The name for the pending scan, made from the [details] that are now in the dialog. */
     fun suggestedScanName(details: DocumentDetails): String = suggestName(
         documentDate = details.date,
@@ -58,6 +74,7 @@ data class ArchiveUiState(
 class ArchiveViewModel(
     private val repository: ArchiveDataSource,
     private val documentRecognizer: DocumentRecognizer,
+    private val learnedSenders: LearnedSenders,
     private val currentTime: () -> LocalDateTime = LocalDateTime::now
 ) : ViewModel() {
 
@@ -68,9 +85,15 @@ class ArchiveViewModel(
 
     init {
         viewModelScope.launch {
+            // Scanning works without them, so a failure is not worth a message.
+            learnedSenders.all
+                .catch { error -> Log.w(TAG, "Could not read the learned senders", error) }
+                .collect { uiState = uiState.copy(learnedSenders = it) }
+        }
+        viewModelScope.launch {
             repository.archiveRootUri.collectLatest { rootUri ->
                 if (rootUri == null) {
-                    uiState = ArchiveUiState(isLoading = false)
+                    uiState = ArchiveUiState(isLoading = false, learnedSenders = uiState.learnedSenders)
                 } else {
                     // Adopt the persisted selection before querying the provider. If the provider
                     // later fails, the UI can show that error instead of returning to setup.
@@ -173,6 +196,10 @@ class ArchiveViewModel(
             return
         }
 
+        // Taken now, because the recognition may still finish while the document is being saved.
+        val marks = uiState.recognizedDocument.senderMarks
+        val isCorrected = details.sender != uiState.senderSuggestion?.sender
+
         viewModelScope.launch {
             runOperation(R.string.failed_save_document) {
                 val savedName = repository.savePdf(
@@ -182,6 +209,7 @@ class ArchiveViewModel(
                     requestedName,
                     details
                 )
+                if (details.sender != null && isCorrected) learnSender(details.sender, marks)
                 val documents = loadAllDocuments(rootUri, uiState.folders)
                 recognition?.cancel()
                 uiState = uiState.copy(
@@ -193,6 +221,17 @@ class ArchiveViewModel(
                     message = UiText(R.string.document_saved, savedName)
                 )
             }
+        }
+    }
+
+    private suspend fun learnSender(name: String, marks: List<SenderMark>) {
+        try {
+            learnedSenders.learn(name, marks)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            // The document itself is saved. Only the type is logged, never what was to be learned.
+            Log.w(TAG, "Could not learn the sender: ${error.javaClass.simpleName}")
         }
     }
 
@@ -393,14 +432,15 @@ class ArchiveViewModel(
 
     class Factory(
         private val repository: ArchiveDataSource,
-        private val documentRecognizer: DocumentRecognizer
+        private val documentRecognizer: DocumentRecognizer,
+        private val learnedSenders: LearnedSenders
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             require(modelClass.isAssignableFrom(ArchiveViewModel::class.java)) {
                 "Unknown ViewModel class: ${modelClass.name}"
             }
-            return ArchiveViewModel(repository, documentRecognizer) as T
+            return ArchiveViewModel(repository, documentRecognizer, learnedSenders) as T
         }
     }
 }

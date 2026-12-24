@@ -1,6 +1,7 @@
 package com.quint.docscanner
 
 import com.quint.docscanner.data.ArchiveDocument
+import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.recognition.RECOGNIZED_KINDS
 import java.text.Collator
 import java.util.Locale
@@ -19,8 +20,9 @@ class DetailSelection private constructor(val entries: List<String>) {
         fun ofKinds(documents: List<ArchiveDocument>) =
             of(RECOGNIZED_KINDS + documents.mapNotNull { it.kind })
 
-        /** Every sender in use. */
-        fun ofSenders(documents: List<ArchiveDocument>) = of(documents.mapNotNull { it.sender })
+        /** Every sender in use and those in [learned]. */
+        fun ofSenders(documents: List<ArchiveDocument>, learned: List<LearnedSender>) =
+            of(documents.mapNotNull { it.sender } + learned.map { it.name })
 
         /** Of spellings that differ only in case, the first of [names] counts. */
         private fun of(names: List<String>) = DetailSelection(

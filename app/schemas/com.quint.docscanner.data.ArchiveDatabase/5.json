@@ -1,0 +1,257 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 5,
+    "identityHash": "f453c9f9b1c30e98a8f29024be6576e2",
+    "entities": [
+      {
+        "tableName": "document_metadata",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `archiveUri` TEXT NOT NULL, `documentUri` TEXT NOT NULL, `name` TEXT NOT NULL, `folderName` TEXT NOT NULL, `documentDateEpochDay` INTEGER, `createdAt` INTEGER NOT NULL, `createdAtFromFile` INTEGER NOT NULL DEFAULT 1, `updatedAt` INTEGER NOT NULL, `fileLastModifiedAt` INTEGER, `kind` TEXT, `sender` TEXT)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "archiveUri",
+            "columnName": "archiveUri",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "documentUri",
+            "columnName": "documentUri",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "folderName",
+            "columnName": "folderName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "documentDateEpochDay",
+            "columnName": "documentDateEpochDay",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtFromFile",
+            "columnName": "createdAtFromFile",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fileLastModifiedAt",
+            "columnName": "fileLastModifiedAt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sender",
+            "columnName": "sender",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_document_metadata_archiveUri_documentUri",
+            "unique": true,
+            "columnNames": [
+              "archiveUri",
+              "documentUri"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_document_metadata_archiveUri_documentUri` ON `${TABLE_NAME}` (`archiveUri`, `documentUri`)"
+          },
+          {
+            "name": "index_document_metadata_archiveUri_folderName",
+            "unique": false,
+            "columnNames": [
+              "archiveUri",
+              "folderName"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_document_metadata_archiveUri_folderName` ON `${TABLE_NAME}` (`archiveUri`, `folderName`)"
+          },
+          {
+            "name": "index_document_metadata_archiveUri_documentDateEpochDay",
+            "unique": false,
+            "columnNames": [
+              "archiveUri",
+              "documentDateEpochDay"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_document_metadata_archiveUri_documentDateEpochDay` ON `${TABLE_NAME}` (`archiveUri`, `documentDateEpochDay`)"
+          },
+          {
+            "name": "index_document_metadata_archiveUri_createdAt",
+            "unique": false,
+            "columnNames": [
+              "archiveUri",
+              "createdAt"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_document_metadata_archiveUri_createdAt` ON `${TABLE_NAME}` (`archiveUri`, `createdAt`)"
+          },
+          {
+            "name": "index_document_metadata_archiveUri_updatedAt",
+            "unique": false,
+            "columnNames": [
+              "archiveUri",
+              "updatedAt"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_document_metadata_archiveUri_updatedAt` ON `${TABLE_NAME}` (`archiveUri`, `updatedAt`)"
+          }
+        ]
+      },
+      {
+        "tableName": "folder_metadata",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`archiveUri` TEXT NOT NULL, `folderName` TEXT NOT NULL, `color` TEXT NOT NULL, PRIMARY KEY(`archiveUri`, `folderName`))",
+        "fields": [
+          {
+            "fieldPath": "archiveUri",
+            "columnName": "archiveUri",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "folderName",
+            "columnName": "folderName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "color",
+            "columnName": "color",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "archiveUri",
+            "folderName"
+          ]
+        }
+      },
+      {
+        "tableName": "learned_sender",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_learned_sender_name",
+            "unique": true,
+            "columnNames": [
+              "name"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_learned_sender_name` ON `${TABLE_NAME}` (`name`)"
+          }
+        ]
+      },
+      {
+        "tableName": "learned_sender_mark",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`senderId` INTEGER NOT NULL, `type` TEXT NOT NULL, `value` TEXT NOT NULL, PRIMARY KEY(`senderId`, `type`, `value`), FOREIGN KEY(`senderId`) REFERENCES `learned_sender`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "senderId",
+            "columnName": "senderId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "type",
+            "columnName": "type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "value",
+            "columnName": "value",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "senderId",
+            "type",
+            "value"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "table": "learned_sender",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "senderId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f453c9f9b1c30e98a8f29024be6576e2')"
+    ]
+  }
+}

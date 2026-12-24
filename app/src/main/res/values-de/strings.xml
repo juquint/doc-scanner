@@ -87,6 +87,8 @@
     <string name="recognizing_kind">Art wird erkannt …</string>
     <string name="sender">Absender</string>
     <string name="recognizing_sender">Absender wird erkannt …</string>
+    <string name="sender_learned">Gelernt, erkannt an %1$s</string>
+    <string name="sender_recognized">Automatisch erkannt, bitte prüfen</string>
     <string name="recognizing_date">Datum wird erkannt …</string>
     <string name="set_document_date">Dokumentdatum festlegen</string>
     <string name="clear_document_date">Dokumentdatum entfernen</string>

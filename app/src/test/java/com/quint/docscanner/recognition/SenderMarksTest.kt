@@ -1,0 +1,112 @@
+package com.quint.docscanner.recognition
+
+import com.quint.docscanner.recognition.SenderMarkType.DOMAIN
+import com.quint.docscanner.recognition.SenderMarkType.IBAN
+import com.quint.docscanner.recognition.SenderMarkType.RECOGNIZED_SENDER
+import com.quint.docscanner.recognition.SenderMarkType.VAT_ID
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class SenderMarksTest {
+    @Test
+    fun `a letter shows its marks in the order in which they count`() {
+        assertEquals(
+            listOf(
+                SenderMark(VAT_ID, "DE123456789"),
+                SenderMark(IBAN, "DE89370400440532013000"),
+                SenderMark(DOMAIN, "musterfunk.de"),
+                SenderMark(RECOGNIZED_SENDER, "MUSTERFUNK")
+            ),
+            findSenderMarks(
+                lines(
+                    "Musterfunk GmbH", "www.musterfunk.de", "Bank: IBAN DE89 3704 0044 0532 0130 00 BIC MUSTDEFF",
+                    "USt-IdNr.: DE123456789"
+                ),
+                recognizedSender = "MUSTERFUNK"
+            )
+        )
+    }
+
+    @Test
+    fun `VAT IDs are found with and without spaces, also from other countries`() {
+        mapOf(
+            "USt-IdNr. DE123456789" to "DE123456789",
+            "DE 123 456 789" to "DE123456789",
+            "Umsatzsteuer-ID: de123456789, Amtsgericht Musterstadt" to "DE123456789",
+            "USt-IdNr. DE123456789 12345 Musterstadt" to "DE123456789",
+            "UID: ATU12345678" to "ATU12345678",
+            "VAT No. NL123456789B01" to "NL123456789B01",
+            "VAT ID IE 1234567X" to "IE1234567X"
+        ).forEach { (line, id) -> assertEquals(line, listOf(SenderMark(VAT_ID, id)), marks(line)) }
+    }
+
+    @Test
+    fun `other numbers are no VAT ID`() {
+        listOf(
+            "Steuernummer 12/345/67890", "St.-Nr. 123456789", "Steuer-Nr. DE12/345/678", "DE1234567890",
+            "Gläubiger-ID DE98ZZZ09999999999", "Auftrag ATU12345678", "Kundennummer 123 456 789", "Modell 123456789"
+        ).forEach { assertEquals(it, emptyList<SenderMark>(), marks(it)) }
+    }
+
+    @Test
+    fun `IBANs are found however they are written`() {
+        mapOf(
+            "DE89 3704 0044 0532 0130 00" to "DE89370400440532013000",
+            "IBAN:DE89370400440532013000" to "DE89370400440532013000",
+            "IBAN DE 89 37040044 0532013000 BIC MUSTDEFF" to "DE89370400440532013000",
+            "iban de89 3704 0044 0532 0130 00" to "DE89370400440532013000",
+            "NL91 ABNA 0417 1643 00" to "NL91ABNA0417164300",
+            "AT61 1904 3002 3457 3201" to "AT611904300234573201"
+        ).forEach { (line, iban) -> assertEquals(line, listOf(SenderMark(IBAN, iban)), marks(line)) }
+        assertEquals(
+            listOf("DE89370400440532013000", "NL91ABNA0417164300"),
+            marks("DE89 3704 0044 0532 0130 00 / NL91 ABNA 0417 1643 00").map { it.value }
+        )
+    }
+
+    @Test
+    fun `an IBAN that was misread is ignored`() {
+        listOf(
+            "IBAN DE89 3704 0044 0532 0130 01", "IBAN DE98370400440532013000", "IBAN DE89 3704 0044 0532 0130",
+            "IBAN DE89 3704 0044 0532 0130 001", "IBAN DE89 3704 O044 0532 0130 00", "IBAN DE00 1234"
+        ).forEach { assertEquals(it, emptyList<SenderMark>(), marks(it)) }
+    }
+
+    @Test
+    fun `domains come from web and email addresses, without subdomains`() {
+        mapOf(
+            "www.musterfunk.de" to "musterfunk.de",
+            "WWW.Musterfunk.DE/Hilfe" to "musterfunk.de",
+            "https://service.kunden.musterfunk.de/login.html" to "musterfunk.de",
+            "Mehr auf musterfunk.de." to "musterfunk.de",
+            "E-Mail: max.info@mail.musterfunk.de" to "musterfunk.de",
+            "info@stadt-köln.example" to "stadt-köln.example",
+            "www.muster.co.uk" to "muster.co.uk",
+            "help@service.muster.co.uk" to "muster.co.uk"
+        ).forEach { (line, domain) -> assertEquals(line, listOf(SenderMark(DOMAIN, domain)), marks(line)) }
+        assertEquals(1, marks("www.musterfunk.de", "info@musterfunk.de").size)
+    }
+
+    @Test
+    fun `mail providers and other text with dots are no domain`() {
+        listOf(
+            "praxis@gmx.net", "praxis@gmail.com", "praxis@t-online.de", "praxis@web.de", "praxis@outlook.de",
+            "poststelle@musterstadt.de-mail.de",
+            "Dr.med. Eva Beispiel", "z.B. heute", "Turnverein e.V.", "12.03.2026", "Danke.Ihre Praxis", "1.234,00", "info@"
+        ).forEach { assertEquals(it, emptyList<SenderMark>(), marks(it)) }
+    }
+
+    @Test
+    fun `marks are the same apart from case and spaces`() {
+        val mark = SenderMark(RECOGNIZED_SENDER, "MUSTER FUNK")
+
+        assertEquals(true, mark.isSameAs(SenderMark(RECOGNIZED_SENDER, "Musterfunk")))
+        assertEquals(false, mark.isSameAs(SenderMark(RECOGNIZED_SENDER, "Musterfunk Shop")))
+        assertEquals(false, mark.isSameAs(SenderMark(DOMAIN, "Musterfunk")))
+    }
+
+    private fun marks(vararg lines: String) = findSenderMarks(lines(*lines), recognizedSender = null)
+
+    private fun lines(vararg lines: String) =
+        lines.mapIndexed { i, text -> TextLine(text, 100, i * 60, 900, i * 60 + 40) }
+}

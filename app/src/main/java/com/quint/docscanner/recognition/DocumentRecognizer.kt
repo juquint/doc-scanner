@@ -12,26 +12,31 @@ fun interface PageTextReader {
 data class RecognizedDocument(
     val date: LocalDate? = null,
     val kind: String? = null,
-    val sender: String? = null
+    val sender: String? = null,
+    /** What points to the sender, the most telling mark first. */
+    val senderMarks: List<SenderMark> = emptyList()
 )
 
-/** Recognises document date, kind and sender from the pages of a scan. The text is not kept. */
+/** Recognises document date, kind and sender from the pages of a scan. Of the text, only sender marks are kept. */
 class DocumentRecognizer(
     private val reader: PageTextReader,
     private val today: () -> LocalDate = LocalDate::now
 ) {
     /**
      * Letters and invoices carry the date on the first page, contracts often next to the signature
-     * on the last one. The pages between are skipped, so long scans stay fast. Kind and sender come
-     * from the first page only, because small print on the last one leads to wrong matches.
+     * on the last one. The pages between are skipped, so long scans stay fast. Kind, sender
+     * and sender marks come from the first page only, because small print on the last one leads to
+     * wrong matches.
      */
     suspend fun recognize(pages: List<Uri>): RecognizedDocument {
         val first = reader.read(pages.firstOrNull() ?: return RecognizedDocument())
+        val sender = findSender(first)
         return RecognizedDocument(
             date = findDocumentDate(first, today())
                 ?: pages.drop(1).lastOrNull()?.let { findDocumentDate(reader.read(it), today()) },
             kind = findKind(first),
-            sender = findSender(first)
+            sender = sender,
+            senderMarks = findSenderMarks(first, sender)
         )
     }
 }
