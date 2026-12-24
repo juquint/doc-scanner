@@ -236,6 +236,7 @@ class MainActivity : ComponentActivity() {
                         it.save(this)
                         appearance = it
                     },
+                    onDeleteLearnedSender = archiveViewModel::deleteLearnedSender,
                     onMessageShown = archiveViewModel::messageShown
                 )
             }
@@ -322,6 +323,7 @@ fun ArchiveScreen(
     onLanguageChange: (AppLanguage) -> Unit,
     appearance: Appearance,
     onAppearanceChange: (Appearance) -> Unit,
+    onDeleteLearnedSender: (Long) -> Unit,
     onMessageShown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -346,6 +348,9 @@ fun ArchiveScreen(
             onLanguageChange = onLanguageChange,
             appearance = appearance,
             onAppearanceChange = onAppearanceChange,
+            learnedSenders = state.learnedSenders,
+            onDeleteLearnedSender = onDeleteLearnedSender,
+            snackbarHostState = snackbarHostState,
             onClose = { settingsOpen = false },
             modifier = modifier
         )

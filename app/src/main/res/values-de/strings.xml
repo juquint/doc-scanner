@@ -32,6 +32,11 @@
     <string name="appearance_light">Hell</string>
     <string name="appearance_dark">Dunkel</string>
     <string name="follow_system">System</string>
+    <string name="learned_senders">Gelernte Absender</string>
+    <string name="no_learned_senders">Noch keine. Wenn du nach dem Scannen einen Absender einträgst oder korrigierst, lernt ihn die App.</string>
+    <string name="learned_sender_delete">Gelernten Absender %1$s löschen</string>
+    <string name="learned_sender_delete_title">Gelernten Absender löschen?</string>
+    <string name="learned_sender_delete_text">Die App vergisst „%1$s“ und alles, woran sie diesen Absender erkennt. Deine Dokumente bleiben, wie sie sind.</string>
     <string name="version">Version %1$s</string>
 
     <!-- Searching and sorting -->
@@ -141,6 +146,7 @@
     <string name="failed_rename_document">Das Dokument konnte nicht umbenannt werden</string>
     <string name="failed_update_details">Die Dokumentdetails konnten nicht geändert werden</string>
     <string name="failed_delete_document">Das Dokument konnte nicht gelöscht werden</string>
+    <string name="failed_delete_learned_sender">Der gelernte Absender konnte nicht gelöscht werden</string>
 
     <!-- Known causes -->
     <string name="cause_permission_denied">Zugriff verweigert</string>

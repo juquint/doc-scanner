@@ -753,6 +753,19 @@ class ArchiveScreenTest {
     }
 
     @Test
+    fun settings_showAMessageThatArrivesWhileTheyAreOpen() {
+        var state by mutableStateOf(populatedState())
+        composeRule.setContent {
+            DocScannerTheme { TestArchiveScreen(state = state) }
+        }
+        composeRule.onNodeWithContentDescription("Settings").performClick()
+
+        state = state.copy(message = UiText(R.string.failed_delete_learned_sender))
+
+        composeRule.onNodeWithText("Could not delete learned sender").assertIsDisplayed()
+    }
+
+    @Test
     @Config(qualifiers = "+de-rDE")
     fun inGerman_documentsAndDatesAreGerman() {
         composeRule.setContent {
@@ -913,6 +926,7 @@ private fun TestArchiveScreen(
         onLanguageChange = { language = it },
         appearance = Appearance.SYSTEM,
         onAppearanceChange = {},
+        onDeleteLearnedSender = {},
         onMessageShown = { screenState = screenState.copy(message = null) }
     )
 }

@@ -26,6 +26,9 @@ interface LearnedSenderDao {
     @Query("UPDATE learned_sender SET name = :name WHERE id = :id")
     suspend fun rename(id: Long, name: String)
 
+    @Query("DELETE FROM learned_sender WHERE id = :id")
+    suspend fun delete(id: Long)
+
     @Transaction
     suspend fun learn(name: String, marks: List<SenderMark>, replaced: SenderMark?) {
         val learned = list().map { it.toLearnedSender() }

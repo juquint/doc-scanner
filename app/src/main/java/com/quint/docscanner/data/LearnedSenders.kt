@@ -24,6 +24,9 @@ interface LearnedSenders {
      * Otherwise there are two senders, and the marks they share stop counting.
      */
     suspend fun learn(name: String, marks: List<SenderMark>, replaced: SenderMark? = null)
+
+    /** Forgets the sender with its marks. Documents keep it. */
+    suspend fun delete(id: Long)
 }
 
 class RoomLearnedSenders(private val dao: LearnedSenderDao) : LearnedSenders {
@@ -33,6 +36,8 @@ class RoomLearnedSenders(private val dao: LearnedSenderDao) : LearnedSenders {
     override suspend fun learn(name: String, marks: List<SenderMark>, replaced: SenderMark?) {
         if (marks.isNotEmpty()) dao.learn(name, marks, replaced)
     }
+
+    override suspend fun delete(id: Long) = dao.delete(id)
 }
 
 /** A sender for the pending scan. [learnedBy] is null if the app recognised it by itself. */

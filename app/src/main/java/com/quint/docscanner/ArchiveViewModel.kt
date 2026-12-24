@@ -237,6 +237,12 @@ class ArchiveViewModel(
         }
     }
 
+    fun deleteLearnedSender(id: Long) {
+        viewModelScope.launch {
+            runOperation(R.string.failed_delete_learned_sender) { learnedSenders.delete(id) }
+        }
+    }
+
     fun cancelPendingScan() {
         recognition?.cancel()
         uiState = uiState.copy(

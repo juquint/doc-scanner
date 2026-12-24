@@ -36,6 +36,11 @@
     <string name="appearance_light">Light</string>
     <string name="appearance_dark">Dark</string>
     <string name="follow_system">System</string>
+    <string name="learned_senders">Learned senders</string>
+    <string name="no_learned_senders">None yet. When you enter or correct a sender after scanning, the app learns it.</string>
+    <string name="learned_sender_delete">Delete learned sender %1$s</string>
+    <string name="learned_sender_delete_title">Delete learned sender?</string>
+    <string name="learned_sender_delete_text">The app forgets \'%1$s\' and everything it recognizes this sender by. Your documents stay as they are.</string>
     <string name="version">Version %1$s</string>
 
     <!-- Searching and sorting -->
@@ -146,6 +151,7 @@
     <string name="failed_rename_document">Could not rename document</string>
     <string name="failed_update_details">Could not update document details</string>
     <string name="failed_delete_document">Could not delete document</string>
+    <string name="failed_delete_learned_sender">Could not delete learned sender</string>
 
     <!-- Known causes -->
     <string name="cause_permission_denied">permission denied</string>
