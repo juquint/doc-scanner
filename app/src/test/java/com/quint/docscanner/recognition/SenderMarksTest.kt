@@ -89,6 +89,20 @@ class SenderMarksTest {
     }
 
     @Test
+    fun `the legal reference and N° may stand between a label and its VAT ID`() {
+        val label = "Umsatzsteuer-Identifikationsnummer"
+        listOf(
+            "$label gem. § 27a UStG: ATU12345678", "$label gemäß § 27 a Umsatzsteuergesetz: ATU 12345678",
+            "USt-IdNr. nach §27a UStG ATU12345678", "USt-IdNr. (§ 27a UStG): ATU12345678"
+        ).forEach { assertVatIds("ATU12345678", it) }
+        listOf("VAT N° FR12345678901", "VAT N°: FR 12 345678901", "VAT Nº FR12345678901").forEach { assertVatIds("FR12345678901", it) }
+        listOf(
+            "inkl. MwSt. gem. § 27a UStG FI 12345678", "$label gem. § 27a UStG, Auftrag FI 12345678", "USt-IdNr. gem. FI 12345678",
+            "USt-IdNr. § 14 UStG FI 12345678", "VAT N FR12345678901"
+        ).forEach { assertVatIds(null, it) }
+    }
+
+    @Test
     fun `what follows a VAT ID does not become part of it`() {
         mapOf(
             "BG 123 456 7890" to "BG1234567890",

@@ -157,14 +157,15 @@ private fun vatIdPattern(separator: String) = VAT_ID_FORMATS.joinToString("|", "
 }
 
 /**
- * A word for the tax, then words like "Nr.", then the ID as group 1. With any other word between them,
- * it could be an order number. Every company groups its ID in its own way. If it has spaces and another
- * number follows, it is not clear where it ends, and it could also be the start of an IBAN. So could an
- * ID in groups of four like an IBAN.
+ * A word for the tax, then words like "Nr." or "gem. § 27a UStG", then the ID as group 1. With any
+ * other word between them, it could be an order number. Every company groups its ID in its own way. If
+ * it has spaces and another number follows, it is not clear where it ends, and it could also be the
+ * start of an IBAN. So could an ID in groups of four like an IBAN.
  */
 private val LABELLED_VAT_ID = run {
-    val number = "(?:[IL1]D(?:ENT(?:IFI[KC]ATIONS?)?)?|N(?:R|O|UMMER|UMBER)|REG(?:ISTRATION)?)"
+    val number = "(?:[IL1]D(?:ENT(?:IFI[KC]ATIONS?)?)?|N(?:R|O|UMMER|UMBER|\\s?[°º])|REG(?:ISTRATION)?)"
     val tax = "(?:UST|UMSATZSTEUER|MWST)"
+    val law = """(?:(?:GEM(?:\.|ÄSS)|NACH)\s?)?§\s?27\s?A\s(?:USTG|UMSATZSTEUERGESETZ)"""
     val space = """[\s.:/()°-]"""
     val end = """(?![\p{L}\d])"""
     val groupsOfFour = """[A-Z]{2}\s?\d\d(?:\s\d{4}){2}$end"""
@@ -174,7 +175,7 @@ private val LABELLED_VAT_ID = run {
     // "(?>" keeps the shortest ID that fits, so that it never takes in a number that follows.
     Regex(
         // The tax alone is also printed next to amounts: "inkl. MwSt."
-        """(?<!\p{L})(?:VAT|UID|$tax$space*$number)(?:$space|$tax|$number|VAT|UID|EU|EG)*""" +
+        """(?<!\p{L})(?:VAT|UID|$tax$space*$number)(?:$space|$law|$tax|$number|VAT|UID|EU|EG)*""" +
             """(?<![\p{L}\d])($GERMAN_ID_IN_THREES|$inOnePiece|(?!$groupsOfFour)(?>$grouped)(?!$moreFollows))"""
     )
 }
