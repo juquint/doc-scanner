@@ -1249,20 +1249,17 @@ private fun DocumentNameDialog(
         state.pendingScanUri,
         state.documentBeingRenamed?.uri
     ) { mutableStateOf<String?>(null) }
-    var typedKind by rememberSaveable(state.pendingScanUri) { mutableStateOf<String?>(null) }
-    var typedSender by rememberSaveable(state.pendingScanUri) { mutableStateOf<String?>(null) }
-    // What the fields showed when the user first changed them. A result that arrives later is never shown.
-    var kindBefore by rememberSaveable(state.pendingScanUri) { mutableStateOf("") }
-    var senderBefore by rememberSaveable(state.pendingScanUri) { mutableStateOf("") }
-    val suggestionSeen = typedSender == null || senderBefore.isNotEmpty()
+    val kindInput = rememberSaveable(state.pendingScanUri, saver = DetailInput.Saver) { DetailInput() }
+    val senderInput = rememberSaveable(state.pendingScanUri, saver = DetailInput.Saver) { DetailInput() }
+    val suggestionSeen = senderInput.typed == null || senderInput.shownBefore.isNotEmpty()
     val kinds = state.kindSelection
     val senders = state.senderSelection
-    val kind = typedKind ?: kinds.spellingOf(state.recognizedDocument.kind.orEmpty())
-    val sender = typedSender ?: state.senderSuggestion?.sender.orEmpty()
+    val kind = kindInput.typed ?: kinds.spellingOf(state.recognizedDocument.kind.orEmpty())
+    val sender = senderInput.typed ?: state.senderSuggestion?.sender.orEmpty()
     val details = DocumentDetails.fromFields(
         documentDate,
-        kinds.spellingAfterChange(from = kindBefore, to = kind),
-        senders.spellingAfterChange(from = senderBefore, to = sender)
+        kinds.spellingAfterChange(from = kindInput.shownBefore, to = kind),
+        senders.spellingAfterChange(from = senderInput.shownBefore, to = sender)
     )
     val documentName = typedName
         ?: if (isNamingScan) state.suggestedScanName(details) else state.suggestedDocumentName.orEmpty()
@@ -1307,26 +1304,20 @@ private fun DocumentNameDialog(
                         }
                         DetailField(
                             value = kind,
-                            onValueChange = {
-                                if (typedKind == null) kindBefore = kind
-                                typedKind = it
-                            },
+                            onValueChange = { kindInput.change(from = kind, to = it) },
                             selection = kinds,
-                            label = if (state.isRecognizing && typedKind == null) R.string.recognizing_kind
+                            label = if (state.isRecognizing && kindInput.typed == null) R.string.recognizing_kind
                             else R.string.kind,
                             enabled = !busy
                         )
                         DetailField(
                             value = sender,
-                            onValueChange = {
-                                if (typedSender == null) senderBefore = sender
-                                typedSender = it
-                            },
+                            onValueChange = { senderInput.change(from = sender, to = it) },
                             selection = senders,
-                            label = if (state.isRecognizing && typedSender == null) R.string.recognizing_sender
+                            label = if (state.isRecognizing && senderInput.typed == null) R.string.recognizing_sender
                             else R.string.sender,
                             enabled = !busy,
-                            hint = state.senderSuggestion?.takeIf { typedSender == null }?.let { suggestion ->
+                            hint = state.senderSuggestion?.takeIf { senderInput.typed == null }?.let { suggestion ->
                                 suggestion.learnedBy
                                     ?.let { stringResource(R.string.sender_learned, it.displayText()) }
                                     ?: stringResource(R.string.sender_recognized)
@@ -1384,6 +1375,29 @@ private fun DocumentNameDialog(
                 datePickerOpen = false
             },
             onDismiss = { datePickerOpen = false }
+        )
+    }
+}
+
+/** What the user has entered in the field for the kind or the sender of a scan. */
+private class DetailInput(typed: String? = null, shownBefore: String = "") {
+    /** Null until the user changes the field. */
+    var typed by mutableStateOf(typed)
+        private set
+
+    /** What the field showed when the user first changed it. A result that arrives later is never shown. */
+    var shownBefore by mutableStateOf(shownBefore)
+        private set
+
+    fun change(from: String, to: String) {
+        if (typed == null) shownBefore = from
+        typed = to
+    }
+
+    companion object {
+        val Saver = listSaver<DetailInput, String?>(
+            save = { listOf(it.typed, it.shownBefore) },
+            restore = { (typed, shownBefore) -> DetailInput(typed, shownBefore.orEmpty()) }
         )
     }
 }
