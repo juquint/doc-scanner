@@ -101,7 +101,10 @@ class SenderMarksTest {
             "www.muster.co.uk.Bitte" to "muster.co.uk",
             "www.musterfunk.shop.Bitte" to "musterfunk.shop",
             "www.musterstadt.bayern.Bitte" to "musterstadt.bayern",
-            "info@musterfunk.deTel. 0221 123" to "musterfunk.de"
+            "info@musterfunk.deTel. 0221 123" to "musterfunk.de",
+            // Reads the same with a subdomain before the ending "info", but that is rarer.
+            "www.musterstadt.bayern.Info" to "musterstadt.bayern",
+            "www.service.musterfunk.Info" to "service.musterfunk"
         ).forEach { (line, domain) -> assertEquals(line, listOf(SenderMark(DOMAIN, domain)), marks(line)) }
         assertEquals(emptyList<SenderMark>(), marks("praxis@web.de.Tel. 0221 123"))
     }

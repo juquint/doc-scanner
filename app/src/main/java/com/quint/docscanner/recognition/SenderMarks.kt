@@ -91,6 +91,8 @@ private fun withoutGluedWord(labels: List<String>): List<String> {
     // Without this word there would be no domain left, so it is the ending: "www.shop.bayern".
     if (ownLabels.size < 3 || word.lowercase(Locale.ROOT) in COMMON_ENDINGS) return labels
     val previous = labels[labels.size - 2]
+    // Ambiguous: "www.musterstadt.bayern.Info" ends in a word, "www.service.musterfunk.Info" probably
+    // in its ending. Both look the same, and an ending with a capital of its own is the rarer case.
     val startsSentence = word.first().isUpperCase() && previous.none(Char::isUpperCase)
     // With two letters it can be a country, as in "com.tr".
     val followsEnding = word.length > 2 && previous.lowercase(Locale.ROOT) in COMMON_ENDINGS
