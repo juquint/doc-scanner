@@ -536,6 +536,32 @@ class ArchiveViewModelTest {
         }
 
     @Test
+    fun `replacing a learned suggestion tells which mark was misleading`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            taught.all.value = listOf(LearnedSender(1, "Musterfunk", listOf(domain)))
+            val viewModel = viewModelWithScan("www.musterfunk.de")
+
+            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Muster Shop"))
+            advanceUntilIdle()
+
+            assertEquals(listOf("Muster Shop" to listOf(domain)), taught.lessons)
+            assertEquals(domain, taught.replaced)
+        }
+
+    @Test
+    fun `replacing what the app recognised by itself replaces no learned sender`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            taught.all.value = listOf(LearnedSender(1, "Muster Shop", listOf(domain)))
+            val viewModel = viewModelWithScan("MUSTERFUNK MOBIL GMBH")
+
+            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk"))
+            advanceUntilIdle()
+
+            assertEquals("Musterfunk", taught.lessons.single().first)
+            assertNull(taught.replaced)
+        }
+
+    @Test
     fun `an unchanged suggestion in the spelling of an entry teaches nothing`() =
         runTest(mainDispatcherRule.dispatcher) {
             repository.documents[insurance.name] =
@@ -690,11 +716,15 @@ class ArchiveViewModelTest {
     private class FakeLearnedSenders : LearnedSenders {
         override val all = MutableStateFlow(emptyList<LearnedSender>())
         val lessons = mutableListOf<Pair<String, List<SenderMark>>>()
+
+        /** What the last lesson corrected. */
+        var replaced: SenderMark? = null
         var failure: Exception? = null
 
-        override suspend fun learn(name: String, marks: List<SenderMark>) {
+        override suspend fun learn(name: String, marks: List<SenderMark>, replaced: SenderMark?) {
             failure?.let { throw it }
             if (marks.isNotEmpty()) lessons += name to marks
+            this.replaced = replaced
         }
     }
 

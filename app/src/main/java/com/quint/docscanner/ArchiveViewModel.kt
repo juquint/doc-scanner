@@ -198,7 +198,7 @@ class ArchiveViewModel(
 
         // Taken now, because the recognition may still finish while the document is being saved.
         val marks = uiState.recognizedDocument.senderMarks
-        val isCorrected = details.sender != uiState.senderSuggestion?.sender
+        val suggestion = uiState.senderSuggestion
 
         viewModelScope.launch {
             runOperation(R.string.failed_save_document) {
@@ -209,7 +209,9 @@ class ArchiveViewModel(
                     requestedName,
                     details
                 )
-                if (details.sender != null && isCorrected) learnSender(details.sender, marks)
+                if (details.sender != null && details.sender != suggestion?.sender) {
+                    learnSender(details.sender, marks, replaced = suggestion?.learnedBy)
+                }
                 val documents = loadAllDocuments(rootUri, uiState.folders)
                 recognition?.cancel()
                 uiState = uiState.copy(
@@ -224,9 +226,9 @@ class ArchiveViewModel(
         }
     }
 
-    private suspend fun learnSender(name: String, marks: List<SenderMark>) {
+    private suspend fun learnSender(name: String, marks: List<SenderMark>, replaced: SenderMark?) {
         try {
-            learnedSenders.learn(name, marks)
+            learnedSenders.learn(name, marks, replaced)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {

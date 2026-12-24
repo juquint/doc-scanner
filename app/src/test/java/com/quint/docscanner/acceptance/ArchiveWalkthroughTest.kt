@@ -356,6 +356,65 @@ class ArchiveWalkthroughTest {
         app.screenshot("learn-selection-narrowed")
     }
 
+    @Test
+    fun replacingALearnedSender_renamesItOrTellsItApart() {
+        app.openSampleArchive()
+        saveScanAs("Musterfunk Service", "First bill", listOf("www.musterfunk.example"))
+
+        // All that Musterfunk Service is known by is on this page, so the user is renaming it.
+        app.finishScan { musterfunkBill(day = "02.03.2026") }
+        app.waitForText("Learned, recognized by musterfunk.example")
+        app.screenshot("replace-1-suggested")
+        saveScanAs("Musterfunk", "Second bill")
+        assertEquals("Musterfunk Service", app.document("First bill.pdf").sender)
+        app.finishScan { musterfunkBill(day = "02.04.2026") }
+        app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
+        app.compose.onNodeWithText("Sender").assertTextContains("Musterfunk")
+        app.screenshot("replace-2-renamed")
+        app.compose.onNodeWithText("Cancel").performClick()
+
+        // That IBAN is the user's own, and here it is on a direct debit from someone else.
+        app.finishScan { shopBill }
+        app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
+        app.compose.onNodeWithText("Sender").assertTextContains("Musterfunk")
+        app.screenshot("replace-3-misled-by-iban")
+        // Clearing the field teaches nothing, so the next suggestion is still the same.
+        saveScanAs("", "Without sender")
+        app.finishScan { shopBill }
+        app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
+        saveScanAs("Muster Shop", "Shoes")
+
+        app.finishScan { listOf("Rechnung", "IBAN DE89 3704 0044 0532 0130 00") }
+        app.waitForText("Sender")
+        app.compose.onNodeWithText("Sender").assertTextEquals("Sender", "")
+        app.screenshot("replace-4-iban-no-longer-used")
+        app.compose.onNodeWithText("Cancel").performClick()
+
+        app.finishScan { shopBill }
+        app.waitForText("Learned, recognized by shop.example")
+        app.compose.onNodeWithText("Sender").assertTextContains("Muster Shop")
+        app.screenshot("replace-5-shop")
+        app.compose.onNodeWithText("Cancel").performClick()
+
+        app.finishScan { musterfunkBill(day = "02.05.2026") }
+        app.waitForText("Learned, recognized by musterfunk.example")
+        app.compose.onNodeWithText("Sender").assertTextContains("Musterfunk")
+        app.screenshot("replace-6-musterfunk")
+    }
+
+    /** Fills in the dialog for a scan of [page], or the one that is open, and saves it. */
+    private fun saveScanAs(sender: String, name: String, page: List<String>? = null) {
+        page?.let { app.finishScan { it } }
+        app.waitForText("Sender")
+        app.compose.onNodeWithText("Sender").performTextReplacement(sender)
+        app.compose.onNodeWithText("PDF name").performTextReplacement(name)
+        app.compose.onNodeWithText("Save").performClick()
+        app.waitForText("Document saved as $name.pdf")
+        assertEquals(sender.ifEmpty { null }, app.document("$name.pdf").sender)
+    }
+
+    private val shopBill = listOf("Rechnung", "www.shop.example", "IBAN DE89 3704 0044 0532 0130 00")
+
     private fun musterfunkBill(day: String) = listOf(
         "Musterfunk Service GmbH", "Rechnung Nr. 4711", "Rechnungsdatum: $day", "www.musterfunk.example",
         "IBAN DE89 3704 0044 0532 0130 00"

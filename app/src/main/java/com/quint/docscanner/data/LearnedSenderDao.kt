@@ -23,10 +23,17 @@ interface LearnedSenderDao {
     @Insert
     suspend fun insert(marks: List<LearnedSenderMarkEntity>)
 
+    @Query("UPDATE learned_sender SET name = :name WHERE id = :id")
+    suspend fun rename(id: Long, name: String)
+
     @Transaction
-    suspend fun learn(name: String, marks: List<SenderMark>) {
+    suspend fun learn(name: String, marks: List<SenderMark>, replaced: SenderMark?) {
+        val learned = list().map { it.toLearnedSender() }
         // Compared here, because SQLite only knows the case of the letters A to Z.
-        val known = list().map { it.toLearnedSender() }.firstOrNull { it.name.equals(name, ignoreCase = true) }
+        val known = learned.firstOrNull { it.name.equals(name, ignoreCase = true) }
+            ?: replaced?.let { learned.senderOf(it) }
+                ?.takeIf { sender -> sender.marks.all { mark -> marks.any(mark::isSameAs) } }
+                ?.also { rename(it.id, name) }
         val id = known?.id ?: insert(LearnedSenderEntity(name = name))
         insert(
             marks.filterNot { known?.has(it) == true }.map { LearnedSenderMarkEntity(id, it.type, it.value) }

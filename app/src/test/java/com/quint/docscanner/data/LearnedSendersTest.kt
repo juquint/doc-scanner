@@ -115,6 +115,61 @@ class LearnedSendersTest {
         assertEquals(emptyList<LearnedSender>(), learnedSenders.all.first())
     }
 
+    @Test
+    fun replacingASuggestion_renamesTheLearnedSenderIfAllItsMarksAreOnTheDocument() = runBlocking {
+        learnedSenders.learn("Musterfunk Service", listOf(domain, recognizedName))
+
+        learnedSenders.learn("Musterfunk", listOf(iban, domain, recognizedName), replaced = domain)
+
+        val learned = learnedSenders.all.first().single()
+        assertEquals("Musterfunk", learned.name)
+        assertEquals(listOf(iban, domain, recognizedName), learned.marks)
+        assertEquals(SenderSuggestion("Musterfunk", iban), suggestion(iban))
+    }
+
+    @Test
+    fun theUsersOwnIban_isNoLongerUsedOnceAnotherSenderWasCorrected() = runBlocking {
+        val bankDomain = SenderMark(SenderMarkType.DOMAIN, "bank.example")
+        // Printed on a direct debit from Musterfunk, but it is the user's own.
+        learnedSenders.learn("Musterfunk", listOf(iban, domain))
+        assertEquals(SenderSuggestion("Musterfunk", iban), suggestion(iban, shopDomain))
+
+        learnedSenders.learn("Muster Shop", listOf(iban, shopDomain), replaced = iban)
+
+        assertEquals(listOf("Musterfunk", "Muster Shop"), learnedSenders.all.first().map { it.name })
+        assertNull(suggestion(iban))
+        assertEquals(SenderSuggestion("Bank"), suggestion(iban, bankDomain, recognized = "Bank"))
+        assertEquals(SenderSuggestion("Musterfunk", domain), suggestion(iban, domain))
+        assertEquals(SenderSuggestion("Muster Shop", shopDomain), suggestion(iban, shopDomain))
+    }
+
+    @Test
+    fun replacingASuggestionWithALearnedSender_renamesNothing() = runBlocking {
+        learnedSenders.learn("Musterfunk", listOf(iban))
+        learnedSenders.learn("Muster Shop", listOf(shopDomain))
+
+        // The document has every mark of Musterfunk, but Muster Shop is no new name for it.
+        learnedSenders.learn("MUSTER shop", listOf(iban, domain), replaced = iban)
+
+        assertEquals(
+            listOf("Musterfunk" to listOf(iban), "Muster Shop" to listOf(iban, domain, shopDomain)),
+            learnedSenders.all.first().map { it.name to it.marks }
+        )
+        assertNull(suggestion(iban))
+        assertEquals("Muster Shop", suggestion(iban, domain)?.sender)
+    }
+
+    @Test
+    fun marksAreComparedWithoutCaseAndSpaces_whenRenaming() = runBlocking {
+        learnedSenders.learn("Musterfunk Service", listOf(domain, recognizedName))
+
+        learnedSenders.learn(
+            "Musterfunk", listOf(domain, recognizedName.copy(value = "Muster Funk")), replaced = domain
+        )
+
+        assertEquals("Musterfunk", learnedSenders.all.first().single().name)
+    }
+
     private suspend fun suggestion(vararg marks: SenderMark, recognized: String? = null) =
         suggestSender(RecognizedDocument(sender = recognized, senderMarks = marks.toList()), learnedSenders.all.first())
 }
