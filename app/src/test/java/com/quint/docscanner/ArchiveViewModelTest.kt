@@ -379,7 +379,7 @@ class ArchiveViewModelTest {
     }
 
     @Test
-    fun `editing document date refreshes metadata and closes details dialog`() =
+    fun `editing details refreshes metadata and closes details dialog`() =
         runTest(mainDispatcherRule.dispatcher) {
             val document = ArchiveDocument(
                 "Letter.pdf",
@@ -394,13 +394,19 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
 
             viewModel.beginEditDetails(document)
-            viewModel.updateDocumentDate(LocalDate.of(2025, 6, 12))
+            viewModel.updateDocumentDetails(
+                DocumentDetails(LocalDate.of(2025, 6, 12), "Vertrag", "Musterversicherung")
+            )
             advanceUntilIdle()
 
             assertNull(viewModel.uiState.documentBeingEdited)
             assertEquals(
-                LocalDate.of(2025, 6, 12),
-                viewModel.uiState.documents.single().documentDate
+                document.copy(
+                    documentDate = LocalDate.of(2025, 6, 12),
+                    kind = "Vertrag",
+                    sender = "Musterversicherung"
+                ),
+                viewModel.uiState.documents.single()
             )
             assertEquals("Document details updated", viewModel.shownMessage())
         }
@@ -595,14 +601,18 @@ class ArchiveViewModelTest {
                 .filterNot { it.uri == document.uri }
         }
 
-        override suspend fun updateDocumentDate(
+        override suspend fun updateDocumentDetails(
             rootUri: Uri,
             document: ArchiveDocument,
-            documentDate: LocalDate?
+            details: DocumentDetails
         ) {
             val folderName = requireNotNull(document.folderName)
             documents[folderName] = documents[folderName].orEmpty().map {
-                if (it.uri == document.uri) it.copy(documentDate = documentDate) else it
+                if (it.uri == document.uri) {
+                    it.copy(documentDate = details.date, kind = details.kind, sender = details.sender)
+                } else {
+                    it
+                }
             }
         }
 

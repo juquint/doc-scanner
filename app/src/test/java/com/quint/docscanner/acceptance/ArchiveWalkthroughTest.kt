@@ -192,6 +192,84 @@ class ArchiveWalkthroughTest {
     }
 
     @Test
+    fun editingDetails_completesAnOlderDocumentWithoutRenamingIt() {
+        app.openSampleArchive()
+        val filesBefore = app.archive.fileNames("Insurance")
+        val before = app.document("Car policy.pdf")
+
+        openDetails("Car policy.pdf")
+        app.compose.onNodeWithText("1 Mar 2026").assertIsDisplayed()
+        app.compose.onNodeWithText("Kind").assertTextEquals("Kind", "")
+        app.compose.onNodeWithText("Sender").assertTextEquals("Sender", "")
+        app.screenshot("details-older-document")
+
+        // Cancelling changes nothing, neither what is stored nor what the dialog shows next.
+        app.compose.onNodeWithText("Clear document date").performClick()
+        app.compose.onNodeWithText("Kind").performTextReplacement("Rechnung")
+        app.compose.onNodeWithText("Sender").performTextReplacement("Wrong")
+        app.compose.onNodeWithText("Cancel").performClick()
+        assertEquals(before, app.document("Car policy.pdf"))
+
+        openDetails("Car policy.pdf")
+        app.compose.onNodeWithText("Kind").assertTextEquals("Kind", "")
+        app.compose.onNodeWithText("Sender").assertTextEquals("Sender", "")
+        app.compose.onNodeWithText("Kind").performTextReplacement("Police/Nachtrag")
+        app.compose.onNodeWithText("Sender").performTextReplacement(" Musterversicherung ")
+        app.compose.onNodeWithText("1 Mar 2026").performClick()
+        app.compose.onNodeWithText("March 15, 2026", substring = true).performClick()
+        app.compose.onNodeWithText("OK").performClick()
+        app.compose.onNodeWithText("15 Mar 2026").assertIsDisplayed()
+        app.screenshot("details-completed")
+        saveDetails()
+        app.screenshot("details-saved")
+        val completed = app.document("Car policy.pdf")
+        assertEquals(LocalDate.of(2026, 3, 15), completed.documentDate)
+        assertEquals("Police/Nachtrag", completed.kind)
+        assertEquals("Musterversicherung", completed.sender)
+
+        openDetails("Car policy.pdf")
+        app.compose.onNodeWithText("15 Mar 2026").assertIsDisplayed()
+        app.compose.onNodeWithText("Kind").assertTextEquals("Kind", "Police/Nachtrag")
+        app.compose.onNodeWithText("Sender").assertTextEquals("Sender", "Musterversicherung")
+        app.compose.onNodeWithText("Clear document date").performClick()
+        app.compose.onNodeWithText("Kind").performTextReplacement("")
+        app.compose.onNodeWithText("Sender").performTextReplacement(" ")
+        app.screenshot("details-cleared")
+        saveDetails()
+        val cleared = app.document("Car policy.pdf")
+        assertEquals(
+            listOf(null, null, null),
+            listOf(cleared.documentDate, cleared.kind, cleared.sender)
+        )
+
+        assertEquals(filesBefore, app.archive.fileNames("Insurance"))
+    }
+
+    private fun openDetails(name: String) {
+        app.compose.onNodeWithContentDescription("More options for $name").performClick()
+        app.compose.onNodeWithText("Edit details").performClick()
+        app.waitForText("Save")
+    }
+
+    private fun saveDetails() {
+        app.compose.onNodeWithText("Save").performClick()
+        app.compose.waitUntil(10_000) {
+            app.compose.onAllNodesWithText("Save").fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "+de-rDE")
+    fun inGerman_theDetailsAreGerman() {
+        app.openSampleArchive()
+        app.compose.onNodeWithContentDescription("Weitere Optionen für Car policy.pdf").performClick()
+        app.compose.onNodeWithText("Details bearbeiten").performClick()
+        app.compose.onNodeWithText("Art").performTextReplacement("Versicherungsschein")
+        app.compose.onNodeWithText("Absender").performTextReplacement("Musterversicherung")
+        app.screenshot("details-german")
+    }
+
+    @Test
     fun scanningWithoutADate_leavesTheDateEmpty() {
         app.openSampleArchive()
         app.finishScan { listOf("Handwritten note") }

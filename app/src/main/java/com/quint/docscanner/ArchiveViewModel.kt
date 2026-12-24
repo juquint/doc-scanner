@@ -23,7 +23,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
-import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 data class ArchiveUiState(
@@ -255,12 +254,12 @@ class ArchiveViewModel(
         )
     }
 
-    fun updateDocumentDate(documentDate: LocalDate?) {
+    fun updateDocumentDetails(details: DocumentDetails) {
         val rootUri = uiState.rootUri ?: return
         val document = uiState.documentBeingEdited ?: return
         viewModelScope.launch {
             runOperation(R.string.failed_update_details) {
-                repository.updateDocumentDate(rootUri, document, documentDate)
+                repository.updateDocumentDetails(rootUri, document, details)
                 uiState = uiState.copy(
                     documents = loadAllDocuments(rootUri, uiState.folders),
                     documentBeingEdited = null,

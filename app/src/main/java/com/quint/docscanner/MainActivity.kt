@@ -209,7 +209,7 @@ class MainActivity : ComponentActivity() {
                     onCancelPendingScan = archiveViewModel::cancelPendingScan,
                     onRenameDocument = archiveViewModel::renameDocument,
                     onCancelRename = archiveViewModel::cancelRename,
-                    onUpdateDocumentDate = archiveViewModel::updateDocumentDate,
+                    onUpdateDocumentDetails = archiveViewModel::updateDocumentDetails,
                     onCancelEditDetails = archiveViewModel::cancelEditDetails,
                     onConfirmDelete = archiveViewModel::confirmDelete,
                     onCancelDelete = archiveViewModel::cancelDelete,
@@ -301,7 +301,7 @@ fun ArchiveScreen(
     onCancelPendingScan: () -> Unit,
     onRenameDocument: (String) -> Unit,
     onCancelRename: () -> Unit,
-    onUpdateDocumentDate: (LocalDate?) -> Unit,
+    onUpdateDocumentDetails: (DocumentDetails) -> Unit,
     onCancelEditDetails: () -> Unit,
     onConfirmDelete: () -> Unit,
     onCancelDelete: () -> Unit,
@@ -459,7 +459,7 @@ fun ArchiveScreen(
     DocumentDetailsDialog(
         document = state.documentBeingEdited,
         busy = busy,
-        onSave = onUpdateDocumentDate,
+        onSave = onUpdateDocumentDetails,
         onCancel = onCancelEditDetails
     )
     DeleteDocumentDialog(
@@ -1282,14 +1282,14 @@ private fun DocumentNameDialog(
                                 ) { Text(stringResource(R.string.no_date)) }
                             }
                         }
-                        ScanDetailField(
+                        DetailField(
                             value = kind,
                             onValueChange = { typedKind = it },
                             label = if (state.isRecognizing && typedKind == null) R.string.recognizing_kind
                             else R.string.kind,
                             enabled = !busy
                         )
-                        ScanDetailField(
+                        DetailField(
                             value = sender,
                             onValueChange = { typedSender = it },
                             label = if (state.isRecognizing && typedSender == null) R.string.recognizing_sender
@@ -1353,7 +1353,7 @@ private fun DocumentNameDialog(
 }
 
 @Composable
-private fun ScanDetailField(
+private fun DetailField(
     value: String,
     onValueChange: (String) -> Unit,
     @StringRes label: Int,
@@ -1371,19 +1371,25 @@ private fun ScanDetailField(
 private fun DocumentDetailsDialog(
     document: ArchiveDocument?,
     busy: Boolean,
-    onSave: (LocalDate?) -> Unit,
+    onSave: (DocumentDetails) -> Unit,
     onCancel: () -> Unit
 ) {
     if (document == null) return
     val dates = dateFormats()
     var documentDate by rememberSaveable(document.uri) { mutableStateOf(document.documentDate) }
+    var kind by rememberSaveable(document.uri) { mutableStateOf(document.kind.orEmpty()) }
+    var sender by rememberSaveable(document.uri) { mutableStateOf(document.sender.orEmpty()) }
     var datePickerOpen by rememberSaveable { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = { if (!busy) onCancel() },
         title = { Text(stringResource(R.string.details_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // With the keyboard open, not everything fits.
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text(document.name, fontWeight = FontWeight.Medium)
                 document.createdAt?.let {
                     Text(
@@ -1422,10 +1428,15 @@ private fun DocumentDetailsDialog(
                         )
                     }
                 }
+                DetailField(kind, onValueChange = { kind = it }, label = R.string.kind, enabled = !busy)
+                DetailField(sender, onValueChange = { sender = it }, label = R.string.sender, enabled = !busy)
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(documentDate) }, enabled = !busy) {
+            Button(
+                onClick = { onSave(DocumentDetails.fromFields(documentDate, kind, sender)) },
+                enabled = !busy
+            ) {
                 Text(stringResource(R.string.save))
             }
         },

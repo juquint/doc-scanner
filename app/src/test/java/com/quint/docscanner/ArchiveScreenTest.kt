@@ -649,7 +649,7 @@ private fun TestArchiveScreen(
         onCancelPendingScan = {},
         onRenameDocument = {},
         onCancelRename = {},
-        onUpdateDocumentDate = {},
+        onUpdateDocumentDetails = {},
         onCancelEditDetails = {},
         onConfirmDelete = onConfirmDelete,
         onCancelDelete = {},

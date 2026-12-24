@@ -204,16 +204,18 @@ class ArchiveRepository(
         metadataDao.deleteByUri(rootUri.toString(), document.uri.toString())
     }
 
-    override suspend fun updateDocumentDate(
+    override suspend fun updateDocumentDetails(
         rootUri: Uri,
         document: ArchiveDocument,
-        documentDate: LocalDate?
+        details: DocumentDetails
     ) = withContext(Dispatchers.IO) {
         val existing = metadataDao.findByUri(rootUri.toString(), document.uri.toString())
             ?: throw ArchiveException(R.string.cause_metadata_missing)
         metadataDao.update(
             existing.copy(
-                documentDateEpochDay = documentDate?.toEpochDay(),
+                documentDateEpochDay = details.date?.toEpochDay(),
+                kind = details.kind,
+                sender = details.sender,
                 updatedAt = currentTimeMillis()
             )
         )

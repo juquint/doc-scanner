@@ -2,7 +2,6 @@ package com.quint.docscanner.data
 
 import android.net.Uri
 import kotlinx.coroutines.flow.Flow
-import java.time.LocalDate
 
 interface ArchiveDataSource {
     val archiveRootUri: Flow<Uri?>
@@ -35,10 +34,11 @@ interface ArchiveDataSource {
         document: ArchiveDocument
     )
 
-    suspend fun updateDocumentDate(
+    /** Replaces all three details, so an empty one is cleared. The file keeps its name. */
+    suspend fun updateDocumentDetails(
         rootUri: Uri,
         document: ArchiveDocument,
-        documentDate: LocalDate?
+        details: DocumentDetails
     )
 
     suspend fun reconcileArchive(rootUri: Uri, existingDocumentUris: Set<String>)
