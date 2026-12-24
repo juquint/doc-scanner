@@ -872,7 +872,7 @@ private fun TestArchiveScreen(
     onUpdateFolderColor: (ArchiveFolder, FolderColor) -> Unit = { _, _ -> },
     onRequestDelete: (ArchiveDocument) -> Unit = {},
     onConfirmDelete: () -> Unit = {},
-    onSavePendingScan: (String, DocumentDetails, Boolean) -> Unit = { _, _, _ -> },
+    onSavePendingScan: (name: String, details: DocumentDetails, suggestionSeen: Boolean) -> Unit = { _, _, _ -> },
     onCancelPendingScan: () -> Unit = {},
     onUpdateDocumentDetails: (DocumentDetails) -> Unit = {}
 ) {

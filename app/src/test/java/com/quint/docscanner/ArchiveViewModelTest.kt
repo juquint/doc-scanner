@@ -202,7 +202,7 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
 
-            viewModel.savePendingScan("Letter", DocumentDetails())
+            viewModel.savePendingScan("Letter", DocumentDetails(), suggestionSeen = true)
             advanceUntilIdle()
             pageText.complete("Datum: 20.08.2026")
             advanceUntilIdle()
@@ -223,7 +223,7 @@ class ArchiveViewModelTest {
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
 
             val details = DocumentDetails(LocalDate.of(2026, 8, 20), "Vertrag", "Musterversicherung")
-            viewModel.savePendingScan("Car policy", details)
+            viewModel.savePendingScan("Car policy", details, suggestionSeen = true)
             advanceUntilIdle()
 
             assertEquals("Car policy", repository.lastRequestedSaveName)
@@ -244,7 +244,7 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
 
-            viewModel.savePendingScan("Duplicate", DocumentDetails())
+            viewModel.savePendingScan("Duplicate", DocumentDetails(), suggestionSeen = true)
             advanceUntilIdle()
 
             assertSame(scanUri, viewModel.uiState.pendingScanUri)
@@ -502,7 +502,7 @@ class ArchiveViewModelTest {
             val viewModel = viewModel()
             advanceUntilIdle()
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
-            viewModel.savePendingScan("Letter", DocumentDetails())
+            viewModel.savePendingScan("Letter", DocumentDetails(), suggestionSeen = true)
             advanceUntilIdle()
 
             viewModel.cancelPendingScan()
@@ -515,7 +515,7 @@ class ArchiveViewModelTest {
         runTest(mainDispatcherRule.dispatcher) {
             val viewModel = viewModelWithScan("www.musterfunk.de")
 
-            viewModel.savePendingScan("Phone bill", DocumentDetails(sender = "Musterfunk"))
+            viewModel.savePendingScan("Phone bill", DocumentDetails(sender = "Musterfunk"), suggestionSeen = false)
             advanceUntilIdle()
 
             assertEquals(listOf("Musterfunk" to listOf(domain)), taught.lessons)
@@ -528,7 +528,7 @@ class ArchiveViewModelTest {
             val viewModel = viewModelWithScan("MUSTERFUNK MOBIL GMBH")
             assertEquals(SenderSuggestion("MUSTERFUNK MOBIL"), viewModel.uiState.senderSuggestion)
 
-            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk Mobil"))
+            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk Mobil"), suggestionSeen = true)
             advanceUntilIdle()
 
             val recognizedName = SenderMark(SenderMarkType.RECOGNIZED_SENDER, "MUSTERFUNK MOBIL")
@@ -541,7 +541,7 @@ class ArchiveViewModelTest {
             taught.all.value = listOf(LearnedSender(1, "Musterfunk", listOf(domain)))
             val viewModel = viewModelWithScan("www.musterfunk.de")
 
-            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Muster Shop"))
+            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Muster Shop"), suggestionSeen = true)
             advanceUntilIdle()
 
             assertEquals(listOf("Muster Shop" to listOf(domain)), taught.lessons)
@@ -567,7 +567,7 @@ class ArchiveViewModelTest {
             taught.all.value = listOf(LearnedSender(1, "Muster Shop", listOf(domain)))
             val viewModel = viewModelWithScan("MUSTERFUNK MOBIL GMBH")
 
-            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk"))
+            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk"), suggestionSeen = true)
             advanceUntilIdle()
 
             assertEquals("Musterfunk", taught.lessons.single().first)
@@ -582,7 +582,7 @@ class ArchiveViewModelTest {
             val viewModel = viewModelWithScan("MUSTERFUNK MOBIL GMBH")
             assertEquals(SenderSuggestion("Musterfunk Mobil"), viewModel.uiState.senderSuggestion)
 
-            viewModel.savePendingScan("Bill 2", DocumentDetails(sender = "Musterfunk Mobil"))
+            viewModel.savePendingScan("Bill 2", DocumentDetails(sender = "Musterfunk Mobil"), suggestionSeen = true)
             advanceUntilIdle()
 
             assertEquals(emptyList<Any>(), taught.lessons)
@@ -597,7 +597,7 @@ class ArchiveViewModelTest {
                 val viewModel = viewModelWithScan("www.musterfunk.de")
                 assertEquals(SenderSuggestion("Musterfunk Mobil", domain), viewModel.uiState.senderSuggestion)
 
-                viewModel.savePendingScan("Named after Someone", DocumentDetails(sender = sender))
+                viewModel.savePendingScan("Named after Someone", DocumentDetails(sender = sender), suggestionSeen = true)
                 advanceUntilIdle()
                 assertNull(viewModel.uiState.pendingScanUri)
             }
@@ -610,7 +610,7 @@ class ArchiveViewModelTest {
         runTest(mainDispatcherRule.dispatcher) {
             val viewModel = viewModelWithScan("www.musterfunk.de")
             repository.saveFailure = IOException("provider refused")
-            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk"))
+            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk"), suggestionSeen = false)
             advanceUntilIdle()
             viewModel.cancelPendingScan()
             advanceUntilIdle()
@@ -632,7 +632,7 @@ class ArchiveViewModelTest {
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
             advanceUntilIdle()
 
-            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk"))
+            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk"), suggestionSeen = false)
             advanceUntilIdle()
 
             assertEquals("Bill", repository.lastRequestedSaveName)
@@ -644,7 +644,7 @@ class ArchiveViewModelTest {
         taught.failure = IOException("disk full at musterfunk.de")
         val viewModel = viewModelWithScan("www.musterfunk.de")
 
-        viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk"))
+        viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk"), suggestionSeen = false)
         advanceUntilIdle()
 
         assertEquals("Document saved as Bill.pdf", viewModel.shownMessage())
