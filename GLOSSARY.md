@@ -14,6 +14,18 @@ _Avoid_: Library, root, storage
 The day the sender issued a document. It is never the due date, the service period or the day it was scanned, and a document can have none.
 _Avoid_: Scan date, creation date, file date
 
+**Sender**:
+The organisation or person who issued a document. It is never the recipient. A service provider that mails or bills on someone's behalf counts only if the document shows no one else as its issuer.
+_Avoid_: Issuer, author, company
+
+**Kind**:
+What a document is, named by one term from a fixed German list, such as "Rechnung" or "Steuerbescheid". A document that matches none has no kind.
+_Avoid_: Type, category, document class
+
+**Suggested name**:
+The name the app proposes for a new scan, made of the **Document date**, **Kind** and **Sender** as far as they are recognised.
+_Avoid_: Default name, generated title
+
 ### Verifying changes
 
 **Acceptance check**:

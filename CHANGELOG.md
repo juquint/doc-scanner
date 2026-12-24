@@ -7,6 +7,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 ### Neu
 
 - Nach dem Scannen erkennt die App, wann ein Dokument ausgestellt wurde, und trägt das als Dokumentdatum ein. Das passiert nur auf dem Handy, und du kannst das Datum vor dem Speichern ändern
+- Nach dem Scannen schlägt die App einen Namen aus dem Inhalt vor, zum Beispiel „2026-12-03 Rechnung Stadtwerke Berlin“. Auch das passiert nur auf dem Handy. Erkennt sie nichts, bleibt es beim Namen mit der Scanzeit
 
 ### Geändert
 
@@ -15,6 +16,10 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 - Die App hat keinen Internetzugriff mehr und kann deine Dokumente nirgendwohin senden
 - Dokumentnamen, Dokumentdaten und Ordnerfarben landen nicht mehr im Google-Cloud-Backup. Bei der direkten Übertragung auf ein neues Handy ziehen sie weiterhin mit um
 - Die App braucht jetzt mindestens Android 13. Auf älteren Handys lässt sich diese Version nicht installieren
+
+### Behoben
+
+- Ein Scan geht nicht mehr verloren, wenn die App beim Zurückkehren aus dem Scanner noch das Archiv lädt
 
 ## 1.1.0 - 2026-12-23
 
