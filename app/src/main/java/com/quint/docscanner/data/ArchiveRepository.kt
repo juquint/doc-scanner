@@ -145,7 +145,7 @@ class ArchiveRepository(
         }
         val savedName = destination.name ?: fileName
         val now = currentTimeMillis()
-        metadataDao.insert(
+        metadataDao.insertReplacing(
             DocumentMetadataEntity(
                 archiveUri = rootUri.toString(),
                 documentUri = destination.uri.toString(),

@@ -18,6 +18,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 - Ist dein Handy dunkel eingestellt, blitzt die App beim Start nicht mehr hell auf
 - Beendet Android die App im Hintergrund, während du gerade ein Dokument benennst oder seine Details bearbeitest, taucht deine Eingabe nicht mehr beim nächsten Dokument auf
+- Hast du ein Dokument außerhalb der App gelöscht und speicherst danach einen Scan unter demselben Namen, übernimmt er nicht mehr das Dokumentdatum des gelöschten
 
 ## 1.3.0 - 2026-12-24
 

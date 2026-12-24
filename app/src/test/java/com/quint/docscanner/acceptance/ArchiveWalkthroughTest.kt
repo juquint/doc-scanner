@@ -171,6 +171,19 @@ class ArchiveWalkthroughTest {
     }
 
     @Test
+    fun aScanNamedLikeADocumentDeletedOutsideTheApp_getsItsOwnDetails() {
+        app.openSampleArchive()
+        saveScanAs("Musterfunk", "Letter", listOf("Rechnung", "Rechnungsdatum: 02.03.2026"))
+        app.archive.file("Insurance/Letter.pdf").delete()
+
+        saveScanAs("Musterwerke", "Letter", listOf("Kündigung"))
+
+        val document = app.document("Letter.pdf")
+        assertEquals("Kündigung", document.kind)
+        assertEquals(null, document.documentDate)
+    }
+
+    @Test
     fun turningThePhone_keepsWhatWasTypedAlsoFromALateResult() {
         app.openSampleArchive()
         val page = CompletableDeferred<List<String>>()
