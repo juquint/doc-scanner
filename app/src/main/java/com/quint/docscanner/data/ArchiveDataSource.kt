@@ -8,7 +8,8 @@ interface ArchiveDataSource {
     val archiveRootUri: Flow<Uri?>
 
     suspend fun selectArchiveRoot(uri: Uri)
-    suspend fun rootName(rootUri: Uri): String
+    /** Null if the storage provider does not name the archive. */
+    suspend fun rootName(rootUri: Uri): String?
     suspend fun listFolders(rootUri: Uri): List<ArchiveFolder>
     suspend fun createFolder(rootUri: Uri, requestedName: String): ArchiveFolder
     suspend fun updateFolderColor(rootUri: Uri, folder: ArchiveFolder, color: FolderColor)

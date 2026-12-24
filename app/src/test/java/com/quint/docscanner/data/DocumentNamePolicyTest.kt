@@ -22,17 +22,17 @@ class DocumentNamePolicyTest {
 
     @Test
     fun `rejects empty or whitespace-only names`() {
-        assertThrows(IllegalArgumentException::class.java) {
+        assertThrows(ArchiveException::class.java) {
             DocumentNamePolicy.normalizePdfName("   ")
         }
     }
 
     @Test
     fun `rejects path separators`() {
-        assertThrows(IllegalArgumentException::class.java) {
+        assertThrows(ArchiveException::class.java) {
             DocumentNamePolicy.normalizePdfName("Taxes/2026")
         }
-        assertThrows(IllegalArgumentException::class.java) {
+        assertThrows(ArchiveException::class.java) {
             DocumentNamePolicy.normalizePdfName("Taxes\\2026")
         }
     }

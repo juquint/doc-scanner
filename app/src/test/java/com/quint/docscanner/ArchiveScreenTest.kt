@@ -2,10 +2,14 @@ package com.quint.docscanner
 
 import android.net.Uri
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -27,6 +31,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 import java.time.LocalDate
 
 @RunWith(AndroidJUnit4::class)
@@ -403,6 +408,111 @@ class ArchiveScreenTest {
         assertEquals(FolderColor.PURPLE, selectedColor)
     }
 
+    @Test
+    fun settings_offerTheLanguagesAndClose() {
+        composeRule.setContent {
+            DocScannerTheme { TestArchiveScreen(state = ArchiveUiState(isLoading = false)) }
+        }
+        composeRule.onNodeWithContentDescription("Settings").performClick()
+        composeRule.onNodeWithText("System").assertIsSelected()
+        composeRule.onNodeWithText("Deutsch").performClick()
+        composeRule.onNodeWithText("Deutsch").assertIsSelected()
+        composeRule.onNodeWithText("English").assertIsNotSelected()
+
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.onNodeWithText("Set up your archive").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "+de-rDE")
+    fun inGerman_documentsAndDatesAreGerman() {
+        composeRule.setContent {
+            DocScannerTheme { TestArchiveScreen(state = stateWithDates()) }
+        }
+        composeRule.onNodeWithText("Meine Dokumente").assertIsDisplayed()
+        composeRule.onNodeWithText("Dokument: 3. Dez. 2026", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Dokumentdatum: Dez. 2026").assertIsDisplayed()
+        composeRule.onNodeWithText("Datei: neueste").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Ordner").performClick()
+        composeRule.onNodeWithText("1 Dokument").assertIsDisplayed()
+        composeRule.onNodeWithText("0 Dokumente").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "+de-rDE")
+    fun inGerman_theDateFilterNamesTheMonthsInGerman() {
+        composeRule.setContent {
+            DocScannerTheme { TestArchiveScreen(state = populatedState()) }
+        }
+        composeRule.onNodeWithText("Datum").performClick()
+        composeRule.onNodeWithText("Monat").performClick()
+        listOf("Jan", "Mär", "Mai", "Okt", "Dez").forEach {
+            composeRule.onNodeWithText(it).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "+fr-rFR")
+    fun onAFrenchPhone_textsAndDatesAreEnglish() {
+        composeRule.setContent {
+            DocScannerTheme {
+                TestArchiveScreen(
+                    state = stateWithDates().let { it.copy(documentBeingEdited = it.documents.first()) }
+                )
+            }
+        }
+        composeRule.onNodeWithText("My documents").assertIsDisplayed()
+        composeRule.onNodeWithText("Document: 3 Dec 2026", substring = true).assertIsDisplayed()
+
+        composeRule.onNodeWithText("3 Dec 2026").performClick()
+        composeRule.onNodeWithText("December 2026").assertIsDisplayed()
+        // On the button and as the headline of the calendar.
+        composeRule.onAllNodesWithText("3 Dec 2026").assertCountEquals(2)
+    }
+
+    @Test
+    @Config(qualifiers = "+fr-rFR")
+    fun onAFrenchPhone_countsUseTheEnglishPlural() {
+        composeRule.setContent {
+            DocScannerTheme { TestArchiveScreen(state = stateWithDates()) }
+        }
+        composeRule.onNodeWithText("Folders").performClick()
+        composeRule.onNodeWithText("1 document").assertIsDisplayed()
+        // French uses the singular for 0.
+        composeRule.onNodeWithText("0 documents").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "+ar-rEG")
+    fun onAnArabicPhone_countsUseTheDigitsOfTheEnglishTexts() {
+        composeRule.setContent {
+            DocScannerTheme { TestArchiveScreen(state = stateWithDates()) }
+        }
+        composeRule.onNodeWithText("Folders").performClick()
+        composeRule.onNodeWithText("1 document").assertIsDisplayed()
+    }
+
+    private fun stateWithDates() = populatedState().copy(
+        folders = listOf(ArchiveFolder("Insurance"), ArchiveFolder("Taxes")),
+        documents = listOf(
+            ArchiveDocument(
+                name = "Policy.pdf",
+                uri = Uri.parse("content://archive/policy"),
+                lastModified = 1L,
+                folderName = "Insurance",
+                documentDate = LocalDate.of(2026, 12, 3)
+            )
+        ),
+        searchFilter = DocumentSearchFilter(
+            dateFilter = DocumentDateFilter(
+                DocumentDateField.DOCUMENT_DATE,
+                LocalDate.of(2026, 12, 1),
+                LocalDate.of(2027, 1, 1)
+            )
+        )
+    )
+
     private fun populatedState() = ArchiveUiState(
         rootUri = Uri.parse("content://archive/root"),
         rootName = "My archive",
@@ -424,6 +534,9 @@ private fun TestArchiveScreen(
 ) {
     var screenState by androidx.compose.runtime.remember(state) {
         androidx.compose.runtime.mutableStateOf(state)
+    }
+    var language by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(AppLanguage.SYSTEM)
     }
     ArchiveScreen(
         state = screenState,
@@ -464,6 +577,9 @@ private fun TestArchiveScreen(
             screenState = screenState.copy(
                 searchFilter = screenState.searchFilter.copy(dateFilter = dateFilter)
             )
-        }
+        },
+        language = language,
+        onLanguageChange = { language = it },
+        onMessageShown = { screenState = screenState.copy(message = null) }
     )
 }

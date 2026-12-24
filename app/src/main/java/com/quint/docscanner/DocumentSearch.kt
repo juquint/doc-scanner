@@ -1,14 +1,15 @@
 package com.quint.docscanner
 
+import androidx.annotation.StringRes
 import com.quint.docscanner.data.ArchiveDocument
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-enum class DocumentDateField(val label: String) {
-    DOCUMENT_DATE("Document date"),
-    CREATED_AT("Added date"),
-    UPDATED_AT("Updated date")
+enum class DocumentDateField(@param:StringRes val label: Int) {
+    DOCUMENT_DATE(R.string.date_field_document),
+    CREATED_AT(R.string.date_field_added),
+    UPDATED_AT(R.string.date_field_updated)
 }
 
 data class DocumentDateFilter(
@@ -21,17 +22,17 @@ data class DocumentDateFilter(
     }
 }
 
-enum class DocumentSortOrder(val label: String) {
-    FILE_NEWEST("File: newest"),
-    FILE_OLDEST("File: oldest"),
-    DOCUMENT_DATE_NEWEST("Document date: newest"),
-    DOCUMENT_DATE_OLDEST("Document date: oldest"),
-    CREATED_NEWEST("Added: newest"),
-    CREATED_OLDEST("Added: oldest"),
-    UPDATED_NEWEST("Updated: newest"),
-    UPDATED_OLDEST("Updated: oldest"),
-    NAME_ASCENDING("Name A–Z"),
-    NAME_DESCENDING("Name Z–A")
+enum class DocumentSortOrder(@param:StringRes val label: Int) {
+    FILE_NEWEST(R.string.sort_file_newest),
+    FILE_OLDEST(R.string.sort_file_oldest),
+    DOCUMENT_DATE_NEWEST(R.string.sort_document_date_newest),
+    DOCUMENT_DATE_OLDEST(R.string.sort_document_date_oldest),
+    CREATED_NEWEST(R.string.sort_added_newest),
+    CREATED_OLDEST(R.string.sort_added_oldest),
+    UPDATED_NEWEST(R.string.sort_updated_newest),
+    UPDATED_OLDEST(R.string.sort_updated_oldest),
+    NAME_ASCENDING(R.string.sort_name_ascending),
+    NAME_DESCENDING(R.string.sort_name_descending)
 }
 
 data class DocumentSearchFilter(

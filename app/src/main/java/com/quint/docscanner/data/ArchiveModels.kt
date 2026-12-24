@@ -1,6 +1,8 @@
 package com.quint.docscanner.data
 
 import android.net.Uri
+import androidx.annotation.StringRes
+import com.quint.docscanner.R
 import java.time.LocalDate
 
 data class ArchiveFolder(
@@ -8,15 +10,15 @@ data class ArchiveFolder(
     val color: FolderColor = FolderColor.BLUE
 )
 
-enum class FolderColor(val label: String) {
-    BLUE("Blue"),
-    TEAL("Teal"),
-    GREEN("Green"),
-    YELLOW("Yellow"),
-    ORANGE("Orange"),
-    RED("Red"),
-    PURPLE("Purple"),
-    PINK("Pink")
+enum class FolderColor(@param:StringRes val label: Int) {
+    BLUE(R.string.color_blue),
+    TEAL(R.string.color_teal),
+    GREEN(R.string.color_green),
+    YELLOW(R.string.color_yellow),
+    ORANGE(R.string.color_orange),
+    RED(R.string.color_red),
+    PURPLE(R.string.color_purple),
+    PINK(R.string.color_pink)
 }
 
 data class ArchiveDocument(

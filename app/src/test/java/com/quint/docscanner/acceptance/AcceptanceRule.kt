@@ -1,9 +1,11 @@
 package com.quint.docscanner.acceptance
 
 import android.app.Activity
+import android.app.LocaleManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -12,6 +14,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.quint.docscanner.ArchiveViewModel
 import com.quint.docscanner.MainActivity
+import com.quint.docscanner.R
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.TextLine
@@ -22,6 +25,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.rules.TestRule
 import org.junit.runner.Description
 import org.junit.runners.model.Statement
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import java.io.File
 
@@ -48,8 +52,8 @@ class AcceptanceRule : TestRule {
 
     /** Taps through first-run setup and picks the sample archive in place of the system picker. */
     fun openSampleArchive() {
-        waitForText("Choose archive directory")
-        compose.onNodeWithText("Choose archive directory").performClick()
+        waitForText(text(R.string.setup_choose))
+        compose.onNodeWithText(text(R.string.setup_choose)).performClick()
         val picker = shadowOf(compose.activity).nextStartedActivityForResult
         assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, picker.intent.action)
         compose.runOnUiThread {
@@ -79,7 +83,23 @@ class AcceptanceRule : TestRule {
             }
             viewModel.prepareScannedPdf(Uri.fromFile(scan), listOf(Uri.fromFile(scan)))
         }
-        waitForText("Name scanned document")
+        waitForText(text(R.string.name_scan_title))
+    }
+
+    /** A text of the app in the language it currently has. */
+    fun text(@StringRes id: Int, vararg args: Any): String = compose.activity.getString(id, *args)
+
+    /**
+     * Does what Android does after the app's language was set, which Robolectric leaves out: gives
+     * the app the new language and recreates the activity.
+     */
+    fun deliverLanguageChange() {
+        compose.waitForIdle()
+        val chosen = RuntimeEnvironment.getApplication()
+            .getSystemService(LocaleManager::class.java).applicationLocales
+        RuntimeEnvironment.setQualifiers("+" + if (chosen.isEmpty) "en-rUS" else chosen[0].language)
+        compose.activityRule.scenario.recreate()
+        compose.waitForIdle()
     }
 
     fun waitForText(text: String) = compose.waitUntil(TIMEOUT_MILLIS) {

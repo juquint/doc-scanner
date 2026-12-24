@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,10 +46,15 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Scanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CalendarLocale
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DatePickerFormatter
+import androidx.compose.material3.DatePickerState
+import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -70,12 +76,12 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -84,6 +90,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -107,13 +115,13 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.Month
 import java.time.YearMonth
-import java.time.ZoneId
 import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private lateinit var archiveViewModel: ArchiveViewModel
     private var isScannerOpening by mutableStateOf(false)
+    private var language by mutableStateOf(AppLanguage.SYSTEM)
 
     private val archiveRootLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -127,7 +135,11 @@ class MainActivity : ComponentActivity() {
             archiveViewModel.selectArchiveRoot(uri)
         } catch (error: SecurityException) {
             archiveViewModel.showMessage(
-                "Could not retain access to that folder: ${error.message ?: "permission denied"}"
+                failureText(
+                    R.string.failed_retain_access,
+                    error,
+                    R.string.cause_permission_denied
+                )
             )
         }
     }
@@ -137,14 +149,14 @@ class MainActivity : ComponentActivity() {
     ) { activityResult ->
         isScannerOpening = false
         if (activityResult.resultCode != RESULT_OK) {
-            archiveViewModel.showMessage("Scan cancelled")
+            archiveViewModel.showMessage(UiText(R.string.scan_cancelled))
             return@registerForActivityResult
         }
 
         val result = GmsDocumentScanningResult.fromActivityResultIntent(activityResult.data)
         val pdfUri = result?.pdf?.uri
         if (pdfUri == null) {
-            archiveViewModel.showMessage("The scanner did not return a PDF")
+            archiveViewModel.showMessage(UiText(R.string.scanner_no_pdf))
             return@registerForActivityResult
         }
         archiveViewModel.prepareScannedPdf(pdfUri, result.pages.orEmpty().map { it.imageUri })
@@ -197,27 +209,49 @@ class MainActivity : ComponentActivity() {
                     onSearchQueryChange = archiveViewModel::updateSearchQuery,
                     onFolderFilterChange = archiveViewModel::updateFolderFilter,
                     onSortOrderChange = archiveViewModel::updateSortOrder,
-                    onDateFilterChange = archiveViewModel::updateDateFilter
+                    onDateFilterChange = archiveViewModel::updateDateFilter,
+                    language = language,
+                    onLanguageChange = {
+                        it.saveAsAppLanguage(this)
+                        language = it
+                    },
+                    onMessageShown = archiveViewModel::messageShown
                 )
             }
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // It may have been changed in the Android settings meanwhile.
+        language = AppLanguage.current(this)
+    }
+
     private fun startScan() {
         if (archiveViewModel.uiState.selectedFolder == null) {
-            archiveViewModel.showMessage("Create or select a folder before scanning")
+            archiveViewModel.showMessage(UiText(R.string.scan_needs_folder))
             return
         }
         isScannerOpening = true
-        archiveViewModel.showMessage("Opening scanner…")
+        archiveViewModel.showMessage(UiText(R.string.scanner_opening))
         scanner.getStartScanIntent(this)
             .addOnSuccessListener { intentSender ->
+                // Recreated meanwhile, for example by a change of language. Launching would crash.
+                if (isDestroyed) {
+                    // Replaces "Opening scanner…", which the new screen would go on showing.
+                    archiveViewModel.showMessage(UiText(R.string.scan_cancelled))
+                    return@addOnSuccessListener
+                }
                 scannerLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
             }
             .addOnFailureListener { error ->
                 isScannerOpening = false
                 archiveViewModel.showMessage(
-                    "Could not open scanner: ${error.message ?: "unknown error"}"
+                    failureText(
+                        R.string.failed_open_scanner,
+                        error,
+                        R.string.cause_unknown
+                    )
                 )
             }
     }
@@ -230,12 +264,12 @@ class MainActivity : ComponentActivity() {
         try {
             startActivity(intent)
         } catch (_: ActivityNotFoundException) {
-            archiveViewModel.showMessage("No PDF viewer is installed")
+            archiveViewModel.showMessage(UiText(R.string.no_pdf_viewer))
         }
     }
 }
 
-private enum class ArchiveDestination { LIBRARY, FOLDERS }
+private enum class ArchiveDestination { DOCUMENTS, FOLDERS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -263,23 +297,39 @@ fun ArchiveScreen(
     onFolderFilterChange: (String?) -> Unit,
     onSortOrderChange: (DocumentSortOrder) -> Unit,
     onDateFilterChange: (DocumentDateFilter?) -> Unit,
+    language: AppLanguage,
+    onLanguageChange: (AppLanguage) -> Unit,
+    onMessageShown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var destination by rememberSaveable { mutableStateOf(ArchiveDestination.LIBRARY) }
+    var destination by rememberSaveable { mutableStateOf(ArchiveDestination.DOCUMENTS) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var newFolderName by rememberSaveable { mutableStateOf("") }
     val busy = state.isLoading || isScannerOpening
     val snackbarHostState = remember { SnackbarHostState() }
+    val resources = LocalResources.current
 
     LaunchedEffect(state.message) {
         state.message?.takeUnless { state.pendingScanUri != null || state.documentBeingRenamed != null }
-            ?.let { snackbarHostState.showSnackbar(it) }
+            ?.let {
+                snackbarHostState.showSnackbar(it.resolve(resources))
+                onMessageShown()
+            }
     }
 
-    if (state.rootUri == null) {
+    if (settingsOpen) {
+        SettingsScreen(
+            language = language,
+            onLanguageChange = onLanguageChange,
+            onClose = { settingsOpen = false },
+            modifier = modifier
+        )
+    } else if (state.rootUri == null) {
         ArchiveSetupScreen(
             busy = busy,
             errorMessage = state.message,
             onChooseRoot = onChooseRoot,
+            onOpenSettings = { settingsOpen = true },
             modifier = modifier
         )
     } else {
@@ -289,9 +339,9 @@ fun ArchiveScreen(
                 TopAppBar(
                     title = {
                         Column {
-                            Text("My documents", fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.my_documents), fontWeight = FontWeight.SemiBold)
                             Text(
-                                state.rootName ?: "Archive",
+                                state.rootName ?: stringResource(R.string.archive),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -299,34 +349,38 @@ fun ArchiveScreen(
                     },
                     actions = {
                         IconButton(onClick = onChooseRoot, enabled = !busy) {
-                            Icon(Icons.Default.DriveFolderUpload, "Change archive location")
+                            Icon(
+                                Icons.Default.DriveFolderUpload,
+                                stringResource(R.string.change_archive_location)
+                            )
                         }
+                        SettingsButton(onClick = { settingsOpen = true })
                     }
                 )
             },
             bottomBar = {
                 NavigationBar {
                     NavigationBarItem(
-                        selected = destination == ArchiveDestination.LIBRARY,
-                        onClick = { destination = ArchiveDestination.LIBRARY },
+                        selected = destination == ArchiveDestination.DOCUMENTS,
+                        onClick = { destination = ArchiveDestination.DOCUMENTS },
                         icon = { Icon(Icons.Default.Description, null) },
-                        label = { Text("Library") }
+                        label = { Text(stringResource(R.string.documents)) }
                     )
                     NavigationBarItem(
                         selected = destination == ArchiveDestination.FOLDERS,
                         onClick = { destination = ArchiveDestination.FOLDERS },
                         icon = { Icon(Icons.Default.Folder, null) },
-                        label = { Text("Folders") }
+                        label = { Text(stringResource(R.string.folders)) }
                     )
                 }
             },
             floatingActionButton = {
-                if (destination == ArchiveDestination.LIBRARY && state.selectedFolder != null) {
+                if (destination == ArchiveDestination.DOCUMENTS && state.selectedFolder != null) {
                     ExtendedFloatingActionButton(
                         onClick = onScan,
                         expanded = !busy,
                         icon = { Icon(Icons.Default.Scanner, null) },
-                        text = { Text("Scan") }
+                        text = { Text(stringResource(R.string.scan)) }
                     )
                 }
             },
@@ -340,7 +394,7 @@ fun ArchiveScreen(
                 if (state.archiveLoadFailed) {
                     ArchiveReconnectContent(onChooseRoot = onChooseRoot)
                 } else when (destination) {
-                    ArchiveDestination.LIBRARY -> LibraryContent(
+                    ArchiveDestination.DOCUMENTS -> DocumentsContent(
                         state = state,
                         filter = state.searchFilter,
                         onQueryChange = onSearchQueryChange,
@@ -362,7 +416,7 @@ fun ArchiveScreen(
                         },
                         onSelectFolder = { folder ->
                             onSelectFolder(folder)
-                            destination = ArchiveDestination.LIBRARY
+                            destination = ArchiveDestination.DOCUMENTS
                         },
                         onUpdateFolderColor = onUpdateFolderColor
                     )
@@ -415,68 +469,78 @@ private fun ArchiveReconnectContent(onChooseRoot: () -> Unit) {
             tint = MaterialTheme.colorScheme.primary
         )
         Text(
-            "Reconnect your archive",
+            stringResource(R.string.reconnect_title),
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.padding(top = 20.dp)
         )
         Text(
-            "Android no longer allows this app to read the selected directory. Select the same directory again. Your folders and PDFs have not been deleted.",
+            stringResource(R.string.reconnect_text),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
         )
         Button(onClick = onChooseRoot) {
-            Text("Reconnect archive")
+            Text(stringResource(R.string.reconnect_choose))
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ArchiveSetupScreen(
     busy: Boolean,
-    errorMessage: String?,
+    errorMessage: UiText?,
     onChooseRoot: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            Icons.Default.FolderOpen,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            "Set up your archive",
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.padding(top = 20.dp)
-        )
-        Text(
-            "Choose a directory that will contain all archive folders and PDFs.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
-        )
-        Button(onClick = onChooseRoot, enabled = !busy) {
-            Text("Choose archive directory")
+    Scaffold(
+        modifier = modifier,
+        topBar = {
+            TopAppBar(title = {}, actions = { SettingsButton(onClick = onOpenSettings) })
         }
-        errorMessage?.let { message ->
-            Text(
-                message,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(top = 16.dp)
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                Icons.Default.FolderOpen,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
             )
+            Text(
+                stringResource(R.string.setup_title),
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.padding(top = 20.dp)
+            )
+            Text(
+                stringResource(R.string.setup_text),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
+            )
+            Button(onClick = onChooseRoot, enabled = !busy) {
+                Text(stringResource(R.string.setup_choose))
+            }
+            errorMessage?.let { message ->
+                Text(
+                    message.resolve(),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 16.dp)
+                )
+            }
+            if (busy) CircularProgressIndicator(modifier = Modifier.padding(top = 24.dp))
         }
-        if (busy) CircularProgressIndicator(modifier = Modifier.padding(top = 24.dp))
     }
 }
 
 @Composable
-private fun LibraryContent(
+private fun DocumentsContent(
     state: ArchiveUiState,
     filter: DocumentSearchFilter,
     onQueryChange: (String) -> Unit,
@@ -506,12 +570,12 @@ private fun LibraryContent(
                 value = filter.query,
                 onValueChange = onQueryChange,
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Search titles and folders") },
+                placeholder = { Text(stringResource(R.string.search_placeholder)) },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = {
                     if (filter.query.isNotEmpty()) {
                         IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Default.Clear, "Clear search")
+                            Icon(Icons.Default.Clear, stringResource(R.string.search_clear))
                         }
                     }
                 },
@@ -527,7 +591,7 @@ private fun LibraryContent(
                 FilterChip(
                     selected = filter.folderName == null,
                     onClick = { onFolderFilterChange(null) },
-                    label = { Text("All") }
+                    label = { Text(stringResource(R.string.filter_all)) }
                 )
                 state.folders.forEach { folder ->
                     val accent = folderAccentColor(folder.color)
@@ -554,16 +618,17 @@ private fun LibraryContent(
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // A long date range leaves no room for the button, which then goes on a line of its own.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = filter.dateFilter != null,
                     onClick = { dateFilterOpen = true },
                     leadingIcon = { Icon(Icons.Default.CalendarMonth, null) },
-                    label = { Text(filter.dateFilter?.displayLabel() ?: "Date") }
+                    label = { Text(filter.dateFilter?.displayLabel() ?: stringResource(R.string.filter_date)) }
                 )
                 if (filter.dateFilter != null) {
                     TextButton(onClick = { onDateFilterChange(null) }) {
-                        Text("Clear date")
+                        Text(stringResource(R.string.filter_date_clear))
                     }
                 }
             }
@@ -575,7 +640,7 @@ private fun LibraryContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    filter.folderName ?: "Documents",
+                    filter.folderName ?: stringResource(R.string.documents),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
@@ -585,7 +650,7 @@ private fun LibraryContent(
                 Box {
                     TextButton(onClick = { sortMenuExpanded = true }) {
                         Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null)
-                        Text(filter.sortOrder.label, modifier = Modifier.padding(start = 6.dp))
+                        Text(stringResource(filter.sortOrder.label), modifier = Modifier.padding(start = 6.dp))
                     }
                     DropdownMenu(
                         expanded = sortMenuExpanded,
@@ -595,7 +660,7 @@ private fun LibraryContent(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        order.label,
+                                        stringResource(order.label),
                                         fontWeight = if (order == filter.sortOrder) {
                                             FontWeight.SemiBold
                                         } else {
@@ -617,9 +682,9 @@ private fun LibraryContent(
             item {
                 Text(
                     if (filter.query.isBlank() && filter.dateFilter == null) {
-                        "No documents here yet."
+                        stringResource(R.string.no_documents)
                     } else {
-                        "No documents match your filters."
+                        stringResource(R.string.no_matches)
                     },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 32.dp)
@@ -677,17 +742,18 @@ private fun DateFilterDialog(
     }
     var pickingStart by rememberSaveable { mutableStateOf(false) }
     var pickingEnd by rememberSaveable { mutableStateOf(false) }
+    val dates = dateFormats()
     val customRangeValid = through >= from
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Filter by date") },
+        title = { Text(stringResource(R.string.date_filter_title)) },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 560.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Date field", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.date_field), style = MaterialTheme.typography.labelLarge)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -696,7 +762,7 @@ private fun DateFilterDialog(
                         FilterChip(
                             selected = field == option,
                             onClick = { field = option },
-                            label = { Text(option.label) }
+                            label = { Text(stringResource(option.label)) }
                         )
                     }
                 }
@@ -704,12 +770,12 @@ private fun DateFilterDialog(
                     FilterChip(
                         selected = mode == DateFilterMode.MONTH,
                         onClick = { mode = DateFilterMode.MONTH },
-                        label = { Text("Month") }
+                        label = { Text(stringResource(R.string.date_filter_month)) }
                     )
                     FilterChip(
                         selected = mode == DateFilterMode.CUSTOM_RANGE,
                         onClick = { mode = DateFilterMode.CUSTOM_RANGE },
-                        label = { Text("Custom range") }
+                        label = { Text(stringResource(R.string.date_filter_custom_range)) }
                     )
                 }
                 if (mode == DateFilterMode.MONTH) {
@@ -719,11 +785,11 @@ private fun DateFilterDialog(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         TextButton(onClick = { month = month.minusYears(1) }) {
-                            Text("Previous")
+                            Text(stringResource(R.string.previous))
                         }
                         Text(month.year.toString(), fontWeight = FontWeight.SemiBold)
                         TextButton(onClick = { month = month.plusYears(1) }) {
-                            Text("Next")
+                            Text(stringResource(R.string.next))
                         }
                     }
                     Month.entries.chunked(3).forEach { months ->
@@ -735,24 +801,24 @@ private fun DateFilterDialog(
                                 FilterChip(
                                     selected = month.month == option,
                                     onClick = { month = YearMonth.of(month.year, option) },
-                                    label = { Text(option.shortLabel()) },
+                                    label = { Text(dates.format(option)) },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
                         }
                     }
                 } else {
-                    Text("From", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.date_from), style = MaterialTheme.typography.labelLarge)
                     Button(onClick = { pickingStart = true }) {
-                        Text(from.format(DISPLAY_DATE_FORMAT))
+                        Text(dates.format(from))
                     }
-                    Text("Through", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.date_through), style = MaterialTheme.typography.labelLarge)
                     Button(onClick = { pickingEnd = true }) {
-                        Text(through.format(DISPLAY_DATE_FORMAT))
+                        Text(dates.format(through))
                     }
                     if (!customRangeValid) {
                         Text(
-                            "The end date must not be before the start date.",
+                            stringResource(R.string.date_range_invalid),
                             color = MaterialTheme.colorScheme.error
                         )
                     }
@@ -775,9 +841,9 @@ private fun DateFilterDialog(
                     )
                 },
                 enabled = mode == DateFilterMode.MONTH || customRangeValid
-            ) { Text("Apply") }
+            ) { Text(stringResource(R.string.apply)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
 
     if (pickingStart) {
@@ -802,14 +868,20 @@ private fun DateFilterDialog(
     }
 }
 
-private fun DocumentDateFilter.displayLabel(): String =
-    if (from.dayOfMonth == 1 && untilExclusive == from.plusMonths(1)) {
-        "${field.label}: ${YearMonth.from(from).format(MONTH_YEAR_FORMAT)}"
+@Composable
+private fun DocumentDateFilter.displayLabel(): String {
+    val dates = dateFormats()
+    val period = if (from.dayOfMonth == 1 && untilExclusive == from.plusMonths(1)) {
+        dates.format(YearMonth.from(from))
     } else {
-        "${field.label}: ${from.format(SHORT_DATE_FORMAT)}–${untilExclusive.minusDays(1).format(SHORT_DATE_FORMAT)}"
+        stringResource(
+            R.string.date_range,
+            dates.format(from),
+            dates.format(untilExclusive.minusDays(1))
+        )
     }
-
-private fun Month.shortLabel(): String = name.lowercase().replaceFirstChar(Char::uppercase).take(3)
+    return stringResource(R.string.filter_date_label, stringResource(field.label), period)
+}
 
 @Composable
 private fun DocumentCard(
@@ -819,6 +891,7 @@ private fun DocumentCard(
     onBeginEditDetails: (ArchiveDocument) -> Unit,
     onRequestDelete: (ArchiveDocument) -> Unit
 ) {
+    val dates = dateFormats()
     var menuExpanded by remember { mutableStateOf(false) }
     Card(
         modifier = Modifier
@@ -846,8 +919,11 @@ private fun DocumentCard(
                 Text(
                     listOfNotNull(
                         document.folderName,
-                        document.documentDate?.let { "Document: ${it.format(DISPLAY_DATE_FORMAT)}" }
-                            ?: formatDocumentDate(document.lastModified)?.let { "File: $it" }
+                        document.documentDate?.let {
+                            stringResource(R.string.document_date_line, dates.format(it))
+                        } ?: document.lastModified.takeIf { it > 0L }?.let {
+                            stringResource(R.string.file_date_line, dates.format(it))
+                        }
                     )
                         .joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
@@ -856,14 +932,14 @@ private fun DocumentCard(
             }
             Box {
                 IconButton(onClick = { menuExpanded = true }) {
-                    Icon(Icons.Default.MoreVert, "More options for ${document.name}")
+                    Icon(Icons.Default.MoreVert, stringResource(R.string.document_options, document.name))
                 }
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false }
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Open") },
+                        text = { Text(stringResource(R.string.open)) },
                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) },
                         onClick = {
                             menuExpanded = false
@@ -871,7 +947,7 @@ private fun DocumentCard(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Rename") },
+                        text = { Text(stringResource(R.string.rename)) },
                         leadingIcon = { Icon(Icons.Default.Edit, null) },
                         onClick = {
                             menuExpanded = false
@@ -879,7 +955,7 @@ private fun DocumentCard(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Edit details") },
+                        text = { Text(stringResource(R.string.edit_details)) },
                         leadingIcon = { Icon(Icons.Default.CalendarMonth, null) },
                         onClick = {
                             menuExpanded = false
@@ -887,7 +963,7 @@ private fun DocumentCard(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Delete") },
+                        text = { Text(stringResource(R.string.delete)) },
                         leadingIcon = { Icon(Icons.Default.Delete, null) },
                         onClick = {
                             menuExpanded = false
@@ -911,18 +987,18 @@ private fun DeleteDocumentDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onCancel() },
-        title = { Text("Delete document?") },
+        title = { Text(stringResource(R.string.delete_title)) },
         text = {
-            Text("Delete '${document.name}' permanently? This cannot be undone.")
+            Text(stringResource(R.string.delete_text, document.name))
         },
         confirmButton = {
             Button(onClick = onConfirm, enabled = !busy) {
-                Text("Delete")
+                Text(stringResource(R.string.delete))
             }
         },
         dismissButton = {
             TextButton(onClick = onCancel, enabled = !busy) {
-                Text("Cancel")
+                Text(stringResource(R.string.cancel))
             }
         }
     )
@@ -944,7 +1020,7 @@ private fun FolderContent(
             .padding(horizontal = 20.dp)
     ) {
         Text(
-            "Folders",
+            stringResource(R.string.folders),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(top = 16.dp, bottom = 12.dp)
@@ -957,12 +1033,12 @@ private fun FolderContent(
             OutlinedTextField(
                 value = newFolderName,
                 onValueChange = onNewFolderNameChange,
-                label = { Text("New folder") },
+                label = { Text(stringResource(R.string.new_folder)) },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
             IconButton(onClick = onCreateFolder, enabled = newFolderName.isNotBlank()) {
-                Icon(Icons.Default.Add, "Create folder")
+                Icon(Icons.Default.Add, stringResource(R.string.create_folder))
             }
         }
         LazyVerticalGrid(
@@ -997,7 +1073,7 @@ private fun FolderContent(
                                 IconButton(onClick = { menuExpanded = true }) {
                                     Icon(
                                         Icons.Default.MoreVert,
-                                        "More options for folder ${folder.name}"
+                                        stringResource(R.string.folder_options, folder.name)
                                     )
                                 }
                                 DropdownMenu(
@@ -1005,7 +1081,7 @@ private fun FolderContent(
                                     onDismissRequest = { menuExpanded = false }
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("Change color") },
+                                        text = { Text(stringResource(R.string.change_color)) },
                                         leadingIcon = { Icon(Icons.Default.Palette, null) },
                                         onClick = {
                                             menuExpanded = false
@@ -1022,7 +1098,14 @@ private fun FolderContent(
                             modifier = Modifier.padding(top = 14.dp)
                         )
                         Text(
-                            "$count ${if (count == 1) "document" else "documents"}",
+                            // Not a plural resource: Android would pick its form by the phone's language,
+                            // even where the texts fall back to English. It would write a number passed
+                            // as such in that language's digits, too.
+                            stringResource(
+                                if (count == 1) R.string.document_count_one
+                                else R.string.document_count_other,
+                                count.toString()
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1030,14 +1113,6 @@ private fun FolderContent(
                 }
             }
         }
-        Text(
-            "Version ${BuildConfig.VERSION_NAME}",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .padding(vertical = 8.dp)
-        )
     }
 
     folderForColor?.let { folder ->
@@ -1061,10 +1136,10 @@ private fun FolderColorDialog(
     var selectedColor by remember(folder) { mutableStateOf(folder.color) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Folder color") },
+        title = { Text(stringResource(R.string.folder_color)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Choose a color for '${folder.name}'.")
+                Text(stringResource(R.string.folder_color_text, folder.name))
                 FolderColor.entries.chunked(4).forEach { colors ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1072,6 +1147,7 @@ private fun FolderColorDialog(
                     ) {
                         colors.forEach { color ->
                             val accent = folderAccentColor(color)
+                            val label = stringResource(color.label)
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
@@ -1086,7 +1162,7 @@ private fun FolderColorDialog(
                                             )
                                         } else Modifier
                                     )
-                                    .semantics { contentDescription = color.label }
+                                    .semantics { contentDescription = label }
                                     .clickable { selectedColor = color }
                             )
                         }
@@ -1095,9 +1171,9 @@ private fun FolderColorDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onApply(selectedColor) }) { Text("Apply") }
+            Button(onClick = { onApply(selectedColor) }) { Text(stringResource(R.string.apply)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
 }
 
@@ -1125,6 +1201,7 @@ private fun DocumentNameDialog(
     onRenameDocument: (String) -> Unit,
     onCancelRename: () -> Unit
 ) {
+    val dates = dateFormats()
     val isNamingScan = state.pendingScanUri != null
     val isRenaming = state.documentBeingRenamed != null
     if (!isNamingScan && !isRenaming) return
@@ -1154,19 +1231,20 @@ private fun DocumentNameDialog(
                 if (isNamingScan) onCancelPendingScan() else onCancelRename()
             }
         },
-        title = { Text(if (isNamingScan) "Name scanned document" else "Rename document") },
+        title = { Text(stringResource(if (isNamingScan) R.string.name_scan_title else R.string.rename_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = documentName,
                     onValueChange = { typedName = it },
-                    label = { Text("PDF name") },
+                    label = { Text(stringResource(R.string.pdf_name)) },
                     singleLine = true,
                     enabled = !busy,
                     supportingText = {
                         Text(
-                            if (isRecognizingName) "Recognizing name…"
-                            else ".pdf is added automatically if omitted"
+                            stringResource(
+                                if (isRecognizingName) R.string.recognizing_name else R.string.pdf_name_hint
+                            )
                         )
                     }
                 )
@@ -1178,8 +1256,10 @@ private fun DocumentNameDialog(
                         Button(onClick = { datePickerOpen = true }, enabled = !busy) {
                             Icon(Icons.Default.CalendarMonth, null)
                             Text(
-                                documentDate?.format(DISPLAY_DATE_FORMAT)
-                                    ?: if (isRecognizingDate) "Recognizing date…" else "Set document date",
+                                documentDate?.let(dates::format) ?: stringResource(
+                                    if (isRecognizingDate) R.string.recognizing_date
+                                    else R.string.set_document_date
+                                ),
                                 modifier = Modifier.padding(start = 6.dp)
                             )
                         }
@@ -1187,12 +1267,12 @@ private fun DocumentNameDialog(
                             TextButton(
                                 onClick = { chooseDate(null) },
                                 enabled = !busy
-                            ) { Text("No date") }
+                            ) { Text(stringResource(R.string.no_date)) }
                         }
                     }
                 }
                 state.message?.let { message ->
-                    Text(message, color = MaterialTheme.colorScheme.error)
+                    Text(message.resolve(), color = MaterialTheme.colorScheme.error)
                 }
             }
         },
@@ -1203,13 +1283,13 @@ private fun DocumentNameDialog(
                     else onRenameDocument(documentName)
                 },
                 enabled = documentName.isNotBlank() && !busy
-            ) { Text(if (isNamingScan) "Save" else "Rename") }
+            ) { Text(stringResource(if (isNamingScan) R.string.save else R.string.rename)) }
         },
         dismissButton = {
             TextButton(
                 onClick = { if (isNamingScan) onCancelPendingScan() else onCancelRename() },
                 enabled = !busy
-            ) { Text("Cancel") }
+            ) { Text(stringResource(R.string.cancel)) }
         }
     )
 
@@ -1233,24 +1313,25 @@ private fun DocumentDetailsDialog(
     onCancel: () -> Unit
 ) {
     if (document == null) return
+    val dates = dateFormats()
     var documentDate by rememberSaveable(document.uri) { mutableStateOf(document.documentDate) }
     var datePickerOpen by rememberSaveable { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = { if (!busy) onCancel() },
-        title = { Text("Edit document details") },
+        title = { Text(stringResource(R.string.details_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(document.name, fontWeight = FontWeight.Medium)
                 document.createdAt?.let {
                     Text(
-                        "Added ${formatTimestamp(it)}",
+                        stringResource(R.string.added_on, dates.format(it)),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 document.updatedAt?.let {
                     Text(
-                        "Updated ${formatTimestamp(it)}",
+                        stringResource(R.string.updated_on, dates.format(it)),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -1261,7 +1342,8 @@ private fun DocumentDetailsDialog(
                 ) {
                     Icon(Icons.Default.CalendarMonth, null)
                     Text(
-                        documentDate?.format(DISPLAY_DATE_FORMAT) ?: "Set document date",
+                        documentDate?.let(dates::format)
+                            ?: stringResource(R.string.set_document_date),
                         modifier = Modifier.padding(start = 6.dp)
                     )
                 }
@@ -1273,7 +1355,7 @@ private fun DocumentDetailsDialog(
                     ) {
                         Icon(Icons.Default.Clear, contentDescription = null)
                         Text(
-                            "Clear document date",
+                            stringResource(R.string.clear_document_date),
                             modifier = Modifier.padding(start = 6.dp)
                         )
                     }
@@ -1282,11 +1364,11 @@ private fun DocumentDetailsDialog(
         },
         confirmButton = {
             Button(onClick = { onSave(documentDate) }, enabled = !busy) {
-                Text("Save")
+                Text(stringResource(R.string.save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel, enabled = !busy) { Text("Cancel") }
+            TextButton(onClick = onCancel, enabled = !busy) { Text(stringResource(R.string.cancel)) }
         }
     )
 
@@ -1309,9 +1391,23 @@ private fun SingleDatePickerDialog(
     onSelected: (LocalDate) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val pickerState = rememberDatePickerState(
-        initialSelectedDateMillis = initialDate.toUtcMillis()
-    )
+    val dates = dateFormats()
+    val pickerState = rememberDatePickerState(initialDate, dates.locale)
+    // The chosen date is written as everywhere else in the app.
+    val pickerFormatter = remember(dates) {
+        val default = DatePickerDefaults.dateFormatter()
+        object : DatePickerFormatter by default {
+            override fun formatDate(
+                dateMillis: Long?,
+                locale: CalendarLocale,
+                forContentDescription: Boolean
+            ): String? = if (forContentDescription) {
+                default.formatDate(dateMillis, locale, forContentDescription = true)
+            } else {
+                dateMillis?.let { dates.format(it.toUtcLocalDate()) }
+            }
+        }
+    }
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
@@ -1320,33 +1416,42 @@ private fun SingleDatePickerDialog(
                     pickerState.selectedDateMillis?.let { onSelected(it.toUtcLocalDate()) }
                 },
                 enabled = pickerState.selectedDateMillis != null
-            ) { Text("OK") }
+            ) { Text(stringResource(R.string.ok)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     ) {
-        DatePicker(state = pickerState)
+        DatePicker(state = pickerState, dateFormatter = pickerFormatter)
     }
 }
+
+/** Material's own version always takes the phone's language, even where the texts fall back to English. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun rememberDatePickerState(initialDate: LocalDate, locale: Locale): DatePickerState =
+    rememberSaveable(
+        saver = listSaver(
+            save = {
+                listOf(
+                    it.selectedDateMillis,
+                    it.displayedMonthMillis,
+                    it.displayMode == DisplayMode.Input
+                )
+            },
+            restore = { (selected, month, isInput) ->
+                DatePickerState(
+                    locale = locale,
+                    initialSelectedDateMillis = selected as Long?,
+                    initialDisplayedMonthMillis = month as Long?,
+                    initialDisplayMode = if (isInput == true) DisplayMode.Input else DisplayMode.Picker
+                )
+            }
+        )
+    ) {
+        DatePickerState(locale = locale, initialSelectedDateMillis = initialDate.toUtcMillis())
+    }
 
 private fun LocalDate.toUtcMillis(): Long =
     atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
 private fun Long.toUtcLocalDate(): LocalDate =
     Instant.ofEpochMilli(this).atZone(ZoneOffset.UTC).toLocalDate()
-
-private fun formatDocumentDate(timestamp: Long): String? {
-    if (timestamp <= 0L) return null
-    return DOCUMENT_DATE_FORMAT.format(
-        Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
-    )
-}
-
-private fun formatTimestamp(timestamp: Long): String =
-    DISPLAY_DATE_FORMAT.format(
-        Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
-    )
-
-private val DOCUMENT_DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy")
-private val DISPLAY_DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy")
-private val SHORT_DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy")
-private val MONTH_YEAR_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM yyyy")

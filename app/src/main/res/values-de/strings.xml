@@ -1,0 +1,160 @@
+<resources>
+    <string name="language_tag">de</string>
+    <string name="date_pattern">d. MMM yyyy</string>
+
+    <!-- App bar, tabs and archive -->
+    <string name="my_documents">Meine Dokumente</string>
+    <string name="archive">Archiv</string>
+    <string name="change_archive_location">Speicherort des Archivs ändern</string>
+    <string name="documents">Dokumente</string>
+    <string name="folders">Ordner</string>
+    <string name="scan">Scannen</string>
+    <string name="setup_title">Richte dein Archiv ein</string>
+    <string name="setup_text">Wähle ein Verzeichnis, das alle Ordner und PDFs des Archivs enthalten soll.</string>
+    <string name="setup_choose">Archivverzeichnis auswählen</string>
+    <string name="reconnect_title">Verbinde dein Archiv neu</string>
+    <string name="reconnect_text">Android erlaubt der App nicht mehr, das gewählte Verzeichnis zu lesen. Wähle dasselbe Verzeichnis noch einmal aus. Deine Ordner und PDFs wurden nicht gelöscht.</string>
+    <string name="reconnect_choose">Archiv neu verbinden</string>
+
+    <!-- Buttons used in several places -->
+    <string name="apply">Anwenden</string>
+    <string name="cancel">Abbrechen</string>
+    <string name="delete">Löschen</string>
+    <string name="ok">OK</string>
+    <string name="rename">Umbenennen</string>
+    <string name="save">Speichern</string>
+    <string name="back">Zurück</string>
+
+    <!-- Settings -->
+    <string name="settings">Einstellungen</string>
+    <string name="language">Sprache</string>
+    <string name="language_system">System</string>
+    <string name="version">Version %1$s</string>
+
+    <!-- Searching and sorting -->
+    <string name="search_placeholder">Titel und Ordner durchsuchen</string>
+    <string name="search_clear">Suche löschen</string>
+    <string name="filter_all">Alle</string>
+    <string name="filter_date">Datum</string>
+    <string name="filter_date_clear">Datum entfernen</string>
+    <string name="filter_date_label">%1$s: %2$s</string>
+    <string name="date_range">%1$s – %2$s</string>
+    <string name="no_documents">Hier sind noch keine Dokumente.</string>
+    <string name="no_matches">Keine Dokumente passen zu deinen Filtern.</string>
+    <string name="sort_file_newest">Datei: neueste</string>
+    <string name="sort_file_oldest">Datei: älteste</string>
+    <string name="sort_document_date_newest">Dokumentdatum: neueste</string>
+    <string name="sort_document_date_oldest">Dokumentdatum: älteste</string>
+    <string name="sort_added_newest">Hinzugefügt: neueste</string>
+    <string name="sort_added_oldest">Hinzugefügt: älteste</string>
+    <string name="sort_updated_newest">Geändert: neueste</string>
+    <string name="sort_updated_oldest">Geändert: älteste</string>
+    <string name="sort_name_ascending">Name A–Z</string>
+    <string name="sort_name_descending">Name Z–A</string>
+
+    <!-- Date filter -->
+    <string name="date_filter_title">Nach Datum filtern</string>
+    <string name="date_field">Datumsfeld</string>
+    <string name="date_field_document">Dokumentdatum</string>
+    <string name="date_field_added">Hinzugefügt</string>
+    <string name="date_field_updated">Geändert</string>
+    <string name="date_filter_month">Monat</string>
+    <string name="date_filter_custom_range">Eigener Zeitraum</string>
+    <string name="previous">Zurück</string>
+    <string name="next">Weiter</string>
+    <string name="date_from">Von</string>
+    <string name="date_through">Bis</string>
+    <string name="date_range_invalid">Das Enddatum darf nicht vor dem Startdatum liegen.</string>
+
+    <!-- Documents -->
+    <string name="document_date_line">Dokument: %1$s</string>
+    <string name="file_date_line">Datei: %1$s</string>
+    <string name="document_options">Weitere Optionen für %1$s</string>
+    <string name="open">Öffnen</string>
+    <string name="edit_details">Details bearbeiten</string>
+    <string name="delete_title">Dokument löschen?</string>
+    <string name="delete_text">„%1$s“ endgültig löschen? Das lässt sich nicht rückgängig machen.</string>
+    <string name="name_scan_title">Gescanntes Dokument benennen</string>
+    <string name="rename_title">Dokument umbenennen</string>
+    <string name="pdf_name">PDF-Name</string>
+    <string name="pdf_name_hint">.pdf wird automatisch ergänzt, wenn es fehlt</string>
+    <string name="recognizing_name">Name wird erkannt …</string>
+    <string name="recognizing_date">Datum wird erkannt …</string>
+    <string name="set_document_date">Dokumentdatum festlegen</string>
+    <string name="clear_document_date">Dokumentdatum entfernen</string>
+    <string name="no_date">Kein Datum</string>
+    <string name="details_title">Dokumentdetails bearbeiten</string>
+    <string name="added_on">Hinzugefügt: %1$s</string>
+    <string name="updated_on">Geändert: %1$s</string>
+
+    <!-- Folders -->
+    <string name="document_count_one">%1$s Dokument</string>
+    <string name="document_count_other">%1$s Dokumente</string>
+    <string name="new_folder">Neuer Ordner</string>
+    <string name="create_folder">Ordner erstellen</string>
+    <string name="folder_options">Weitere Optionen für den Ordner %1$s</string>
+    <string name="change_color">Farbe ändern</string>
+    <string name="folder_color">Ordnerfarbe</string>
+    <string name="folder_color_text">Wähle eine Farbe für „%1$s“.</string>
+    <string name="color_blue">Blau</string>
+    <string name="color_teal">Türkis</string>
+    <string name="color_green">Grün</string>
+    <string name="color_yellow">Gelb</string>
+    <string name="color_orange">Orange</string>
+    <string name="color_red">Rot</string>
+    <string name="color_purple">Lila</string>
+    <string name="color_pink">Rosa</string>
+
+    <!-- Messages -->
+    <string name="folder_ready">Ordner „%1$s“ ist bereit</string>
+    <string name="folder_color_updated">Ordnerfarbe geändert</string>
+    <string name="document_saved">Dokument gespeichert als %1$s</string>
+    <string name="document_renamed">Dokument umbenannt in %1$s</string>
+    <string name="document_deleted">Dokument gelöscht</string>
+    <string name="details_updated">Dokumentdetails geändert</string>
+    <string name="scan_cancelled">Scan abgebrochen</string>
+    <string name="scanner_opening">Scanner wird geöffnet …</string>
+    <string name="scan_needs_folder">Erstelle oder wähle vor dem Scannen einen Ordner</string>
+    <string name="save_needs_folder">Wähle vor dem Scannen einen Ordner</string>
+    <string name="no_pdf_viewer">Es ist keine App zum Anzeigen von PDFs installiert</string>
+    <string name="scanner_no_pdf">Der Scanner hat kein PDF geliefert</string>
+
+    <!-- What failed. The cause follows after a colon, see error_with_cause -->
+    <string name="failed_retain_access">Der Zugriff auf diesen Ordner konnte nicht dauerhaft gesichert werden</string>
+    <string name="failed_open_scanner">Der Scanner konnte nicht geöffnet werden</string>
+    <string name="failed_select_archive">Das Archiv konnte nicht ausgewählt werden</string>
+    <string name="failed_open_archive">Das Archiv konnte nicht geöffnet werden</string>
+    <string name="failed_create_folder">Der Ordner konnte nicht erstellt werden</string>
+    <string name="failed_open_folder">Der Ordner konnte nicht geöffnet werden</string>
+    <string name="failed_change_folder_color">Die Ordnerfarbe konnte nicht geändert werden</string>
+    <string name="failed_save_document">Das Dokument konnte nicht gespeichert werden</string>
+    <string name="failed_rename_document">Das Dokument konnte nicht umbenannt werden</string>
+    <string name="failed_update_details">Die Dokumentdetails konnten nicht geändert werden</string>
+    <string name="failed_delete_document">Das Dokument konnte nicht gelöscht werden</string>
+
+    <!-- Known causes -->
+    <string name="cause_permission_denied">Zugriff verweigert</string>
+    <string name="cause_unknown">unbekannter Fehler</string>
+    <string name="cause_document_name_empty">Der Dokumentname darf nicht leer sein</string>
+    <string name="cause_document_name_slash">Der Dokumentname darf weder / noch \\ enthalten</string>
+    <string name="cause_folder_name_empty">Der Ordnername darf nicht leer sein</string>
+    <string name="cause_folder_name_slash">Der Ordnername darf weder / noch \\ enthalten</string>
+    <string name="cause_folder_name_is_document">Es gibt bereits ein Dokument mit diesem Namen</string>
+    <string name="cause_folder_not_created">Der Speicheranbieter konnte den Ordner nicht erstellen</string>
+    <string name="cause_folder_gone">Den Ordner „%1$s“ gibt es nicht mehr</string>
+    <string name="cause_not_a_folder">„%1$s“ ist kein Ordner</string>
+    <string name="cause_name_taken">Es gibt bereits ein Dokument mit dem Namen „%1$s“</string>
+    <string name="cause_document_gone">Das Dokument gibt es nicht mehr</string>
+    <string name="cause_document_not_deleted">Der Speicheranbieter konnte das Dokument nicht löschen</string>
+    <string name="cause_pdf_not_created">Das PDF konnte im Ordner nicht angelegt werden</string>
+    <string name="cause_scan_not_readable">Das gescannte PDF konnte nicht geöffnet werden</string>
+    <string name="cause_pdf_not_writable">Das neue PDF konnte nicht beschrieben werden</string>
+    <string name="cause_metadata_missing">Die Angaben zum Dokument fehlen</string>
+    <string name="cause_metadata_not_indexed">Die Angaben zum Dokument konnten nicht gespeichert werden</string>
+    <string name="cause_access_lost">Android gewährt keinen Zugriff mehr auf dieses Archiv. Wähle dasselbe Verzeichnis noch einmal aus</string>
+    <string name="cause_archive_gone">Den Speicherort des Archivs gibt es nicht mehr</string>
+    <string name="cause_archive_unavailable">Das gewählte Archivverzeichnis ist nicht verfügbar</string>
+    <string name="cause_rename_unsupported">Dieser Speicheranbieter kann PDFs weder umbenennen noch als Ersatz neu anlegen</string>
+    <string name="cause_rename_copy_failed">Das PDF konnte beim Umbenennen nicht kopiert werden</string>
+    <string name="cause_rename_original_kept">Der Speicheranbieter kann das ursprüngliche PDF weder umbenennen noch löschen. Es ist unverändert geblieben</string>
+</resources>

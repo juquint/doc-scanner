@@ -2,6 +2,7 @@ package com.quint.docscanner
 
 import android.net.Uri
 import android.util.Log
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -42,7 +43,7 @@ data class ArchiveUiState(
     val searchFilter: DocumentSearchFilter = DocumentSearchFilter(),
     val archiveLoadFailed: Boolean = false,
     val isLoading: Boolean = true,
-    val message: String? = null
+    val message: UiText? = null
 ) {
     /** The name for the pending scan, given the [documentDate] that is now set in the dialog. */
     fun suggestedScanName(documentDate: LocalDate?): String = suggestName(
@@ -82,7 +83,7 @@ class ArchiveViewModel(
 
     fun selectArchiveRoot(uri: Uri) {
         viewModelScope.launch {
-            runOperation("Could not select archive") {
+            runOperation(R.string.failed_select_archive) {
                 repository.selectArchiveRoot(uri)
                 // Selecting the same URI does not make DataStore emit again. This explicit reload
                 // is also what makes reconnecting an expired Android folder grant work.
@@ -95,14 +96,14 @@ class ArchiveViewModel(
     fun createFolder(name: String) {
         val rootUri = uiState.rootUri ?: return
         viewModelScope.launch {
-            runOperation("Could not create folder") {
+            runOperation(R.string.failed_create_folder) {
                 val folder = repository.createFolder(rootUri, name)
                 val folders = repository.listFolders(rootUri)
                 uiState = uiState.copy(
                     folders = folders,
                     selectedFolder = folder,
                     documents = loadAllDocuments(rootUri, folders),
-                    message = "Folder '${folder.name}' ready"
+                    message = UiText(R.string.folder_ready, folder.name)
                 )
             }
         }
@@ -111,7 +112,7 @@ class ArchiveViewModel(
     fun selectFolder(folder: ArchiveFolder) {
         val rootUri = uiState.rootUri ?: return
         viewModelScope.launch {
-            runOperation("Could not open folder") {
+            runOperation(R.string.failed_open_folder) {
                 uiState = uiState.copy(
                     selectedFolder = folder,
                     searchFilter = uiState.searchFilter.copy(folderName = folder.name)
@@ -123,7 +124,7 @@ class ArchiveViewModel(
     fun updateFolderColor(folder: ArchiveFolder, color: FolderColor) {
         val rootUri = uiState.rootUri ?: return
         viewModelScope.launch {
-            runOperation("Could not change folder color") {
+            runOperation(R.string.failed_change_folder_color) {
                 repository.updateFolderColor(rootUri, folder, color)
                 val folders = repository.listFolders(rootUri)
                 uiState = uiState.copy(
@@ -131,7 +132,7 @@ class ArchiveViewModel(
                     selectedFolder = uiState.selectedFolder?.let { selected ->
                         folders.firstOrNull { it.name == selected.name }
                     },
-                    message = "Folder color updated"
+                    message = UiText(R.string.folder_color_updated)
                 )
             }
         }
@@ -168,12 +169,12 @@ class ArchiveViewModel(
         val folder = uiState.selectedFolder
         val sourceUri = uiState.pendingScanUri
         if (rootUri == null || folder == null || sourceUri == null) {
-            showMessage("Select a folder before scanning")
+            showMessage(UiText(R.string.save_needs_folder))
             return
         }
 
         viewModelScope.launch {
-            runOperation("Could not save document") {
+            runOperation(R.string.failed_save_document) {
                 val savedName = repository.savePdf(
                     sourceUri,
                     rootUri,
@@ -189,7 +190,7 @@ class ArchiveViewModel(
                     suggestedDocumentName = null,
                     recognizedDocument = RecognizedDocument(),
                     isRecognizing = false,
-                    message = "Document saved as $savedName"
+                    message = UiText(R.string.document_saved, savedName)
                 )
             }
         }
@@ -201,7 +202,8 @@ class ArchiveViewModel(
             pendingScanUri = null,
             suggestedDocumentName = null,
             recognizedDocument = RecognizedDocument(),
-            isRecognizing = false
+            isRecognizing = false,
+            message = null
         )
     }
 
@@ -223,20 +225,24 @@ class ArchiveViewModel(
             ?: return
 
         viewModelScope.launch {
-            runOperation("Could not rename document") {
+            runOperation(R.string.failed_rename_document) {
                 val renamedTo = repository.renameDocument(rootUri, folder, document, requestedName)
                 uiState = uiState.copy(
                     documents = loadAllDocuments(rootUri, uiState.folders),
                     documentBeingRenamed = null,
                     suggestedDocumentName = null,
-                    message = "Document renamed to $renamedTo"
+                    message = UiText(R.string.document_renamed, renamedTo)
                 )
             }
         }
     }
 
     fun cancelRename() {
-        uiState = uiState.copy(documentBeingRenamed = null, suggestedDocumentName = null)
+        uiState = uiState.copy(
+            documentBeingRenamed = null,
+            suggestedDocumentName = null,
+            message = null
+        )
     }
 
     fun beginEditDetails(document: ArchiveDocument) {
@@ -252,12 +258,12 @@ class ArchiveViewModel(
         val rootUri = uiState.rootUri ?: return
         val document = uiState.documentBeingEdited ?: return
         viewModelScope.launch {
-            runOperation("Could not update document details") {
+            runOperation(R.string.failed_update_details) {
                 repository.updateDocumentDate(rootUri, document, documentDate)
                 uiState = uiState.copy(
                     documents = loadAllDocuments(rootUri, uiState.folders),
                     documentBeingEdited = null,
-                    message = "Document details updated"
+                    message = UiText(R.string.details_updated)
                 )
             }
         }
@@ -299,19 +305,24 @@ class ArchiveViewModel(
             ?: return
 
         viewModelScope.launch {
-            runOperation("Could not delete document") {
+            runOperation(R.string.failed_delete_document) {
                 repository.deleteDocument(rootUri, folder, document)
                 uiState = uiState.copy(
                     documents = loadAllDocuments(rootUri, uiState.folders),
                     documentPendingDeletion = null,
-                    message = "Document deleted"
+                    message = UiText(R.string.document_deleted)
                 )
             }
         }
     }
 
-    fun showMessage(message: String) {
+    fun showMessage(message: UiText) {
         uiState = uiState.copy(message = message)
+    }
+
+    /** Forgets the message, or it would appear again when a change of language recreates the screen. */
+    fun messageShown() {
+        uiState = uiState.copy(message = null)
     }
 
     private suspend fun loadArchive(rootUri: Uri) {
@@ -343,24 +354,22 @@ class ArchiveViewModel(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            val detail = error.message?.takeIf(String::isNotBlank) ?: error.javaClass.simpleName
             uiState = uiState.copy(
                 isLoading = false,
                 archiveLoadFailed = true,
-                message = "Could not open archive: $detail"
+                message = failureText(R.string.failed_open_archive, error)
             )
         }
     }
 
-    private suspend fun runOperation(errorPrefix: String, block: suspend () -> Unit) {
+    private suspend fun runOperation(@StringRes whatFailed: Int, block: suspend () -> Unit) {
         uiState = uiState.copy(isLoading = true, message = null)
         try {
             block()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            val detail = error.message?.takeIf(String::isNotBlank) ?: error.javaClass.simpleName
-            uiState = uiState.copy(message = "$errorPrefix: $detail")
+            uiState = uiState.copy(message = failureText(whatFailed, error))
         } finally {
             uiState = uiState.copy(isLoading = false)
         }
