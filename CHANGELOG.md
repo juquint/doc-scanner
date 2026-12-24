@@ -4,6 +4,8 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+## 1.2.0 - 2026-12-24
+
 ### Neu
 
 - Nach dem Scannen erkennt die App, wann ein Dokument ausgestellt wurde, und trägt das als Dokumentdatum ein. Das passiert nur auf dem Handy, und du kannst das Datum vor dem Speichern ändern
