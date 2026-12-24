@@ -15,7 +15,7 @@ The day the sender issued a document. It is never the due date, the service peri
 _Avoid_: Scan date, creation date, file date
 
 **Sender**:
-The organisation or person who issued a document. It is never the recipient, nor a service provider that only mails or bills it on the sender's behalf.
+The organisation or person who issued a document. It is never the recipient. A service provider that mails or bills on someone's behalf counts only if the document shows no one else as its issuer.
 _Avoid_: Issuer, author, company
 
 **Kind**:
