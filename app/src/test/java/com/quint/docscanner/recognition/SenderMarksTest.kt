@@ -73,6 +73,22 @@ class SenderMarksTest {
     }
 
     @Test
+    fun `no part of an IBAN is a VAT ID`() {
+        assertVatIds("CZ12345678", "VAT: CZ12345678 IBAN: CZ65 0800 0000 1920 0014 5399")
+        assertVatIds("BE0123456789", "VAT BE 0123.456.789 IBAN BE68 5390 0754 7034 / VAT BE 0123 456 789")
+        listOf(
+            "VAT BE68 5390 0754 7034", "VAT PL61 1090 1014 0000 0712 1981 2874", "VAT: SK31 1200 0000 1987 4263 7541",
+            "VAT BE6853900754 7034",
+            // Misread, so the checksum does not help.
+            "VAT / IBAN: CZ65 0800 0000 1920 0014 5390", "VAT BE68 5390 0754 7O34", "VAT PL61 1090 1014 0000 07",
+            // It goes on in the next line.
+            "VAT PL61 1090 1014", "VAT BE68 5390 0754 BIC MUSTBEBB",
+            "USt-IdNr. / IBAN: DE89 3704 004 0532 0130 00", "USt-IdNr.: DE89 370 0044 0532 0130 00",
+            "USt-IdNr., IBAN DE893704004 40532013001", "IBAN: DE893704004"
+        ).forEach { assertVatIds(null, it) }
+    }
+
+    @Test
     fun `other numbers are no VAT ID`() {
         listOf(
             "Steuernummer 12/345/67890", "St.-Nr. 123456789", "Steuer-Nr. DE12/345/678", "DE1234567890",

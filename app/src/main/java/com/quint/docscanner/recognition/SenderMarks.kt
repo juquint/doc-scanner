@@ -36,11 +36,10 @@ fun findSenderMarks(lines: List<TextLine>, recognizedSender: String?): List<Send
 private fun vatIds(line: String): List<String> {
     val text = line.uppercase(Locale.ROOT)
     val german = GERMAN_VAT_ID.findAll(text).map { it.value.replace(WHITESPACE, "") }
-    // Others vary too much to tell them from an order number without a word before them.
-    val label = VAT_ID_LABEL.find(text)
-    val foreign = if (label == null) emptySequence() else
-        FOREIGN_VAT_ID.findAll(text, label.range.last + 1).map { it.value.replace(WHITESPACE, "") }
-    return (german + foreign).toList()
+    // Others vary too much to tell them from an order number, unless they follow their label directly.
+    val labelled = LABELLED_VAT_ID.findAll(text).map { it.groupValues[1].replace(WHITESPACE, "") }
+    val ibans = ibans(line)
+    return (german + labelled).filter { id -> ibans.none { it.startsWith(id) } }.toList()
 }
 
 private fun ibans(line: String): List<String> {
@@ -119,36 +118,53 @@ private fun isGluedWord(labels: List<String>): Boolean {
 
 private fun isCommonEnding(label: String?) = label?.lowercase(Locale.ROOT) in COMMON_ENDINGS
 
-private val GERMAN_VAT_ID = Regex("""(?<![\p{L}\d])DE\s?\d{3}\s?\d{3}\s?\d{3}(?!\d)""")
-private val VAT_ID_LABEL = Regex("""(?<!\p{L})(?:UST|UMSATZSTEUER|VAT|UID|MWST)""")
+private val GERMAN_VAT_ID = Regex("""(?<![\p{L}\d])(?<!IBAN[\s:.]{0,3})DE\s?\d{3}\s?\d{3}\s?\d{3}(?!\d)""")
 
 /**
- * How VAT IDs of the EU and the United Kingdom look. After the two letters of the country, "9" stands
- * for a digit, "X" for a letter, "*" for either. If there are several, the shorter one comes first, so that no number after it is included.
+ * How VAT IDs of the EU and the United Kingdom look: the country, then "9" for a digit, "X" for a
+ * letter and "*" for either.
  */
 private val VAT_ID_FORMATS = listOf(
-    "ATU99999999", "BE9999999999", "BG999999999", "BG9999999999", "CY99999999X", "CZ99999999", "CZ999999999",
-    "CZ9999999999", "DK99999999", "EE999999999", "EL999999999", "ES*9999999*", "FI99999999", "FR**999999999",
-    "GB999999999", "GB999999999999", "HR99999999999", "HU99999999", "IE9999999X", "IE9999999XX", "IE9X99999X",
-    "IT99999999999", "LT999999999", "LT999999999999", "LU99999999", "LV99999999999", "MT99999999",
-    "NL999999999B99", "PL9999999999", "PT999999999", "RO99999999", "RO999999999", "RO9999999999",
-    "SE999999999999", "SI99999999", "SK9999999999", "XI999999999", "XI999999999999"
+    "ATU 99999999", "BE 9999999999", "BG 999999999", "BG 9999999999", "CY 99999999X", "CZ 99999999", "CZ 999999999",
+    "CZ 9999999999", "DK 99999999", "EE 999999999", "EL 999999999", "ES X9999999*", "ES 99999999X", "FI 99999999",
+    "FR **999999999", "GB 999999999", "GB 999999999999", "HR 99999999999", "HU 99999999", "IE 9999999X",
+    "IE 9999999XX", "IE 9X99999X", "IT 99999999999", "LT 999999999", "LT 999999999999", "LU 99999999",
+    "LV 99999999999", "MT 99999999", "NL 999999999B99", "PL 9999999999", "PT 999999999", "RO 999999", "RO 9999999",
+    "RO 99999999", "RO 999999999", "RO 9999999999", "SE 999999999999", "SI 99999999", "SK 9999999999",
+    "XI 999999999", "XI 999999999999"
 )
 
-/** There may be a space anywhere, because every company groups its ID in its own way. */
-private val FOREIGN_VAT_ID = Regex(
-    VAT_ID_FORMATS.joinToString("|", """(?<![\p{L}\d])(?:""", """)(?![\p{L}\d])""") { format ->
-        val digits = format.drop(2).map {
-            when (it) {
-                '9' -> """\d"""
-                'X' -> "[A-Z]"
-                '*' -> """[A-Z\d]"""
-                else -> it.toString()
-            }
+private fun vatIdPattern(separator: String) = VAT_ID_FORMATS.joinToString("|", "(?:", ")") { format ->
+    val (country, characters) = format.split(' ')
+    country.chunked(2).joinToString("""\s?""") + """\s?""" + characters.map {
+        when (it) {
+            '9' -> """\d"""
+            'X' -> "[A-Z]"
+            '*' -> """[A-Z\d]"""
+            else -> it.toString()
         }
-        (listOf(format.take(2)) + digits).joinToString("""\s?""")
-    }
-)
+    }.joinToString(separator)
+}
+
+/**
+ * A word for the tax, then words like "Nr.", then the ID as group 1. With any other word between them,
+ * it could be an order number. Every company groups its ID in its own way. If it has spaces and another
+ * number follows, it is not clear where it ends, and it could also be the start of an IBAN. So could an
+ * ID in groups of four like an IBAN.
+ */
+private val LABELLED_VAT_ID = run {
+    val number = "(?:[IL1]D(?:ENT(?:IFI[KC]ATIONS?)?)?|N(?:R|O|UMMER|UMBER)|REG(?:ISTRATION)?)"
+    val tax = "(?:UST|UMSATZSTEUER|MWST)"
+    val space = """[\s.:/()°-]"""
+    val end = """(?![\p{L}\d])"""
+    val groupsOfFour = """[A-Z]{2}\s?\d\d(?:\s\d{4}){2}$end"""
+    val moreFollows = """\s+(?:[\p{L}\d]*\d|\p{L}$end)"""
+    Regex(
+        // The tax alone is also printed next to amounts: "inkl. MwSt."
+        """(?<!\p{L})(?:VAT|UID|$tax$space*$number)(?:$space|$tax|$number|VAT|UID|EU|EG)*""" +
+            """(?<![\p{L}\d])(${vatIdPattern("")}$end|(?!$groupsOfFour)${vatIdPattern("""\s?""")}$end(?!$moreFollows))"""
+    )
+}
 
 private val IBAN_START = Regex("""(?<![\p{L}\d])(?:IBAN)?([A-Z]{2})\s?\d\d""")
 
