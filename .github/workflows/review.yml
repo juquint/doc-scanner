@@ -34,6 +34,7 @@ jobs:
       pull-requests: read
     outputs:
       result: ${{ steps.claude.outputs.structured_output }}
+      usage: ${{ steps.usage.outputs.line }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -74,9 +75,28 @@ jobs:
             A PR that refers to no issue is still complete.
           # `default` denies every tool that is not listed here.
           claude_args: >-
+            --model opus
             --permission-mode default
             --allowedTools "Read,Grep,Glob,Agent,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git rev-parse:*),Bash(git merge-base:*),Bash(git grep:*),Bash(git ls-tree:*),Bash(gh pr view:*),Bash(gh issue view:*)"
             --json-schema '{"type":"object","properties":{"report":{"type":"string"},"complete":{"type":"boolean"}},"required":["report","complete"]}'
+      # The action keeps the token counts out of the log, and this file is gone after the job.
+      - name: Sum up the usage
+        id: usage
+        continue-on-error: true
+        env:
+          FILE: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          LINE=$(jq -r '
+            def k: if . < 1000 then "\(.)" else "\(. / 1000 | round)k" end;
+            map(select(.type == "result")) | last
+            | (.modelUsage | to_entries | map(
+                .value as $u
+                | ($u.inputTokens + $u.cacheReadInputTokens + $u.cacheCreationInputTokens) as $in
+                | "`\(.key)`: \($in | k) tokens in (\($u.cacheReadInputTokens | k) from cache), \($u.outputTokens | k) out"
+              ) | join("; "))
+              + " · $\(.total_cost_usd * 100 | round / 100) at API prices · \(.duration_ms / 1000 | round) s"
+          ' "$FILE")
+          echo "line=$LINE" >> "$GITHUB_OUTPUT"
 
   publish:
     name: Post the review
@@ -97,6 +117,7 @@ jobs:
       - name: Post the report
         env:
           RESULT: ${{ needs.review.outputs.result }}
+          USAGE: ${{ needs.review.outputs.usage }}
           COMMIT: ${{ github.event.pull_request.head.sha }}
         run: |
           REPORT=$(jq -r '.report // empty' <<< "$RESULT")
@@ -104,7 +125,7 @@ jobs:
             echo "::error::The review did not finish. See the job \"Review the change\"."
             exit 1
           fi
-          printf '# Review of %s\n\n%s\n' "$COMMIT" "$REPORT" > "$RUNNER_TEMP/review.md"
+          printf '# Review of %s\n\n%s\n\n---\nUsage: %s\n' "$COMMIT" "$REPORT" "${USAGE:-unknown}" > "$RUNNER_TEMP/review.md"
           gh pr comment "$PR" --repo "$REPO" --body-file "$RUNNER_TEMP/review.md"
           if [ "$(jq -r '.complete' <<< "$RESULT")" != true ]; then
             echo "::error::The review is incomplete. The top of the report says what is missing."
