@@ -13,7 +13,9 @@ import com.quint.docscanner.data.ArchiveDataSource
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.FolderColor
-import com.quint.docscanner.recognition.DocumentDateRecognizer
+import com.quint.docscanner.data.suggestName
+import com.quint.docscanner.recognition.DocumentRecognizer
+import com.quint.docscanner.recognition.RecognizedDocument
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
@@ -32,26 +34,36 @@ data class ArchiveUiState(
     val documentBeingRenamed: ArchiveDocument? = null,
     val documentBeingEdited: ArchiveDocument? = null,
     val documentPendingDeletion: ArchiveDocument? = null,
+    /** The current name when renaming, the time of the scan when naming a new one. */
     val suggestedDocumentName: String? = null,
-    /** The date recognised on the pending scan. Null while recognising and when there is none. */
-    val pendingDocumentDate: LocalDate? = null,
-    val isRecognizingDate: Boolean = false,
+    /** What was recognised on the pending scan. Empty while recognising. */
+    val recognizedDocument: RecognizedDocument = RecognizedDocument(),
+    val isRecognizing: Boolean = false,
     val searchFilter: DocumentSearchFilter = DocumentSearchFilter(),
     val archiveLoadFailed: Boolean = false,
     val isLoading: Boolean = true,
     val message: String? = null
-)
+) {
+    /** The name for the pending scan, given the [documentDate] that is now set in the dialog. */
+    fun suggestedScanName(documentDate: LocalDate?): String = suggestName(
+        documentDate = documentDate,
+        kind = recognizedDocument.kind,
+        sender = recognizedDocument.sender,
+        fallback = suggestedDocumentName.orEmpty(),
+        takenNames = documents.filter { it.folderName == selectedFolder?.name }.map { it.name }
+    )
+}
 
 class ArchiveViewModel(
     private val repository: ArchiveDataSource,
-    private val dateRecognizer: DocumentDateRecognizer,
+    private val documentRecognizer: DocumentRecognizer,
     private val currentTime: () -> LocalDateTime = LocalDateTime::now
 ) : ViewModel() {
 
     var uiState by mutableStateOf(ArchiveUiState())
         private set
 
-    private var dateRecognition: Job? = null
+    private var recognition: Job? = null
 
     init {
         viewModelScope.launch {
@@ -125,29 +137,29 @@ class ArchiveViewModel(
         }
     }
 
-    /** [pages] are images of the scanned pages, used only to recognise the document date. */
+    /** [pages] are images of the scanned pages, used only to recognise what the document is. */
     fun prepareScannedPdf(sourceUri: Uri, pages: List<Uri>) {
-        dateRecognition?.cancel()
+        recognition?.cancel()
         uiState = uiState.copy(
             pendingScanUri = sourceUri,
             documentBeingRenamed = null,
             documentBeingEdited = null,
             suggestedDocumentName = "${FILE_NAME_FORMAT.format(currentTime())}_document.pdf",
-            pendingDocumentDate = null,
-            isRecognizingDate = true,
+            recognizedDocument = RecognizedDocument(),
+            isRecognizing = true,
             message = null
         )
-        dateRecognition = viewModelScope.launch {
-            val date = try {
-                dateRecognizer.recognize(pages)
+        recognition = viewModelScope.launch {
+            val recognized = try {
+                documentRecognizer.recognize(pages)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                // The user can still set the date by hand, so this is not worth a message.
-                Log.w(TAG, "Could not recognise the document date", error)
-                null
+                // The user can still name and date the scan by hand, so this is not worth a message.
+                Log.w(TAG, "Could not recognise the document", error)
+                RecognizedDocument()
             }
-            uiState = uiState.copy(pendingDocumentDate = date, isRecognizingDate = false)
+            uiState = uiState.copy(recognizedDocument = recognized, isRecognizing = false)
         }
     }
 
@@ -170,13 +182,13 @@ class ArchiveViewModel(
                     documentDate
                 )
                 val documents = loadAllDocuments(rootUri, uiState.folders)
-                dateRecognition?.cancel()
+                recognition?.cancel()
                 uiState = uiState.copy(
                     documents = documents,
                     pendingScanUri = null,
                     suggestedDocumentName = null,
-                    pendingDocumentDate = null,
-                    isRecognizingDate = false,
+                    recognizedDocument = RecognizedDocument(),
+                    isRecognizing = false,
                     message = "Document saved as $savedName"
                 )
             }
@@ -184,12 +196,12 @@ class ArchiveViewModel(
     }
 
     fun cancelPendingScan() {
-        dateRecognition?.cancel()
+        recognition?.cancel()
         uiState = uiState.copy(
             pendingScanUri = null,
             suggestedDocumentName = null,
-            pendingDocumentDate = null,
-            isRecognizingDate = false
+            recognizedDocument = RecognizedDocument(),
+            isRecognizing = false
         )
     }
 
@@ -310,12 +322,18 @@ class ArchiveViewModel(
             val selected = uiState.selectedFolder
                 ?.let { current -> folders.find { it.name == current.name } }
                 ?: folders.firstOrNull()
-            uiState = ArchiveUiState(
+            val rootName = repository.rootName(rootUri)
+            val documents = loadAllDocuments(rootUri, folders)
+            // Read the state only now: a scan may have returned while the archive was loading.
+            uiState = uiState.copy(
                 rootUri = rootUri,
-                rootName = repository.rootName(rootUri),
+                rootName = rootName,
                 folders = folders,
                 selectedFolder = selected,
-                documents = loadAllDocuments(rootUri, folders),
+                documents = documents,
+                documentBeingRenamed = null,
+                documentBeingEdited = null,
+                documentPendingDeletion = null,
                 searchFilter = currentSearchFilter.copy(
                     folderName = currentSearchFilter.folderName
                         ?.takeIf { name -> folders.any { it.name == name } }
@@ -366,14 +384,14 @@ class ArchiveViewModel(
 
     class Factory(
         private val repository: ArchiveDataSource,
-        private val dateRecognizer: DocumentDateRecognizer
+        private val documentRecognizer: DocumentRecognizer
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             require(modelClass.isAssignableFrom(ArchiveViewModel::class.java)) {
                 "Unknown ViewModel class: ${modelClass.name}"
             }
-            return ArchiveViewModel(repository, dateRecognizer) as T
+            return ArchiveViewModel(repository, documentRecognizer) as T
         }
     }
 }

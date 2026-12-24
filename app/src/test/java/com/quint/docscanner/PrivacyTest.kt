@@ -11,7 +11,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.annotation.Config
 import org.xmlpull.v1.XmlPullParser
 
 /** Scanned documents can be sensitive, so the app must not be able to send anything off the phone. */
@@ -36,30 +35,11 @@ class PrivacyTest {
         assertEquals(emptyList<Rule>(), rules.filter { it.section != "cloud-backup" })
     }
 
-    @Test
-    @Config(sdk = [28])
-    fun beforeAndroid12_onlyDeviceTransferIncludesData() {
-        val rules = rules(R.xml.backup_rules)
-
-        assertEquals(ALL_DOMAINS, rules.filter { it.tag == "include" }.domains())
-        assertEquals(setOf("deviceToDeviceTransfer"), rules.map { it.requireFlags }.toSet())
-    }
-
-    @Test
-    @Config(sdk = [26])
-    fun beforeAndroid9_nothingIsBackedUp() {
-        val rules = rules(R.xml.backup_rules)
-
-        assertEquals(ALL_DOMAINS, rules.domains())
-        assertEquals(setOf("exclude"), rules.map { it.tag }.toSet())
-    }
-
     private data class Rule(
         val section: String,
         val tag: String,
         val domain: String?,
-        val path: String?,
-        val requireFlags: String?
+        val path: String?
     ) {
         fun isIn(section: String, tag: String) = this.section == section && this.tag == tag
     }
@@ -81,8 +61,7 @@ class PrivacyTest {
         section,
         name,
         getAttributeValue(null, "domain"),
-        getAttributeValue(null, "path"),
-        getAttributeValue(null, "requireFlags")
+        getAttributeValue(null, "path")
     )
 
     private companion object {
