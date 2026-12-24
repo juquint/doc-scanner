@@ -7,12 +7,11 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 ### Neu
 
 - Nach dem Scannen gibt es eigene Felder für Dokumentdatum, Art und Absender. Die App füllt sie mit dem, was sie erkennt, und du kannst jedes einzeln ändern oder leeren. Der Name setzt sich daraus zusammen. Gibst du einen eigenen Namen ein, bleibt er, bis du ihn zurücksetzt
-- Datum, Art und Absender werden mit dem Dokument gespeichert, auch wenn du es umbenennst. Bei deinen bisherigen Dokumenten sind Art und Absender leer
-- Unter „Details bearbeiten“ kannst du jetzt neben dem Dokumentdatum auch Art und Absender ansehen, ändern und leeren, zum Beispiel um ältere Dokumente zu ergänzen. Der Dateiname bleibt dabei gleich
-- Die Felder für Art und Absender bieten eine Auswahl an, die beim Tippen kürzer wird: die üblichen Arten und alles, was du bei deinen Dokumenten schon verwendest. Du kannst weiterhin auch etwas anderes eingeben. Groß- und Kleinschreibung übernimmt die App vom vorhandenen Eintrag
-- Die App lernt Absender: Trägst du nach dem Scannen einen Absender ein oder korrigierst ihn, schlägt sie ihn beim nächsten Dokument mit derselben USt-IdNr., IBAN oder Webadresse selbst vor. Unter dem Feld steht, woran sie ihn erkannt hat, oder dass du den Vorschlag prüfen solltest. Alles Gelernte bleibt auf dem Handy und außerhalb von Cloud-Backups
-- Ersetzt du einen gelernten Absender, den die App vorschlägt, unterscheidet sie zwei Fälle: Passt alles, woran sie ihn erkennt, auch zu diesem Dokument, benennt sie ihn um. Sonst merkt sie sich beide und achtet nicht mehr auf das, was beide gemeinsam haben, zum Beispiel deine eigene IBAN auf einer Lastschrift. Schon gespeicherte Dokumente behalten ihren Absender
-- In den Einstellungen siehst du unter „Gelernte Absender“, welche Absender die App gelernt hat und woran sie sie erkennt. Falsche kannst du dort löschen. Deine Dokumente bleiben dabei unverändert
+- Die Felder für Art und Absender bieten eine Auswahl an, die beim Tippen kürzer wird: die üblichen Arten und alles, was du schon verwendet hast. Du kannst auch etwas anderes eingeben
+- Datum, Art und Absender werden mit dem Dokument gespeichert. Unter „Details bearbeiten“ kannst du sie ändern und bei älteren Dokumenten Art und Absender ergänzen. Der Dateiname bleibt dabei gleich
+- Die App lernt Absender: Trägst du nach dem Scannen einen Absender ein oder korrigierst ihn, schlägt sie ihn beim nächsten Dokument von dort selbst vor. Sie erkennt ihn zum Beispiel an USt-IdNr., IBAN oder Webadresse. Unter dem Feld steht, woran sie ihn erkannt hat oder dass du den Vorschlag prüfen solltest
+- Lag die App mit einem gelernten Absender falsch, korrigiere ihn einfach nach dem Scannen: Sie benennt ihn um oder merkt sich beide. Auch deine eigene IBAN auf einer Lastschrift führt sie dann nicht mehr in die Irre
+- In den Einstellungen siehst du unter „Gelernte Absender“, was die App gelernt hat, und kannst Falsches löschen. Deine Dokumente bleiben dabei unverändert. Alles Gelernte bleibt auf dem Handy und außerhalb von Cloud-Backups
 - In den Einstellungen kannst du unter „Darstellung“ wählen, ob die App hell oder dunkel ist. Ohne Auswahl richtet sie sich weiter nach deinem Handy
 
 ### Behoben
