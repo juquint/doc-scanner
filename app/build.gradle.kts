@@ -28,7 +28,7 @@ android {
 
     defaultConfig {
         applicationId = "com.quint.docscanner"
-        minSdk = 26
+        minSdk = 33
         targetSdk = 37
         versionCode = appVersion?.let(::versionCodeOf) ?: 1
         versionName = appVersion ?: "dev"

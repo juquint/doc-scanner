@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-   Android 12 and later. Document and folder names can be sensitive, so nothing goes to the cloud.
+   Document and folder names can be sensitive, so nothing goes to the cloud.
    There is no device-transfer section on purpose: without one, a new phone receives everything.
 -->
 <data-extraction-rules>

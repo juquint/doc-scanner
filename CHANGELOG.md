@@ -13,7 +13,8 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 - Erkennt die App nach dem Scannen kein Datum, bleibt das Dokumentdatum leer. Bisher stand dort das heutige Datum
 - Die App ist durch die Texterkennung etwa 20 MB größer
 - Die App hat keinen Internetzugriff mehr und kann deine Dokumente nirgendwohin senden
-- Dokumentnamen, Dokumentdaten und Ordnerfarben landen nicht mehr im Google-Cloud-Backup. Bei der direkten Übertragung auf ein neues Handy ziehen sie ab Android 9 weiterhin mit um
+- Dokumentnamen, Dokumentdaten und Ordnerfarben landen nicht mehr im Google-Cloud-Backup. Bei der direkten Übertragung auf ein neues Handy ziehen sie weiterhin mit um
+- Die App braucht jetzt mindestens Android 13. Auf älteren Handys lässt sich diese Version nicht installieren
 
 ## 1.1.0 - 2026-12-23
 
