@@ -38,5 +38,5 @@ class SuggestedNameTest {
     }
 
     private fun suggest(date: LocalDate?, kind: String?, sender: String?, vararg taken: String) =
-        suggestName(date, kind, sender, "scan.pdf", taken.toList())
+        suggestName(DocumentDetails(date, kind, sender), "scan.pdf", taken.toList())
 }

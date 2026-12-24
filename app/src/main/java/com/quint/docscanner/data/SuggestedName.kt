@@ -1,24 +1,20 @@
 package com.quint.docscanner.data
 
-import java.time.LocalDate
-
 /**
- * The name for a new scan, made of the parts that are known. Without any, it is [fallback]. Gets a
- * number if one of [takenNames] is already called that.
+ * The name for a new scan, made of the [details] that are known. Without any, it is [fallback]. Gets
+ * a number if one of [takenNames] is already called that.
  */
 fun suggestName(
-    documentDate: LocalDate?,
-    kind: String?,
-    sender: String?,
+    details: DocumentDetails,
     fallback: String,
     takenNames: Collection<String>
 ): String {
-    val content = listOfNotNull(kind, sender)
+    val content = listOfNotNull(details.kind, details.sender)
         .map { it.withoutForbiddenCharacters() }
         .filter { it.isNotEmpty() }
-    if (documentDate == null && content.isEmpty()) return fallback
+    if (details.date == null && content.isEmpty()) return fallback
     // LocalDate prints as yyyy-MM-dd.
-    val name = (listOfNotNull(documentDate?.toString()) + content.ifEmpty { listOf("Dokument") })
+    val name = (listOfNotNull(details.date?.toString()) + content.ifEmpty { listOf("Dokument") })
         .joinToString(" ")
     return (sequenceOf(name) + generateSequence(2) { it + 1 }.map { "$name ($it)" }).first { candidate ->
         val fileName = DocumentNamePolicy.normalizePdfName(candidate)

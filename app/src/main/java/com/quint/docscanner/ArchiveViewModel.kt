@@ -63,9 +63,7 @@ data class ArchiveUiState(
 
     /** The name for the pending scan, made from the [details] that are now in the dialog. */
     fun suggestedScanName(details: DocumentDetails): String = suggestName(
-        documentDate = details.date,
-        kind = details.kind,
-        sender = details.sender,
+        details = details,
         fallback = suggestedDocumentName.orEmpty(),
         takenNames = documents.filter { it.folderName == selectedFolder?.name }.map { it.name }
     )
