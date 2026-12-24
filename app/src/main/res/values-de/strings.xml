@@ -88,8 +88,8 @@
     <string name="updated_on">Geändert: %1$s</string>
 
     <!-- Folders -->
-    <string name="document_count_one">%1$d Dokument</string>
-    <string name="document_count_other">%1$d Dokumente</string>
+    <string name="document_count_one">%1$s Dokument</string>
+    <string name="document_count_other">%1$s Dokumente</string>
     <string name="new_folder">Neuer Ordner</string>
     <string name="create_folder">Ordner erstellen</string>
     <string name="folder_options">Weitere Optionen für den Ordner %1$s</string>

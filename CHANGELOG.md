@@ -13,6 +13,10 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 - Der Tab „Library“ heißt jetzt „Dokumente“
 - Die installierte Version steht jetzt in den Einstellungen statt im Tab „Ordner“
 
+### Behoben
+
+- Die App stürzt nicht mehr ab, wenn du das Handy drehst, während sich der Scanner öffnet
+
 ## 1.2.0 - 2026-12-24
 
 ### Neu

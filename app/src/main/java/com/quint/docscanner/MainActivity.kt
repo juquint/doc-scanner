@@ -237,7 +237,11 @@ class MainActivity : ComponentActivity() {
         scanner.getStartScanIntent(this)
             .addOnSuccessListener { intentSender ->
                 // Recreated meanwhile, for example by a change of language. Launching would crash.
-                if (isDestroyed) return@addOnSuccessListener
+                if (isDestroyed) {
+                    // Replaces "Opening scanner…", which the new screen would go on showing.
+                    archiveViewModel.showMessage(UiText(R.string.scan_cancelled))
+                    return@addOnSuccessListener
+                }
                 scannerLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
             }
             .addOnFailureListener { error ->
@@ -1095,11 +1099,12 @@ private fun FolderContent(
                         )
                         Text(
                             // Not a plural resource: Android would pick its form by the phone's language,
-                            // even where the texts fall back to English.
+                            // even where the texts fall back to English. It would write a number passed
+                            // as such in that language's digits, too.
                             stringResource(
                                 if (count == 1) R.string.document_count_one
                                 else R.string.document_count_other,
-                                count
+                                count.toString()
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

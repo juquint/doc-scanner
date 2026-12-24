@@ -483,6 +483,16 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText("0 documents").assertIsDisplayed()
     }
 
+    @Test
+    @Config(qualifiers = "+ar-rEG")
+    fun onAnArabicPhone_countsUseTheDigitsOfTheEnglishTexts() {
+        composeRule.setContent {
+            DocScannerTheme { TestArchiveScreen(state = stateWithDates()) }
+        }
+        composeRule.onNodeWithText("Folders").performClick()
+        composeRule.onNodeWithText("1 document").assertIsDisplayed()
+    }
+
     private fun stateWithDates() = populatedState().copy(
         folders = listOf(ArchiveFolder("Insurance"), ArchiveFolder("Taxes")),
         documents = listOf(
