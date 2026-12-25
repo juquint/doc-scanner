@@ -59,6 +59,9 @@ interface BackupDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putDocuments(documents: List<BackedUpDocumentEntity>)
 
+    @Query("DELETE FROM backed_up_document WHERE locationUri = :locationUri AND documentId = :documentId")
+    suspend fun deleteDocument(locationUri: String, documentId: Long)
+
     @Query("DELETE FROM backed_up_document WHERE locationUri = :locationUri")
     suspend fun deleteDocuments(locationUri: String)
 

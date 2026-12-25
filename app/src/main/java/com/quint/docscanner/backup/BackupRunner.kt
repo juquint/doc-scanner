@@ -1,8 +1,6 @@
 package com.quint.docscanner.backup
 
-import android.content.ContentResolver
 import android.content.Context
-import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
 import androidx.core.net.toUri
@@ -16,9 +14,11 @@ import com.quint.docscanner.data.BackupLocationEntity
 import com.quint.docscanner.data.DocumentMetadataEntity
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.FolderMetadataEntity
+import com.quint.docscanner.data.hasLastingAccess
 import com.quint.docscanner.data.listEntriesIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
@@ -34,10 +34,7 @@ import java.time.LocalDate
  * Brings the backup location up to date with the archive. It reads the documents the app knows from
  * its database, so an archive that cannot be read never looks like one without documents.
  */
-class BackupRunner(
-    context: Context,
-    private val currentTimeMillis: () -> Long = System::currentTimeMillis
-) {
+class BackupRunner(context: Context) {
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
     private val database = ArchiveDatabase.getInstance(appContext)
@@ -50,32 +47,41 @@ class BackupRunner(
         oneAtATime.withLock {
             val archiveUri = archiveRootUri.first()?.toString()
             val location = archiveUri?.let { backupDao.location(it) }
-            location == null || run(location)
+            location == null || !identity.owns(location) || run(location)
         }
     }
 
     private suspend fun run(location: BackupLocationEntity): Boolean {
+        val storage = BackupStorage(resolver, location.locationUri.toUri())
         val problem = try {
-            Run(location).backUp()
+            Run(location, storage).backUp()
             null
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             // Only the types are logged, because messages can contain names of documents.
             Log.w(TAG, "Backup incomplete: ${error.javaClass.simpleName}, ${error.cause?.javaClass?.simpleName}")
-            (error as? BackupException)?.problem ?: BackupProblem.NOT_REACHABLE
+            (error as? BackupException)?.problem ?: storage.whyItFailed()
         }
         if (problem == null) {
-            backupDao.setSuccess(location.archiveUri, location.locationUri, currentTimeMillis())
+            backupDao.setSuccess(location.archiveUri, location.locationUri, System.currentTimeMillis())
         } else {
             backupDao.setProblem(location.archiveUri, location.locationUri, problem.name)
         }
         return problem == null
     }
 
-    private inner class Run(private val location: BackupLocationEntity) {
-        private val storage = BackupStorage(resolver, location.locationUri.toUri())
-        private val backupId = identity.idFor(location.archiveUri)
+    private suspend fun BackupStorage.whyItFailed(): BackupProblem = try {
+        checkReachable()
+        BackupProblem.NOT_WRITABLE
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        BackupProblem.NOT_REACHABLE
+    }
+
+    private inner class Run(private val location: BackupLocationEntity, private val storage: BackupStorage) {
+        private val backupId = location.backupId
         private val copies = mutableMapOf<Long, BackedUpDocumentEntity>()
         private var savedData: BackupData? = null
 
@@ -87,6 +93,7 @@ class BackupRunner(
             if (savedData != null && savedData?.backupId != backupId) {
                 throw BackupException(BackupProblem.OTHER_BACKUP)
             }
+            storage.finishData()
             // Read once. What changes from here on starts another run.
             val folderColors = database.folderMetadataDao().listForArchive(location.archiveUri)
             val documents = database.documentMetadataDao().listForArchive(location.archiveUri).sortedBy { it.id }
@@ -137,7 +144,7 @@ class BackupRunner(
             }
             if (!listing.isComplete) throw BackupException(BackupProblem.ARCHIVE_UNAVAILABLE)
             return listing.entries.filter { it.isDirectory }.map { it.name }.sorted().map { name ->
-                BackupFolder(name, FolderColor.entries.find { it.name == colorOf[name] } ?: FolderColor.BLUE)
+                BackupFolder(name, FolderColor.of(colorOf[name]))
             }
         }
 
@@ -150,13 +157,28 @@ class BackupRunner(
 
         private suspend fun upload(document: DocumentMetadataEntity) {
             open(document).use { source ->
-                val planned = plan(document)
+                val existing = copies[document.id]
+                val planned = plan(document, existing)
+                var isPlanStored = false
                 var size = 0L
-                val file = storage.write(
-                    planned.path,
-                    // A file system that ignores case cannot hold both names at once.
-                    replacing = planned.previousPath?.takeIf { it.equals(planned.path, ignoreCase = true) }
-                ) { output -> source.copyWhileActive(output).also { size = it } }
+                val file = try {
+                    storage.write(
+                        planned.path,
+                        // A file system that ignores case cannot hold both names at once.
+                        replacing = planned.previousPath?.takeIf { it.equals(planned.path, ignoreCase = true) },
+                        beforePublishing = {
+                            existing?.let { deleteSuperseded(it, planned) }
+                            // If the app is stopped from here on, the next run knows a file at that
+                            // path as its own and may replace it.
+                            putCopy(planned)
+                            isPlanStored = true
+                        }
+                    ) { output -> source.copyWhileActive(output).also { size = it } }
+                } catch (error: Exception) {
+                    // Without a file there, the path is free for one of the user's own again.
+                    if (isPlanStored) withContext(NonCancellable) { withdraw(planned, existing) }
+                    throw error
+                }
                 putCopy(
                     planned.copy(
                         path = "${folderOf(planned.path)}/${file.name}",
@@ -164,6 +186,17 @@ class BackupRunner(
                         isComplete = true
                     )
                 )
+            }
+        }
+
+        private suspend fun withdraw(planned: BackedUpDocumentEntity, existing: BackedUpDocumentEntity?) {
+            if (runCatching { storage.isMissing(planned.path) }.getOrDefault(false)) {
+                if (existing != null) {
+                    putCopy(existing)
+                } else {
+                    backupDao.deleteDocument(planned.locationUri, planned.documentId)
+                    copies -= planned.documentId
+                }
             }
         }
 
@@ -177,42 +210,40 @@ class BackupRunner(
             throw error
         }
 
-        /**
-         * Chooses where the copy goes and stores that before anything is written. If the app is stopped
-         * after that, the next run knows a file at that path as its own and may replace it.
-         */
-        private suspend fun plan(document: DocumentMetadataEntity): BackedUpDocumentEntity {
-            val existing = copies[document.id]
+        /** Chooses where the new copy goes, and keeps in mind the good one that it will replace. */
+        private suspend fun plan(
+            document: DocumentMetadataEntity,
+            existing: BackedUpDocumentEntity?
+        ): BackedUpDocumentEntity {
             val folder = copies.values.firstOrNull { it.folderName == document.folderName }
                 ?.let { folderOf(it.path) }
                 .let { storage.ensureFolder(it ?: document.folderName) }
 
-            var path = existing?.path
-            var previousPath = existing?.previousPath
             val keepsPath = existing != null && folderOf(existing.path) == folder &&
                 existing.folderName == document.folderName && existing.name == document.name
-            if (!keepsPath) {
-                if (existing != null) {
-                    if (existing.isComplete) {
-                        existing.previousPath?.let { storage.delete(it) }
-                        previousPath = existing.path
-                    } else {
-                        storage.delete(existing.path)
-                    }
-                }
-                path = "$folder/${uniqueName(document.name, takenNames(folder, document.id, previousPath))}"
-            }
+            val previousPath =
+                if (keepsPath || existing?.isComplete != true) existing?.previousPath else existing.path
+            val path =
+                if (keepsPath) existing.path
+                else "$folder/${uniqueName(document.name, takenNames(folder, document.id, previousPath))}"
             return BackedUpDocumentEntity(
                 locationUri = location.locationUri,
                 documentId = document.id,
                 folderName = document.folderName,
                 name = document.name,
                 sourceModifiedAt = document.fileLastModifiedAt,
-                path = path!!,
+                path = path,
                 size = 0,
                 isComplete = false,
                 previousPath = previousPath.takeIf { it != path }
-            ).also { putCopy(it) }
+            )
+        }
+
+        /** Deletes the copies of [existing] that [planned] no longer remembers. */
+        private suspend fun deleteSuperseded(existing: BackedUpDocumentEntity, planned: BackedUpDocumentEntity) {
+            listOfNotNull(existing.path, existing.previousPath)
+                .filter { it != planned.path && it != planned.previousPath }
+                .forEach { storage.delete(it) }
         }
 
         /** Names of the user's own files and of other documents' copies. */
@@ -236,7 +267,7 @@ class BackupRunner(
             val entries = documents.mapNotNull { document -> copies[document.id]?.let { entryFor(document, it) } }
             val data = BackupData(backupId, folders, entries)
             if (data != savedData) {
-                storage.writeData(data, Instant.ofEpochMilli(currentTimeMillis()))
+                storage.writeData(data, Instant.now())
                 savedData = data
             }
             val savedAt = documents.associate { it.id to it.updatedAt }
@@ -253,6 +284,7 @@ class BackupRunner(
             val file = listOfNotNull(copy.path, copy.previousPath).firstNotNullOfOrNull { path ->
                 storage.find(path)?.let { path to (it.size ?: copy.size) }
             } ?: return null
+            val isCurrent = copy.holdsFileOf(document)
             return BackupDocument(
                 id = document.id,
                 folder = document.folderName,
@@ -264,7 +296,8 @@ class BackupRunner(
                 sender = document.sender,
                 addedAt = document.createdAt,
                 updatedAt = document.updatedAt,
-                fileModifiedAt = copy.sourceModifiedAt
+                fileModifiedAt = copy.sourceModifiedAt.takeIf { isCurrent },
+                isOutdated = !isCurrent
             )
         }
 
@@ -301,6 +334,3 @@ class BackupRunner(
 /** What to compare to notice that a folder was added or has changed its colour. */
 internal fun List<FolderMetadataEntity>.signature(): String =
     sortedBy { it.folderName }.joinToString("\n") { "${it.folderName}/${it.color}" }
-
-internal fun ContentResolver.hasLastingAccess(treeUri: Uri) =
-    persistedUriPermissions.any { it.uri == treeUri && it.isReadPermission && it.isWritePermission }

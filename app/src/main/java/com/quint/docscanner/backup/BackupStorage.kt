@@ -55,6 +55,15 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
         }
     }
 
+    /** Gives the data file its name if the app was stopped just before that. */
+    suspend fun finishData() {
+        val entries = entriesIn(ROOT)
+        if (entries.any { it.name == BackupData.FILE_NAME }) return
+        val unfinished = entries.find { it.name == BackupData.FILE_NAME + UNFINISHED } ?: return
+        entries += resolver.entryAt(rename(unfinished.uri, BackupData.FILE_NAME))
+        entries -= unfinished
+    }
+
     suspend fun writeData(data: BackupData, savedAt: Instant) {
         val written = write(BackupData.FILE_NAME) { output ->
             data.toJson(savedAt).toByteArray().let { output.write(it); it.size.toLong() }
@@ -91,11 +100,13 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
 
     /**
      * Writes a file that appears under its name only once it is whole. [write] returns how many bytes
-     * it has written. A file that is already at [path], or at [replacing], is deleted before that.
+     * it has written. [beforePublishing] is called when the content has arrived, and nothing but the
+     * unfinished file is touched before. Then a file at [path] or [replacing] makes way for the new one.
      */
     suspend fun write(
         path: String,
         replacing: String? = null,
+        beforePublishing: suspend () -> Unit = {},
         write: suspend (OutputStream) -> Long
     ): ListedEntry {
         val folder = folderOf(path)
@@ -118,6 +129,7 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
             runCatching { DocumentsContract.deleteDocument(resolver, unfinished) }
             throw error
         }
+        beforePublishing()
         delete(path)
         if (replacing != null) delete(replacing)
         val finished = resolver.entryAt(rename(unfinished, nameOf(path)))
@@ -125,10 +137,31 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
         return finished
     }
 
-    /** A helper app may still be sending when the file is closed, so the size can lag behind. */
-    private suspend fun awaitSize(file: Uri, expected: Long) = retry("The file did not arrive whole") {
-        val size = resolver.entryAt(file).size
-        size == null || size == expected
+    /** Whether nothing is at [path], whatever was listed before. Fails if that cannot be told. */
+    suspend fun isMissing(path: String): Boolean {
+        val folder = entriesIn(ROOT).find { it.isDirectory && it.name == folderOf(path) } ?: return true
+        return listWhenLoaded(folder.uri).none { it.name == nameOf(path) }
+    }
+
+    /**
+     * A helper app may still be sending when the file is closed, so the size can lag behind. A large
+     * file may take a while, so this gives up only when the size has stopped changing.
+     */
+    private suspend fun awaitSize(file: Uri, expected: Long) {
+        var last: Long? = -1
+        do {
+            val before = last
+            val hasArrived = try {
+                retry("The file did not arrive whole") {
+                    last = resolver.entryAt(file).size
+                    last == null || last == expected
+                }
+                true
+            } catch (error: IOException) {
+                if (last == before) throw error
+                false
+            }
+        } while (!hasArrived)
     }
 
     /** For the same reason the file can still be in use for a moment. */

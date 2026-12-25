@@ -19,12 +19,14 @@ import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.quint.docscanner.R
 import com.quint.docscanner.backup.WorkManagerBackupScheduler
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
+import java.util.concurrent.CountDownLatch
 
 /** Setting up a backup and seeing changes arrive there without doing anything. */
 @RunWith(AndroidJUnit4::class)
@@ -81,6 +83,43 @@ class BackupWalkthroughTest {
         connect()
         app.waitForText("No documents waiting")
         assertEquals(5, app.backupLocation.files().size)
+    }
+
+    @Test
+    fun aChangeDuringARun_startsAnotherOne() {
+        app.openSampleArchive()
+        openSettings()
+        app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
+        app.waitForText("5 documents waiting")
+        app.backupLocation.storage.apply {
+            listingGate = CountDownLatch(1)
+            slowFolder = SampleArchiveProvider.ROOT_ID
+        }
+        connect()
+        waitUntil { app.backupLocation.storage.isListingWaiting }
+
+        val scheduler = WorkManagerBackupScheduler(RuntimeEnvironment.getApplication())
+        runBlocking { scheduler.schedule(allowsMobileData = false) }
+
+        assertEquals(setOf(WorkInfo.State.RUNNING, WorkInfo.State.BLOCKED), runs().map { it.state }.toSet())
+        app.backupLocation.storage.apply {
+            slowFolder = null
+            listingGate.countDown()
+        }
+        waitUntil { runs().none { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.BLOCKED } }
+    }
+
+    @Test
+    fun aRunQueuedForAnotherArchive_doesNotKeepItsNetwork() {
+        val scheduler = WorkManagerBackupScheduler(RuntimeEnvironment.getApplication())
+        runBlocking {
+            scheduler.schedule(allowsMobileData = true)
+            scheduler.schedule(allowsMobileData = false)
+        }
+        assertEquals(
+            listOf(NetworkType.UNMETERED),
+            runs().filterNot { it.state.isFinished }.map { it.constraints.requiredNetworkType }
+        )
     }
 
     @Test

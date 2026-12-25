@@ -12,6 +12,7 @@ import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract.Document
 import android.provider.DocumentsProvider
+import com.quint.docscanner.backup.BackupStorage
 import org.robolectric.Robolectric
 import java.io.File
 import java.io.FileNotFoundException
@@ -92,6 +93,17 @@ class SampleStorage(val directory: File) {
     @Volatile
     var losesWrites = false
 
+    /** The same for PDFs only. */
+    @Volatile
+    var losesPdfs = false
+
+    /** Whether names that differ only in case mean the same file, as on many network drives. */
+    var ignoresCase = false
+
+    /** How many bytes more of an uploaded PDF are reported each time, or null to report its size at once. */
+    var arrivingBytes: Long? = null
+    val arrived = mutableMapOf<String, Long>()
+
     /** How often a file was opened for writing. */
     @Volatile
     var writes = 0
@@ -161,7 +173,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         val file = existing(documentId)
         val isWrite = 'w' in mode
         if (isWrite) storage.writes++
-        val target = if (isWrite && storage.losesWrites) File("/dev/null") else file
+        val target = if (isWrite && (storage.losesWrites || storage.losesPdfs && ".pdf" in file.name)) File("/dev/null") else file
         return ParcelFileDescriptor.open(target, ParcelFileDescriptor.parseMode(mode))
     }
 
@@ -187,6 +199,8 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
     override fun renameDocument(documentId: String, displayName: String): String {
         val source = existing(documentId)
         val renamed = File(source.parentFile, displayName)
+        val siblings = source.parentFile?.list().orEmpty().filter { it != source.name }
+        check(siblings.none { it.equals(displayName, storage.ignoresCase) }) { "$displayName exists" }
         check(source.renameTo(renamed)) { "Could not rename $documentId" }
         return idOf(renamed)
     }
@@ -212,6 +226,11 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         return file
     }
 
+    private fun reportedSize(file: File): Long {
+        val step = storage.arrivingBytes.takeIf { file.name.endsWith(".pdf" + BackupStorage.UNFINISHED) } ?: return file.length()
+        return minOf(file.length(), storage.arrived.merge(file.path, step, Long::plus)!!)
+    }
+
     private fun idOf(file: File) = file.relativeTo(directory).invariantSeparatorsPath
 
     private fun MatrixCursor.addDocument(file: File) {
@@ -224,7 +243,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
                 Document.COLUMN_MIME_TYPE ->
                     if (file.isDirectory) Document.MIME_TYPE_DIR else "application/pdf"
                 Document.COLUMN_LAST_MODIFIED -> file.lastModified()
-                Document.COLUMN_SIZE -> file.length()
+                Document.COLUMN_SIZE -> reportedSize(file)
                 Document.COLUMN_FLAGS -> FLAGS
                 else -> null
             }

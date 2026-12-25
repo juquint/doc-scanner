@@ -55,10 +55,11 @@
     <string name="backup_waiting_one">%1$s document waiting</string>
     <string name="backup_waiting_other">%1$s documents waiting</string>
     <string name="backup_mobile_data">Also use mobile data</string>
-    <string name="backup_mobile_data_text">Otherwise only on Wi-Fi</string>
+    <string name="backup_mobile_data_text">Otherwise only on Wi-Fi without a data limit</string>
     <string name="backup_remove_title">Remove backup location?</string>
     <string name="backup_remove_text">New documents will no longer be backed up. The copies already there stay.</string>
     <string name="backup_problem_not_reachable">The backup location cannot be reached right now. The app keeps trying.</string>
+    <string name="backup_problem_not_writable">The app cannot save anything in the backup location right now. It may be full. The app keeps trying.</string>
     <string name="backup_problem_access_lost">Android no longer grants access to the backup location. Choose the same folder again.</string>
     <string name="backup_problem_other_backup">This folder already holds the backup of another phone or archive. Choose another folder.</string>
     <string name="backup_problem_data_not_readable">The file docscanner-backup.json in the backup location is damaged or comes from a newer version of the app.</string>

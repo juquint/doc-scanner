@@ -6,6 +6,7 @@ import com.quint.docscanner.R
 /** Why a backup is incomplete. Stored by name. The app tries again after each of them. */
 enum class BackupProblem(@param:StringRes val text: Int) {
     NOT_REACHABLE(R.string.backup_problem_not_reachable),
+    NOT_WRITABLE(R.string.backup_problem_not_writable),
     ACCESS_LOST(R.string.backup_problem_access_lost),
     OTHER_BACKUP(R.string.backup_problem_other_backup),
     DATA_NOT_READABLE(R.string.backup_problem_data_not_readable),

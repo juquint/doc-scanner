@@ -9,6 +9,8 @@ data class BackupLocationEntity(
     @PrimaryKey
     val archiveUri: String,
     val locationUri: String,
+    /** Tells whose backup it is. A new phone receives this row from the old one, but not its id. */
+    val backupId: String,
     /** Taken once, because the location may be unreachable when the name is shown. */
     val name: String?,
     val allowsMobileData: Boolean = false,

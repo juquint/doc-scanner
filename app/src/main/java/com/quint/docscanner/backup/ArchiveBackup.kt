@@ -7,12 +7,14 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.core.net.toUri
 import com.quint.docscanner.R
+import com.quint.docscanner.UiText
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveException
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.BackedUpDocumentEntity
 import com.quint.docscanner.data.BackupLocationEntity
 import com.quint.docscanner.data.DocumentMetadataEntity
+import com.quint.docscanner.data.hasLastingAccess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import java.time.Instant
 
@@ -68,9 +71,9 @@ class ArchiveBackup(
     override val status: Flow<BackupStatus?> = archiveRootUri.flatMapLatest { archive ->
         if (archive == null) return@flatMapLatest flowOf(null)
         backupDao.observeLocation(archive.toString()).flatMapLatest { location ->
-            if (location == null) flowOf(null) else observe(location)
+            if (location == null || !identity.owns(location)) flowOf(null) else observe(location)
         }
-    }
+    }.flowOn(Dispatchers.IO)
 
     private fun observe(location: BackupLocationEntity): Flow<BackupStatus> = combine(
         database.documentMetadataDao().observeArchive(location.archiveUri),
@@ -102,7 +105,7 @@ class ArchiveBackup(
             adopt(archive, uri)
         } catch (error: Exception) {
             if (!hadAccess) release(uri)
-            throw (error as? BackupException)?.let { ArchiveException(it.problem.text, it) } ?: error
+            throw (error as? BackupException)?.let { ArchiveException(UiText(it.problem.text), it) } ?: error
         }
     }
 
@@ -114,7 +117,7 @@ class ArchiveBackup(
         // Claims the folder for this phone, and shows right away whether the app can write there.
         if (data == null) storage.writeData(BackupData(backupId, emptyList(), emptyList()), Instant.now())
 
-        val current = backupDao.location(archive.toString())
+        val current = backupDao.location(archive.toString())?.takeIf(identity::owns)
         if (current?.locationUri == uri.toString()) {
             // Chosen again to renew an expired access.
             backupDao.putLocation(current.copy(problem = null))
@@ -122,6 +125,7 @@ class ArchiveBackup(
             val location = BackupLocationEntity(
                 archiveUri = archive.toString(),
                 locationUri = uri.toString(),
+                backupId = backupId,
                 name = storage.rootName(),
                 allowsMobileData = current?.allowsMobileData ?: false
             )
@@ -131,12 +135,15 @@ class ArchiveBackup(
         scheduler.restart(current?.allowsMobileData ?: false)
     }
 
-    /** The data file lists what this phone has put there before. The next run checks the files. */
+    /**
+     * The data file lists what this phone has put there before. The next run checks the files, and
+     * without a name it takes an outdated one for the copy of a document that was renamed since.
+     */
     private fun BackupDocument.asCopyIn(location: Uri) = BackedUpDocumentEntity(
         locationUri = location.toString(),
         documentId = id,
         folderName = folder,
-        name = name,
+        name = if (isOutdated) "" else name,
         sourceModifiedAt = fileModifiedAt,
         path = path,
         size = size,

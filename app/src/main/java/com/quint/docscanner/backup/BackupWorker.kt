@@ -33,9 +33,12 @@ class WorkManagerBackupScheduler(context: Context) : BackupScheduler {
     private val workManager = WorkManager.getInstance(context)
 
     override suspend fun schedule(allowsMobileData: Boolean) {
-        val work = workManager.getWorkInfosForUniqueWorkFlow(NAME).first()
-        // A run that has not started yet will see the latest change. One that is running may not.
+        val work = workManager.getWorkInfosForUniqueWorkFlow(NAME).first().filterNot { it.state.isFinished }
         when {
+            // Left over from another archive, which has a setting of its own.
+            work.any { it.constraints.requiredNetworkType != networkFor(allowsMobileData) } ->
+                enqueue(allowsMobileData, ExistingWorkPolicy.REPLACE)
+            // A run that has not started yet will see the latest change. One that is running may not.
             work.any { it.state == WorkInfo.State.RUNNING } ->
                 if (work.none { it.state == WorkInfo.State.BLOCKED }) {
                     enqueue(allowsMobileData, ExistingWorkPolicy.APPEND_OR_REPLACE)
@@ -52,14 +55,17 @@ class WorkManagerBackupScheduler(context: Context) : BackupScheduler {
     }
 
     private fun enqueue(allowsMobileData: Boolean, policy: ExistingWorkPolicy) {
-        val network = if (allowsMobileData) NetworkType.CONNECTED else NetworkType.UNMETERED
         val request = OneTimeWorkRequestBuilder<BackupWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(networkFor(allowsMobileData)).build())
             // Linear, because an unreachable location is often back when the user comes home.
             .setBackoffCriteria(BackoffPolicy.LINEAR, RETRY_MINUTES, TimeUnit.MINUTES)
             .build()
         workManager.enqueueUniqueWork(NAME, policy, request)
     }
+
+    /** Wi-Fi with a data limit, such as another phone's hotspot, counts as mobile data. */
+    private fun networkFor(allowsMobileData: Boolean) =
+        if (allowsMobileData) NetworkType.CONNECTED else NetworkType.UNMETERED
 
     companion object {
         const val NAME = "backup"

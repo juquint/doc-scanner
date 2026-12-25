@@ -101,6 +101,7 @@ abstract class ArchiveDatabase : RoomDatabase() {
                     "CREATE TABLE IF NOT EXISTS backup_location (" +
                         "archiveUri TEXT NOT NULL, " +
                         "locationUri TEXT NOT NULL, " +
+                        "backupId TEXT NOT NULL, " +
                         "name TEXT, " +
                         "allowsMobileData INTEGER NOT NULL, " +
                         "lastSuccessAt INTEGER, " +

@@ -14,7 +14,7 @@ If CI failed, get it to pass on `main` before you start the release again. If th
 
 ### Trying a release first
 
-Run the same workflow with **Trial** ticked, on any branch. It publishes nothing and runs no tests: the signed APK is under **Artifacts** on the page of the run, for 7 days. It installs over the real app and keeps its data, and the next release installs over it if you choose the same `patch`, `minor` or `major` for both. The app can only open its data if the database fits, so the branch must be up to date with `main`, the next release must contain the branch if it changes the database, and any further change to a database that was on a phone needs a new version number. Going back to the previous release means uninstalling the app, which loses folder colours, the documents' date, kind and sender, and the learned senders.
+Run the same workflow with **Trial** ticked, on any branch. It publishes nothing and runs no tests: the signed APK is under **Artifacts** on the page of the run, for 7 days. It installs over the real app and keeps its data, and the next release installs over it if you choose the same `patch`, `minor` or `major` for both. The app can only open its data if the database fits, so the branch must be up to date with `main`, the next release must contain the branch if it changes the database, and any further change to a database that was on a phone needs a new version number. Going back to the previous release means uninstalling the app, which loses folder colours, the documents' date, kind and sender, the learned senders and the backup location. The app then takes its own earlier backup for that of another phone.
 
 ### Reading a crash report
 

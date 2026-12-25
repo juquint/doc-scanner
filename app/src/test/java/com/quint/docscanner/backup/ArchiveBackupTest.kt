@@ -10,12 +10,14 @@ import com.quint.docscanner.acceptance.SampleArchive
 import com.quint.docscanner.acceptance.SampleArchiveProvider
 import com.quint.docscanner.acceptance.SampleBackupLocation
 import com.quint.docscanner.acceptance.forgetProcessSingletons
+import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveException
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.data.hasLastingAccess
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -30,6 +32,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
 
 /** Backs up the sample archive to a stand-in for a network drive, without waiting for Android to start a run. */
@@ -115,8 +118,6 @@ class ArchiveBackupTest {
         assertFalse(run())
         assertEquals(1, status().waitingDocuments)
         assertEquals(ARCHIVED_FILES, location.files())
-        // The data file could not be written either, so the old one must have survived.
-        assertEquals(ARCHIVED_FILES, location.data().documents.map { it.path }.toSet())
 
         location.storage.losesWrites = false
         assertTrue(run())
@@ -160,7 +161,9 @@ class ArchiveBackupTest {
         // Only the new copy fails, and the document is renamed again before the next run.
         location.storage.losesWrites = true
         assertFalse(run())
-        assertTrue("Insurance/Car policy.pdf" in location.files())
+        assertEquals(ARCHIVED_FILES, location.files())
+        // The data file could not be replaced either.
+        assertEquals(ARCHIVED_FILES, location.data().documents.map { it.path }.toSet())
         location.storage.losesWrites = false
         repository.renameDocument(archive.uri, folder, document("Car"), "Vehicle")
 
@@ -177,6 +180,7 @@ class ArchiveBackupTest {
 
     @Test
     fun aNameThatChangesOnlyItsCase_isChangedInTheLocationToo() = runBlocking {
+        location.storage.ignoresCase = true
         backUpEverything()
         // Outside the app the archive's storage may do this, and the app keeps the document's row.
         val policy = document("Car policy")
@@ -234,16 +238,30 @@ class ArchiveBackupTest {
         // What a new phone has after Android transferred the app's data to it.
         File(app.noBackupFilesDir, "backup-phone-id").delete()
 
+        app.contentResolver.releasePersistableUriPermission(location.uri, ACCESS)
+
         saveScan("Letter")
-        assertFalse(run())
-        assertEquals(BackupProblem.OTHER_BACKUP, status().problem)
-        backup.removeLocation()
+        assertNull(backup.status.first())
+        assertTrue(run())
         assertRefused(location.uri)
 
         assertEquals(before, location.file(BackupData.FILE_NAME).readText())
         assertEquals(ARCHIVED_FILES, location.files())
-        assertNull(backup.status.first())
         assertFalse(app.contentResolver.hasLastingAccess(location.uri))
+    }
+
+    @Test
+    fun ifAnotherPhoneHasTakenOverTheFolder_nothingIsWrittenThere() = runBlocking {
+        backUpEverything()
+        val foreign = location.data().copy(backupId = "another phone").toJson(Instant.EPOCH)
+        location.file(BackupData.FILE_NAME).writeText(foreign)
+        saveScan("Letter")
+
+        assertFalse(run())
+
+        assertEquals(BackupProblem.OTHER_BACKUP, status().problem)
+        assertEquals(foreign, location.file(BackupData.FILE_NAME).readText())
+        assertEquals(ARCHIVED_FILES, location.files())
     }
 
     @Test
@@ -282,6 +300,81 @@ class ArchiveBackupTest {
         assertEquals(writesBefore, location.storage.writes)
         assertEquals(ARCHIVED_FILES, location.files())
         assertUpToDate()
+    }
+
+    @Test
+    fun aLocationChosenAgain_receivesWhatHadFailedBefore() = runBlocking {
+        backUpEverything()
+        repository.renameDocument(archive.uri, ArchiveFolder("Insurance"), document("Car policy"), "Car")
+        archive.file("Insurance/Home contents.pdf").writeText("%PDF a new version")
+        document("Home contents")
+        // Only the PDFs are too large for the space that is left.
+        location.storage.losesPdfs = true
+        assertFalse(run())
+        assertEquals(
+            setOf("Car.pdf", "Home contents.pdf"),
+            location.data().documents.filter { it.isOutdated }.map { it.name }.toSet()
+        )
+        location.storage.losesPdfs = false
+
+        backup.removeLocation()
+        backup.chooseLocation(location.uri)
+        assertEquals(5, status().waitingDocuments)
+        assertTrue(run())
+
+        assertEquals(ARCHIVED_FILES - "Insurance/Car policy.pdf" + "Insurance/Car.pdf", location.files())
+        assertEquals("%PDF a new version", location.file("Insurance/Home contents.pdf").readText())
+        assertTrue(location.data().documents.none { it.isOutdated })
+    }
+
+    @Test
+    fun aDataFileThatWasNotRenamedInTime_getsItsName() = runBlocking {
+        backUpEverything()
+        val name = BackupData.FILE_NAME
+        assertTrue(location.file(name).renameTo(location.file(name + BackupStorage.UNFINISHED)))
+
+        assertTrue(run())
+
+        assertEquals(ARCHIVED_FILES, location.files())
+        assertEquals(ARCHIVED_FILES, location.data().documents.map { it.path }.toSet())
+    }
+
+    @Test
+    fun aFileAddedAfterAFailedUpload_staysUntouched() = runBlocking {
+        backUpEverything()
+        saveScan("Letter")
+        location.storage.losesWrites = true
+        assertFalse(run())
+        location.storage.losesWrites = false
+        location.file("Insurance/Letter.pdf").writeText("my own")
+
+        assertTrue(run())
+
+        assertEquals("my own", location.file("Insurance/Letter.pdf").readText())
+        assertEquals(ARCHIVED_FILES + "Insurance/Letter.pdf" + "Insurance/Letter (2).pdf", location.files())
+    }
+
+    @Test
+    fun aFullLocation_isNotReportedAsUnreachable() = runBlocking {
+        backUpEverything()
+        repository.updateFolderColor(archive.uri, ArchiveFolder("Insurance"), FolderColor.PINK)
+        location.storage.losesWrites = true
+
+        assertFalse(run())
+
+        assertEquals(BackupProblem.NOT_WRITABLE, status().problem)
+    }
+
+    @Test
+    fun aLargePdf_mayTakeAWhileToArrive() = runBlocking {
+        backUpEverything()
+        saveScan("Letter")
+        // More steps than the attempts without progress that end the wait.
+        location.storage.arrivingBytes = 1
+
+        assertTrue(run())
+
+        assertTrue(location.file("Insurance/Letter.pdf").exists())
     }
 
     @Test
@@ -370,7 +463,7 @@ class ArchiveBackupTest {
         repository.savePdf(Uri.fromFile(scan), archive.uri, ArchiveFolder("Insurance"), name, DocumentDetails())
     }
 
-    private fun metadata() = com.quint.docscanner.data.ArchiveDatabase.getInstance(app).documentMetadataDao()
+    private fun metadata() = ArchiveDatabase.getInstance(app).documentMetadataDao()
 
     private object NoScheduler : BackupScheduler {
         override suspend fun schedule(allowsMobileData: Boolean) = Unit

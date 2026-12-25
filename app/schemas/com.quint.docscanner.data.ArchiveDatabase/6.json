@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 6,
-    "identityHash": "ab046a1c2b18c93295b68054e928f750",
+    "identityHash": "561de62cdca663a6e7757e6705f8056b",
     "entities": [
       {
         "tableName": "document_metadata",
@@ -250,7 +250,7 @@
       },
       {
         "tableName": "backup_location",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`archiveUri` TEXT NOT NULL, `locationUri` TEXT NOT NULL, `name` TEXT, `allowsMobileData` INTEGER NOT NULL, `lastSuccessAt` INTEGER, `problem` TEXT, `savedFolderColors` TEXT, PRIMARY KEY(`archiveUri`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`archiveUri` TEXT NOT NULL, `locationUri` TEXT NOT NULL, `backupId` TEXT NOT NULL, `name` TEXT, `allowsMobileData` INTEGER NOT NULL, `lastSuccessAt` INTEGER, `problem` TEXT, `savedFolderColors` TEXT, PRIMARY KEY(`archiveUri`))",
         "fields": [
           {
             "fieldPath": "archiveUri",
@@ -261,6 +261,12 @@
           {
             "fieldPath": "locationUri",
             "columnName": "locationUri",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "backupId",
+            "columnName": "backupId",
             "affinity": "TEXT",
             "notNull": true
           },
@@ -371,7 +377,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'ab046a1c2b18c93295b68054e928f750')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '561de62cdca663a6e7757e6705f8056b')"
     ]
   }
 }

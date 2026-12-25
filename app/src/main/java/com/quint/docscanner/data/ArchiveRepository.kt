@@ -51,11 +51,11 @@ class ArchiveRepository(
 
     override suspend fun listFolders(rootUri: Uri): Listing<ArchiveFolder> = withContext(Dispatchers.IO) {
         val colors = folderMetadataDao.listForArchive(rootUri.toString())
-            .associate { it.folderName to it.color.toFolderColor() }
+            .associate { it.folderName to it.color }
         val listing = listRoot(rootUri)
         val folders = listing.entries
             .filter(ListedEntry::isDirectory)
-            .map { ArchiveFolder(it.name, colors[it.name] ?: FolderColor.BLUE) }
+            .map { ArchiveFolder(it.name, FolderColor.of(colors[it.name])) }
             .sortedBy { folder -> folder.name.lowercase() }
         Listing(folders, listing.isComplete)
     }
@@ -238,8 +238,7 @@ class ArchiveRepository(
     }
 
     private fun root(rootUri: Uri): DocumentFile {
-        val permission = contentResolver.persistedUriPermissions.firstOrNull { it.uri == rootUri }
-        if (permission?.isReadPermission != true || !permission.isWritePermission) {
+        if (!contentResolver.hasLastingAccess(rootUri)) {
             throw ArchiveException(R.string.cause_access_lost)
         }
         val root = DocumentFile.fromTreeUri(appContext, rootUri)
@@ -399,9 +398,6 @@ class ArchiveRepository(
             createdAt = createdAt,
             updatedAt = updatedAt
         )
-
-    private fun String.toFolderColor(): FolderColor =
-        runCatching { FolderColor.valueOf(this) }.getOrDefault(FolderColor.BLUE)
 
     private companion object {
         val ARCHIVE_ROOT_URI = stringPreferencesKey("archive_root_uri")

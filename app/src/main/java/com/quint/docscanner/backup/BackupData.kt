@@ -38,7 +38,7 @@ data class BackupData(
                 folders = root.getJSONArray("folders").objects().map { folder ->
                     BackupFolder(
                         folder.getString("name"),
-                        FolderColor.entries.find { it.name == folder.getString("color") } ?: FolderColor.BLUE
+                        FolderColor.of(folder.getString("color"))
                     )
                 },
                 documents = root.getJSONArray("documents").objects().map(BackupDocument::fromJson)
@@ -62,8 +62,10 @@ data class BackupDocument(
     val sender: String?,
     val addedAt: Long,
     val updatedAt: Long,
-    /** When the PDF was last modified on the phone. */
-    val fileModifiedAt: Long?
+    /** When the PDF was last modified on the phone. Null if that is unknown. */
+    val fileModifiedAt: Long?,
+    /** Whether the PDF at [path] is still an older version, or under an older name, than on the phone. */
+    val isOutdated: Boolean = false
 ) {
     // Putting null leaves the key out.
     fun toJson(): JSONObject = JSONObject()
@@ -78,6 +80,7 @@ data class BackupDocument(
         .put("addedAt", addedAt)
         .put("updatedAt", updatedAt)
         .put("fileModifiedAt", fileModifiedAt)
+        .put("outdated", true.takeIf { isOutdated })
 
     companion object {
         fun fromJson(json: JSONObject) = BackupDocument(
@@ -91,7 +94,8 @@ data class BackupDocument(
             sender = json.stringOrNull("sender"),
             addedAt = json.getLong("addedAt"),
             updatedAt = json.getLong("updatedAt"),
-            fileModifiedAt = if (json.isNull("fileModifiedAt")) null else json.getLong("fileModifiedAt")
+            fileModifiedAt = if (json.isNull("fileModifiedAt")) null else json.getLong("fileModifiedAt"),
+            isOutdated = json.optBoolean("outdated")
         )
     }
 }

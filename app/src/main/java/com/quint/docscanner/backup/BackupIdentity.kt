@@ -1,6 +1,7 @@
 package com.quint.docscanner.backup
 
 import android.content.Context
+import com.quint.docscanner.data.BackupLocationEntity
 import java.io.File
 import java.util.UUID
 
@@ -14,6 +15,9 @@ class BackupIdentity(context: Context) {
     /** Always the same for one archive on one phone, so that a backup location can be chosen again. */
     fun idFor(archiveUri: String): String =
         UUID.nameUUIDFromBytes("${phoneId()} $archiveUri".toByteArray()).toString()
+
+    /** False on a new phone that Android has transferred the old one's data to. */
+    fun owns(location: BackupLocationEntity) = location.backupId == idFor(location.archiveUri)
 
     private fun phoneId(): String = synchronized(LOCK) {
         if (!file.exists()) file.writeText(UUID.randomUUID().toString())
