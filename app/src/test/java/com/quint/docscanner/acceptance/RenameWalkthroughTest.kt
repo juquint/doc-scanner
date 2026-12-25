@@ -204,14 +204,49 @@ class RenameWalkthroughTest {
         app.archive.makeStillLoading("Insurance")
         app.reloadDisturbedArchive()
         assertEquals(DocumentDetails(), detailsOf("Notice"))
-        app.compose.onNodeWithContentDescription("More options for Notice.pdf").performClick()
-        app.compose.onNodeWithText("Edit details").performClick()
-        app.compose.onNodeWithText("Sender").performTextReplacement("Musterfunk")
-        app.compose.onNodeWithText("Save").performClick()
-        app.compose.waitUntil(10_000) { detailsOf("Notice").sender == "Musterfunk" }
+        enterSender("Notice", "Musterfunk")
 
         app.reloadArchive()
         assertEquals(DocumentDetails(sender = "Musterfunk"), detailsOf("Notice"))
+    }
+
+    @Test
+    fun detailsEnteredUnderTheOldNameWhileACaseChangeIsUnconfirmed_areKept() {
+        openArchiveWithLetter()
+        app.archive.makeListingOutdated("Insurance")
+        app.renameDocument("letter", "Letter")
+        app.waitForTextPart("did not confirm the new name")
+        enterSender("letter", "Musterfunk")
+
+        app.reloadArchive()
+        assertEquals(LETTER_DETAILS.copy(sender = "Musterfunk"), detailsOf("Letter"))
+    }
+
+    @Test
+    fun tryingAnUnconfirmedRenameAgain_showsTheDocumentUnderItsNewName() {
+        openArchiveWithLetter()
+        app.archive.makeListingOutdated("Insurance")
+        app.renameDocument("letter", "Letter")
+        app.waitForTextPart("did not confirm the new name")
+        app.archive.makeReadable()
+
+        app.renameDocument("letter", "Letter")
+        app.waitForTextPart("no longer found under this name")
+        app.screenshot("rename-again")
+        assertLetterIsNow("Letter")
+    }
+
+    @Test
+    fun aDocumentAddedMeanwhileInAFolderStillLoading_isNotTakenForTheRenamedOne() {
+        openArchiveWithLetter()
+        app.archive.refuseRenaming()
+        app.archive.addDocumentAndListOnlyThatOnceRenaming("Insurance/Added.pdf")
+        app.renameDocument("letter", "Notice")
+        app.waitForTextPart("did not confirm the new name")
+
+        app.reloadArchive()
+        assertEquals(LETTER_DETAILS, detailsOf("letter"))
+        assertEquals(DocumentDetails(), detailsOf("Added"))
     }
 
     /** The other document shows up only after the check whether the name is taken. */
@@ -306,6 +341,14 @@ class RenameWalkthroughTest {
         app.archive.makeUnlistableOnceRenaming("Insurance")
         app.renameDocument("letter", to)
         app.waitForTextPart("did not confirm the new name")
+    }
+
+    private fun enterSender(document: String, sender: String) {
+        app.compose.onNodeWithContentDescription("More options for $document.pdf").performClick()
+        app.compose.onNodeWithText("Edit details").performClick()
+        app.compose.onNodeWithText("Sender").performTextReplacement(sender)
+        app.compose.onNodeWithText("Save").performClick()
+        app.compose.waitUntil(10_000) { detailsOf(document).sender == sender }
     }
 
     private fun saveScanWithoutDetailsAs(name: String) {

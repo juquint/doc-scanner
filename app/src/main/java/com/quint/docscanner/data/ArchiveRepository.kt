@@ -193,7 +193,7 @@ class ArchiveRepository(
             startedAt = currentTimeMillis()
         )
         if (fileName.equals(document.name, ignoreCase = true)) {
-            return@withContext changeCase(rootUri, folder, archiveFolder, document, before.entries, rename)
+            return@withContext changeCase(archiveFolder, before.entries, rename)
         }
 
         val original = DocumentFile.fromSingleUri(appContext, document.uri)
@@ -201,7 +201,9 @@ class ArchiveRepository(
         val renamedUri = renameNatively(document.uri, fileName) ?: run {
             // If rename actually succeeded despite reporting failure, the refreshed folder reveals it.
             val listing = runCatching { listFolder(archiveFolder) }.getOrNull()
+            // While the folder is loading, the document itself may be missing and others may show up.
             val renamed = listing?.entries?.findRenamed(rename)
+                ?.takeIf { listing.isComplete || it.name == fileName }
             if (renamed == null && listing?.isComplete != true) {
                 unconfirmedRenames += rename
                 throw DocumentChangedException(UiText(R.string.cause_rename_unconfirmed))
@@ -214,8 +216,7 @@ class ArchiveRepository(
 
         val renamedName = renamedTarget.name ?: fileName
         updateMetadataAfterRename(
-            rootUri, folder, document,
-            renamedTarget.uri, renamedName, renamedTarget.lastModified().takeIf { it > 0L }
+            rename, renamedTarget.uri, renamedName, renamedTarget.lastModified().takeIf { it > 0L }
         )
         renamedName
     }
@@ -298,6 +299,10 @@ class ArchiveRepository(
         val listing = listFolder(folder)
         // Before a new document can take the old name or be taken for the renamed one.
         if (listing.isComplete) settleUnconfirmedRenames(rootUri.toString(), folder.name, listing.entries)
+        if (currentDocumentUri != null && listing.isComplete && listing.entries.none { it.uri == currentDocumentUri }) {
+            // As after a rename that was not confirmed. The document may be in its own way then.
+            throw DocumentChangedException(UiText(R.string.cause_document_moved))
+        }
         val duplicate = listing.entries.firstOrNull { candidate ->
             candidate.name.equals(fileName, ignoreCase = true) && candidate.uri != currentDocumentUri
         }
@@ -366,10 +371,7 @@ class ArchiveRepository(
      * original. For the same reason only the listing of the folder tells what it is called.
      */
     private suspend fun changeCase(
-        rootUri: Uri,
-        folder: ArchiveFolder,
         archiveFolder: ListedEntry,
-        document: ArchiveDocument,
         entriesBefore: List<ListedEntry>,
         requested: Rename
     ): String {
@@ -377,11 +379,11 @@ class ArchiveRepository(
         var entries = entriesBefore
         var lastRename = requested
         // The document as the folder last listed it for certain.
-        var confirmed = entries.firstOrNull { it.uri == document.uri }
+        var confirmed = entries.firstOrNull { it.uri == requested.documentUri }
             ?: throw ArchiveException(R.string.cause_document_gone)
         val originalName = confirmed.name
         // Where the storage provider says the document is. If that is not confirmed, nothing more is tried.
-        var uri = document.uri
+        var uri = requested.documentUri
         var isConfirmed = true
 
         fun rename(newName: String) {
@@ -409,18 +411,12 @@ class ArchiveRepository(
         if (isHalfway()) rename(fileName)
         if (isHalfway()) rename(originalName)
 
-        val isUnchanged = confirmed.uri == document.uri && confirmed.name == originalName
+        val isUnchanged = confirmed.uri == requested.documentUri && confirmed.name == originalName
         if (!isUnchanged) {
-            updateMetadataAfterRename(
-                rootUri, folder, document, confirmed.uri, confirmed.name, confirmed.lastModified
-            )
+            updateMetadataAfterRename(requested, confirmed.uri, confirmed.name, confirmed.lastModified)
         }
         if (!isConfirmed) {
-            if (uri != confirmed.uri) {
-                copyMetadata(rootUri, from = confirmed.uri, to = uri)
-            } else {
-                unconfirmedRenames += lastRename
-            }
+            unconfirmedRenames += lastRename.copy(documentUri = confirmed.uri)
             throw DocumentChangedException(UiText(R.string.cause_rename_unconfirmed))
         }
         return when {
@@ -428,12 +424,6 @@ class ArchiveRepository(
             isUnchanged -> throw ArchiveException(R.string.cause_rename_not_applied)
             else -> throw DocumentChangedException(UiText(R.string.cause_rename_halfway, confirmed.name))
         }
-    }
-
-    /** For a document that may be at either URI. The next complete load deletes the row of the wrong one. */
-    private suspend fun copyMetadata(rootUri: Uri, from: Uri, to: Uri) {
-        val existing = metadataDao.findByUri(rootUri.toString(), from.toString()) ?: return
-        metadataDao.insertReplacing(existing.copy(id = 0, documentUri = to.toString()))
     }
 
     private fun copyDocumentAndDeleteOriginal(
@@ -507,22 +497,19 @@ class ArchiveRepository(
     }
 
     private suspend fun updateMetadataAfterRename(
-        rootUri: Uri,
-        folder: ArchiveFolder,
-        original: ArchiveDocument,
+        rename: Rename,
         renamedUri: Uri,
         renamedName: String,
         fileLastModifiedAt: Long?
     ) {
-        val archiveUri = rootUri.toString()
-        val existing = metadataDao.findByUri(archiveUri, original.uri.toString())
+        val existing = metadataDao.findByUri(rename.archiveUri, rename.documentUri.toString())
         val now = currentTimeMillis()
         if (existing == null) {
             metadataFor(
-                archiveUri,
+                rename.archiveUri,
                 renamedUri.toString(),
                 renamedName,
-                folder.name,
+                rename.folderName,
                 fileLastModifiedAt
             )
             return
@@ -532,7 +519,7 @@ class ArchiveRepository(
             existing.copy(
                 documentUri = renamedUri.toString(),
                 name = renamedName,
-                folderName = folder.name,
+                folderName = rename.folderName,
                 updatedAt = now,
                 fileLastModifiedAt = fileLastModifiedAt
             )

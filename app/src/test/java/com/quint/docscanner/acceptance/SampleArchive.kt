@@ -115,6 +115,17 @@ class SampleArchive(parent: File) {
         SampleArchiveProvider.beforeRenaming = { SampleArchiveProvider.listedInPart -= folder }
     }
 
+    /**
+     * When the storage provider is asked to rename, someone else adds a document at [path], and from
+     * then on the provider lists only that one in its folder and is still loading.
+     */
+    fun addDocumentAndListOnlyThatOnceRenaming(path: String) {
+        SampleArchiveProvider.beforeRenaming = {
+            val added = file(path).apply { writeBytes(samplePdf(name)) }
+            SampleArchiveProvider.outdatedListings[path.substringBeforeLast('/')] = listOf(added)
+        }
+    }
+
     /** From now on the storage provider lists [folder] as it is now and is still loading. */
     fun makeListingOutdated(folder: String) {
         SampleArchiveProvider.outdatedListings[folder] = file(folder).listFiles().orEmpty().toList()

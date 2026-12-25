@@ -160,6 +160,7 @@
     <string name="cause_not_a_folder">„%1$s“ ist kein Ordner</string>
     <string name="cause_name_taken">Es gibt bereits ein Dokument mit dem Namen „%1$s“</string>
     <string name="cause_document_gone">Das Dokument gibt es nicht mehr</string>
+    <string name="cause_document_moved">Unter diesem Namen gibt es das Dokument nicht mehr</string>
     <string name="cause_document_not_deleted">Der Speicheranbieter konnte das Dokument nicht löschen</string>
     <string name="cause_pdf_not_created">Das PDF konnte im Ordner nicht angelegt werden</string>
     <string name="cause_scan_not_readable">Das gescannte PDF konnte nicht geöffnet werden</string>
