@@ -80,6 +80,15 @@ class SampleArchiveProvider : ContentProvider() {
 
         /** Ids of folders and documents that cannot be queried one by one. */
         val unqueryable = mutableSetOf<String>()
+
+        /**
+         * Whether a new folder may be called like one that exists. Android lets a provider alter the
+         * name to avoid that, but does not require it.
+         */
+        var allowsDuplicateNames = false
+
+        /** Ends the name on disk of such a second folder, which a directory cannot hold otherwise. */
+        const val DUPLICATE_SUFFIX = "~2"
     }
 }
 
@@ -126,7 +135,13 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         displayName: String
     ): String {
         // Android's own storage provider replaces such characters too.
-        val created = File(existing(parentDocumentId), displayName.replace(':', '_'))
+        val requested = File(existing(parentDocumentId), displayName.replace(':', '_'))
+        val created =
+            if (SampleArchiveProvider.allowsDuplicateNames && requested.isDirectory) {
+                File(requested.path + SampleArchiveProvider.DUPLICATE_SUFFIX)
+            } else {
+                requested
+            }
         val success =
             if (mimeType == Document.MIME_TYPE_DIR) created.mkdir() else created.createNewFile()
         check(success) { "Could not create $displayName" }
@@ -166,7 +181,8 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         val row = columnNames.map { column ->
             when (column) {
                 Document.COLUMN_DOCUMENT_ID -> id
-                Document.COLUMN_DISPLAY_NAME -> file.name
+                Document.COLUMN_DISPLAY_NAME ->
+                    file.name.removeSuffix(SampleArchiveProvider.DUPLICATE_SUFFIX)
                 Document.COLUMN_MIME_TYPE ->
                     if (file.isDirectory) Document.MIME_TYPE_DIR else "application/pdf"
                 Document.COLUMN_LAST_MODIFIED -> file.lastModified()

@@ -4,6 +4,10 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+### Behoben
+
+- Hast du einen Ordner außerhalb der App gelöscht und legst in der App einen mit demselben Namen an, ist er jetzt blau wie jeder neue Ordner und hat nicht mehr die Farbe des gelöschten
+
 ## 1.4.1 - 2026-12-25
 
 ### Behoben

@@ -23,6 +23,7 @@ import com.quint.docscanner.MainActivity
 import com.quint.docscanner.R
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveDocument
+import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.TextLine
 import org.junit.Assert.assertEquals
@@ -111,6 +112,9 @@ class AcceptanceRule : TestRule {
 
     /** The file names of all documents the app has loaded. */
     fun documentNames(): List<String> = documents().map { it.name }
+
+    /** The colour the app shows for the folder with this name. */
+    fun folderColor(name: String): FolderColor = state().folders.single { it.name == name }.color
 
     /** Until the app waits for the listing that [SampleArchive.makeSlow] holds back. */
     fun waitForSlowListing() = compose.waitUntil(TIMEOUT_MILLIS) {

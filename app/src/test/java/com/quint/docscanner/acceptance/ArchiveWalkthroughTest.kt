@@ -15,7 +15,11 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.quint.docscanner.R
+import com.quint.docscanner.data.ArchiveFolder
+import com.quint.docscanner.data.ArchiveRepository
+import com.quint.docscanner.data.FolderColor
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -40,13 +44,83 @@ class ArchiveWalkthroughTest {
     @Test
     fun aFolderTheStorageNamesDifferently_getsTheNextScan() {
         app.openSampleArchive()
-        app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
-        app.compose.onNodeWithText("New folder").performTextInput("Travel: 2026")
-        app.compose.onNodeWithContentDescription("Create folder").performClick()
+        openFolders()
+        createFolder("Travel: 2026")
 
         app.waitForText("Folder 'Travel_ 2026' ready")
         saveScanAs("Musterfunk", "Ticket", listOf("Notiz"))
         assertEquals(setOf("Ticket.pdf"), app.archive.fileNames("Travel_ 2026"))
+    }
+
+    @Test
+    fun aFolderNamedLikeOneDeletedOutsideTheApp_getsTheDefaultColour() {
+        app.openSampleArchive()
+        openFolders()
+        app.screenshot("folder-before-deletion")
+        app.archive.file("Medical").deleteRecursively()
+
+        createFolder("Medical")
+
+        app.waitForText("Folder 'Medical' ready")
+        app.screenshot("folder-created-again")
+        assertEquals(FolderColor.BLUE, app.folderColor("Medical"))
+    }
+
+    @Test
+    fun creatingAFolderThatExists_keepsItsColour() {
+        app.openSampleArchive()
+        openFolders()
+        createFolder("Medical")
+
+        app.waitForText("Folder 'Medical' ready")
+        app.screenshot("folder-exists")
+        assertEquals(FolderColor.GREEN, app.folderColor("Medical"))
+    }
+
+    /** The app cannot tell that the folder exists, and the storage adds a second one. */
+    @Test
+    fun creatingAFolderThatIsNotListedYet_keepsItsColour() {
+        app.openSampleArchive()
+        openFolders()
+        app.archive.makeStillLoading()
+        app.archive.allowDuplicateNames()
+        createFolder("Medical")
+        app.waitForText("Folder 'Medical' ready")
+
+        app.archive.deleteDuplicate("Medical")
+        app.archive.makeReadable()
+        app.pickSampleArchive(R.string.change_archive_location)
+        app.waitForText("Medical")
+        assertEquals(FolderColor.GREEN, app.folderColor("Medical"))
+    }
+
+    /**
+     * The storage turns the new name into that of an existing folder and adds a second one. This
+     * asks the repository, because the folder screen crashes on two folders with the same name.
+     */
+    @Test
+    fun creatingAFolderTheStorageNamesLikeAnother_keepsTheColourOfThatOne() = runBlocking {
+        app.openSampleArchive()
+        app.archive.file("Travel_ 2026").mkdir()
+        app.archive.allowDuplicateNames()
+        val repository = ArchiveRepository(app.compose.activity)
+        val existing = ArchiveFolder("Travel_ 2026")
+        repository.updateFolderColor(app.archive.uri, existing, FolderColor.GREEN)
+
+        assertEquals(existing.name, repository.createFolder(app.archive.uri, "Travel: 2026").name)
+
+        app.archive.deleteDuplicate(existing.name)
+        val folders = repository.listFolders(app.archive.uri).entries
+        assertEquals(FolderColor.GREEN, folders.single { it.name == existing.name }.color)
+    }
+
+    private fun openFolders() {
+        app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
+    }
+
+    private fun createFolder(name: String) {
+        app.compose.onNodeWithText("New folder").performTextInput(name)
+        app.compose.onNodeWithContentDescription("Create folder").performClick()
     }
 
     @Test
@@ -94,10 +168,9 @@ class ArchiveWalkthroughTest {
 
     private fun chooseTaxesWhileTravelIsCreated(makeSlow: () -> Unit) {
         app.openSampleArchive()
-        app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
+        openFolders()
         makeSlow()
-        app.compose.onNodeWithText("New folder").performTextInput("Travel")
-        app.compose.onNodeWithContentDescription("Create folder").performClick()
+        createFolder("Travel")
         app.waitForSlowListing()
         app.compose.onNode(hasText("Taxes") and hasClickAction()).performClick()
 
