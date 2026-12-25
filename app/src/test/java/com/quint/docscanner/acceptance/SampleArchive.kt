@@ -28,6 +28,12 @@ class SampleArchive(parent: File) {
         SampleArchiveProvider.directory = directory
         SampleArchiveProvider.allowsDuplicateNames = false
         makeReadable()
+        SampleArchiveProvider.ignoresCase = false
+        SampleArchiveProvider.pretendsCaseChanges = false
+        SampleArchiveProvider.failsAfterRenaming = false
+        SampleArchiveProvider.keepsIds = false
+        SampleArchiveProvider.keptIds.clear()
+        refuseRenaming { false }
         Robolectric.buildContentProvider(SampleArchiveProvider::class.java).create(
             ProviderInfo().apply {
                 authority = SampleArchiveProvider.AUTHORITY
@@ -84,13 +90,88 @@ class SampleArchive(parent: File) {
         check(file(name + SampleArchiveProvider.DUPLICATE_SUFFIX).delete()) { "No second $name" }
     }
 
-    fun makeReadable() {
+    /** From now on names that differ only in upper and lower case mean the same file, as on a phone. */
+    fun makeCaseInsensitive() {
+        SampleArchiveProvider.ignoresCase = true
+    }
+
+    /** From now on the storage provider reports success when only the case changes, but changes nothing. */
+    fun pretendCaseChanges() {
+        makeCaseInsensitive()
+        SampleArchiveProvider.pretendsCaseChanges = true
+    }
+
+    /** From now on the storage provider reports a failure for each rename, after renaming the file. */
+    fun failAfterRenaming() {
+        SampleArchiveProvider.failsAfterRenaming = true
+    }
+
+    /** From now on a document keeps its URI when it is renamed. */
+    fun keepUrisWhenRenaming() {
+        SampleArchiveProvider.keepsIds = true
+    }
+
+    /** Renames the document at [path], as another app can. It keeps its URI. */
+    fun renameOutsideTheApp(path: String, newName: String) {
+        val renamed = File(file(path).parentFile, newName)
+        check(file(path).renameTo(renamed)) { "Could not rename $path" }
+        SampleArchiveProvider.keepId(path, renamed.relativeTo(directory).invariantSeparatorsPath)
+    }
+
+    /** The storage provider fails to list the content of [folder] once it was asked to rename [times] times. */
+    fun makeUnlistableOnceRenaming(folder: String, times: Int = 1) {
+        var asked = 0
+        SampleArchiveProvider.beforeRenaming = { if (++asked == times) makeUnlistable(folder) }
+    }
+
+    /** The storage provider lists one document of [folder] and is still loading until it is asked to rename. */
+    fun makeStillLoadingUntilRenaming(folder: String) {
+        makeStillLoading(folder)
+        SampleArchiveProvider.beforeRenaming = { SampleArchiveProvider.listedInPart -= folder }
+    }
+
+    /** Adds a document at [path], as another app can. */
+    fun addDocument(path: String): File = file(path).apply { writeBytes(samplePdf(name)) }
+
+    /** When the storage provider is asked to rename, someone else adds a document at [path]. */
+    fun addDocumentOnceRenaming(path: String) {
+        SampleArchiveProvider.beforeRenaming = { addDocument(path) }
+    }
+
+    /**
+     * When the storage provider is asked to rename, someone else adds a document at [path], and from
+     * then on the provider lists only that one in its folder and is still loading.
+     */
+    fun addDocumentAndListOnlyThatOnceRenaming(path: String) {
+        SampleArchiveProvider.beforeRenaming = {
+            SampleArchiveProvider.outdatedListings[path.substringBeforeLast('/')] = listOf(addDocument(path))
+        }
+    }
+
+    /** From now on the storage provider lists [folder] as it is now and is still loading. */
+    fun makeListingOutdated(folder: String) {
+        SampleArchiveProvider.outdatedListings[folder] = file(folder).listFiles().orEmpty().toList()
+    }
+
+    /** From now on the storage provider fails to rename to a name that [isRefused], by default to any. */
+    fun refuseRenaming(isRefused: (String) -> Boolean = { true }) {
+        SampleArchiveProvider.refusesRenameTo = isRefused
+    }
+
+    /** Lets the listing through that [makeSlow] holds back. Other disturbances stay. */
+    fun endSlowListing() {
         SampleArchiveProvider.slowFolder = null
         SampleArchiveProvider.isListingWaiting = false
-        SampleArchiveProvider.unlistable.clear()
-        SampleArchiveProvider.listedInPart.clear()
-        SampleArchiveProvider.unqueryable.clear()
         SampleArchiveProvider.listingGate.countDown()
+    }
+
+    fun makeReadable() {
+        SampleArchiveProvider.unlistable.clear()
+        SampleArchiveProvider.beforeRenaming = {}
+        SampleArchiveProvider.listedInPart.clear()
+        SampleArchiveProvider.outdatedListings.clear()
+        SampleArchiveProvider.unqueryable.clear()
+        endSlowListing()
     }
 
     fun fileNames(folder: String): Set<String> = file(folder).list().orEmpty().toSet()

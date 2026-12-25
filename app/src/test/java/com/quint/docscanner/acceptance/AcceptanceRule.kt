@@ -9,12 +9,15 @@ import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.quint.docscanner.ArchiveUiState
@@ -126,8 +129,10 @@ class AcceptanceRule : TestRule {
     /** Lets that listing through and waits until the app has loaded. */
     fun finishSlowListing() {
         archive.makeReadable()
-        compose.waitUntil(TIMEOUT_MILLIS) { !state().isLoading }
+        waitUntilLoaded()
     }
+
+    private fun waitUntilLoaded() = compose.waitUntil(TIMEOUT_MILLIS) { !state().isLoading }
 
     private fun documents(): List<ArchiveDocument> = state().documents
 
@@ -172,6 +177,41 @@ class AcceptanceRule : TestRule {
 
     fun waitForText(text: String) = compose.waitUntil(TIMEOUT_MILLIS) {
         compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    fun waitForTextPart(text: String) = compose.waitUntil(TIMEOUT_MILLIS) {
+        compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    /** Renames through the menu of the document; both names are without ".pdf". */
+    fun renameDocument(from: String, to: String) {
+        compose.onNodeWithContentDescription("More options for $from.pdf").performClick()
+        compose.onNodeWithText("Rename").performClick()
+        compose.onNodeWithText("PDF name").performTextReplacement(to)
+        compose.onNode(hasText("Rename") and hasClickAction()).performClick()
+    }
+
+    /** Closes the app and starts it again, so that only what is stored is left. */
+    fun restartApp() {
+        compose.runOnUiThread { compose.activity.viewModelStore.clear() }
+        compose.activityRule.scenario.recreate()
+        waitForText("Car policy")
+        waitUntilLoaded()
+    }
+
+    /** Loads the archive again, so that [document] shows what is stored. */
+    fun reloadArchive() {
+        archive.makeReadable()
+        reloadDisturbedArchive()
+    }
+
+    /** Like [reloadArchive], but the storage provider keeps the disturbances set in [archive]. */
+    fun reloadDisturbedArchive() {
+        archive.makeSlow()
+        pickSampleArchive(R.string.change_archive_location)
+        waitForSlowListing()
+        archive.endSlowListing()
+        waitUntilLoaded()
     }
 
     /** Saves what is on screen, dialogs included, to `app/build/acceptance/<name>.png`. */
