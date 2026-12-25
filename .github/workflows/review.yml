@@ -1,6 +1,7 @@
 name: Review
 
-# Reviews a PR when it is opened or, if it was a draft, when it is marked ready. Adding the label `needs-review` starts another review.
+# Reviews a PR when it is opened or, if it was a draft, when it is marked ready. Adding the label `needs-review` starts another review,
+# which covers only what has changed since the last one, or the whole PR after a rebase.
 # What happens with the findings is described in docs/agents/review.md.
 on:
   pull_request:
@@ -41,6 +42,21 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
+      # The first review covers the whole PR, a later one only what has changed since, if that
+      # can be told apart. Only a finished review counts: "Post the report" gives an incomplete one another title.
+      - name: Find out what to review
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ ! -f scripts/review_scope.py ]; then
+            echo "::error::This branch is older than the review rules. Merge main into it, then start the review again."
+            exit 1
+          fi
+          python3 scripts/review_scope.py >> "$GITHUB_OUTPUT"
       - id: claude
         uses: anthropics/claude-code-action@v1
         with:
@@ -50,28 +66,44 @@ jobs:
           prompt: |
             Review pull request #${{ github.event.pull_request.number }} of ${{ github.repository }}.
 
+            ${{ steps.scope.outputs.scope }}
+
             Read .claude/skills/code-review/SKILL.md and follow it, with these differences:
 
             - Nobody can answer questions. If there is no spec, skip the Spec axis and say so.
-            - The fixed point is ${{ github.event.pull_request.base.sha }}. The diff is
-              `git diff ${{ github.event.pull_request.base.sha }}...HEAD`, without untracked files.
+            - The fixed point is ${{ steps.scope.outputs.fixed_point }}. The diff is
+              `${{ steps.scope.outputs.diff }}`, without untracked files.
+              Every sub-agent gets this diff and the scope above.
               In the working tree, `.claude/` and `CLAUDE.md` come from the base branch: read the
               PR's version with `git show HEAD:<path>`.
             - Find the spec through the issues that the PR body and the commits refer to. Read them
               with `gh pr view <n> --json title,body,comments` and
               `gh issue view <n> --json title,body,comments`.
-            - Besides the two axes, both sub-agents report bugs: inputs or states in which the
-              changed code does the wrong thing.
+            - Run a third sub-agent in parallel, for the axis **Bugs**: inputs or states in which
+              the changed code does the wrong thing. It gets the diff commands, the spec and
+              docs/agents/failure-cases.md, and applies every question of the checklist there to
+              every changed step that reads, writes or waits. It returns that list with an answer
+              for each, and every bug it finds, rare ones included. For each bug it names the cause
+              and all other places with the same weakness.
+            - Read the PR's comments. Leave out what an earlier review already settled, unless the
+              fix does not hold. Also leave out what issue #73 already lists, unless the PR's issue
+              is about it or the PR makes it worse.
+            - List bugs outside the supported setup at the end of the report, without mark and
+              number, unless #74 has them. If the PR's issue is about such a bug, treat it
+              like any other.
             - Build, tests and lint run in CI. Do not run them.
             - Search with the Grep tool. `git grep` is not allowed.
 
             Check every finding against the code yourself and drop those that do not hold.
-            Number the rest across both axes (F1, F2, …) and mark each as **must fix** (a missed
-            requirement, a bug, or a breach of a documented rule) or **hint** (everything else,
-            always including code smells). Name file and line, what is wrong, and why it matters.
+            Unlike the skill, merge findings with the same cause into one that names every place, under
+            the heading of the axis where it weighs most. Number them across all axes (F1, F2, …) and
+            give each one mark as defined under "Marks" in docs/agents/review.md: **must fix**,
+            **own issue**, **rare** or **hint**. Name file and line, what is wrong, and why it
+            matters. For a bug, also name the cause, the steps that lead to it, and whether it is
+            older than the PR.
 
             Return the report as GitHub Markdown in English, in the field `report`: the headings
-            `## Standards` and `## Spec`, then the summary line. If there are no findings, say so.
+            `## Standards`, `## Spec` and `## Bugs`, then the summary line. If there are no findings, say so.
             Set `complete` to false if you could not read something you needed, such as an issue the
             PR refers to, or if a sub-agent failed, and say what is missing at the top of the report.
             A PR that refers to no issue is still complete.
@@ -127,7 +159,10 @@ jobs:
             echo "::error::The review did not finish. See the job \"Review the change\"."
             exit 1
           fi
-          printf '# Review of %s\n\n%s\n\n---\nUsage: %s\n' "$COMMIT" "$REPORT" "${USAGE:-unknown}" > "$RUNNER_TEMP/review.md"
+          # scripts/review_scope.py looks for the title "Review of <commit>".
+          TITLE="Review of"
+          [ "$(jq -r '.complete' <<< "$RESULT")" = true ] || TITLE="Incomplete review of"
+          printf '# %s %s\n\n%s\n\n---\nUsage: %s\n' "$TITLE" "$COMMIT" "$REPORT" "${USAGE:-unknown}" > "$RUNNER_TEMP/review.md"
           gh pr comment "$PR" --repo "$REPO" --body-file "$RUNNER_TEMP/review.md"
           if [ "$(jq -r '.complete' <<< "$RESULT")" != true ]; then
             echo "::error::The review is incomplete. The top of the report says what is missing."

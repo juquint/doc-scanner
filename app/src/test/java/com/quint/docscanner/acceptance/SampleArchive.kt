@@ -74,13 +74,88 @@ class SampleArchive(parent: File) {
         check(file(name + SampleArchiveProvider.DUPLICATE_SUFFIX).delete()) { "No second $name" }
     }
 
-    fun makeReadable() {
+    /** From now on names that differ only in upper and lower case mean the same file, as on a phone. */
+    fun makeCaseInsensitive() {
+        storage.ignoresCase = true
+    }
+
+    /** From now on the storage provider reports success when only the case changes, but changes nothing. */
+    fun pretendCaseChanges() {
+        makeCaseInsensitive()
+        storage.pretendsCaseChanges = true
+    }
+
+    /** From now on the storage provider reports a failure for each rename, after renaming the file. */
+    fun failAfterRenaming() {
+        storage.failsAfterRenaming = true
+    }
+
+    /** From now on a document keeps its URI when it is renamed. */
+    fun keepUrisWhenRenaming() {
+        storage.keepsIds = true
+    }
+
+    /** Renames the document at [path], as another app can. It keeps its URI. */
+    fun renameOutsideTheApp(path: String, newName: String) {
+        val renamed = File(file(path).parentFile, newName)
+        check(file(path).renameTo(renamed)) { "Could not rename $path" }
+        storage.keepId(path, renamed.relativeTo(directory).invariantSeparatorsPath)
+    }
+
+    /** The storage provider fails to list the content of [folder] once it was asked to rename [times] times. */
+    fun makeUnlistableOnceRenaming(folder: String, times: Int = 1) {
+        var asked = 0
+        storage.beforeRenaming = { if (++asked == times) makeUnlistable(folder) }
+    }
+
+    /** The storage provider lists one document of [folder] and is still loading until it is asked to rename. */
+    fun makeStillLoadingUntilRenaming(folder: String) {
+        makeStillLoading(folder)
+        storage.beforeRenaming = { storage.listedInPart -= folder }
+    }
+
+    /** Adds a document at [path], as another app can. */
+    fun addDocument(path: String): File = file(path).apply { writeBytes(samplePdf(name)) }
+
+    /** When the storage provider is asked to rename, someone else adds a document at [path]. */
+    fun addDocumentOnceRenaming(path: String) {
+        storage.beforeRenaming = { addDocument(path) }
+    }
+
+    /**
+     * When the storage provider is asked to rename, someone else adds a document at [path], and from
+     * then on the provider lists only that one in its folder and is still loading.
+     */
+    fun addDocumentAndListOnlyThatOnceRenaming(path: String) {
+        storage.beforeRenaming = {
+            storage.outdatedListings[path.substringBeforeLast('/')] = listOf(addDocument(path))
+        }
+    }
+
+    /** From now on the storage provider lists [folder] as it is now and is still loading. */
+    fun makeListingOutdated(folder: String) {
+        storage.outdatedListings[folder] = file(folder).listFiles().orEmpty().toList()
+    }
+
+    /** From now on the storage provider fails to rename to a name that [isRefused], by default to any. */
+    fun refuseRenaming(isRefused: (String) -> Boolean = { true }) {
+        storage.refusesRenameTo = isRefused
+    }
+
+    /** Lets the listing through that [makeSlow] holds back. Other disturbances stay. */
+    fun endSlowListing() {
         storage.slowFolder = null
         storage.isListingWaiting = false
-        storage.unlistable.clear()
-        storage.listedInPart.clear()
-        storage.unqueryable.clear()
         storage.listingGate.countDown()
+    }
+
+    fun makeReadable() {
+        storage.unlistable.clear()
+        storage.beforeRenaming = {}
+        storage.listedInPart.clear()
+        storage.outdatedListings.clear()
+        storage.unqueryable.clear()
+        endSlowListing()
     }
 
     fun fileNames(folder: String): Set<String> = file(folder).list().orEmpty().toSet()

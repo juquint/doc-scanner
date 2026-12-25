@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.DocumentsProvider
 import com.quint.docscanner.backup.BackupStorage
@@ -112,9 +113,6 @@ class SampleStorage(val directory: File) {
     /** Ids of files that cannot be deleted. */
     val undeletable = mutableSetOf<String>()
 
-    /** Whether names that differ only in case mean the same file, as on many network drives. */
-    var ignoresCase = false
-
     /** How many bytes more of an uploaded PDF are reported each time, or null to report its size at once. */
     var arrivingBytes: Long? = null
     val arrived = mutableMapOf<String, Long>()
@@ -143,6 +141,39 @@ class SampleStorage(val directory: File) {
     /** Ids of folders and documents that cannot be queried one by one. */
     val unqueryable = mutableSetOf<String>()
 
+    /** Whether names that differ only in upper and lower case mean the same file, as on a phone and many network drives. */
+    var ignoresCase = false
+
+    /**
+     * Whether the provider only pretends to change upper and lower case: it reports success and
+     * answers with the new name when asked about the document, but the file stays as it is.
+     */
+    var pretendsCaseChanges = false
+
+    /** Whether renaming reports a failure although the file has its new name. */
+    var failsAfterRenaming = false
+
+    /**
+     * Whether a document keeps its id when it is renamed, as where ids do not contain the name.
+     * If so, [keptIds] has the id of each renamed document by its path.
+     */
+    var keepsIds = false
+    val keptIds = mutableMapOf<String, String>()
+
+    fun keepId(id: String, newPath: String) {
+        keptIds.values -= id
+        keptIds[newPath] = id
+    }
+
+    /** What happens when a document is about to be renamed. */
+    var beforeRenaming: () -> Unit = {}
+
+    /** Files that a folder is listed with, whatever it holds now, while it is still loading. */
+    val outdatedListings = mutableMapOf<String, List<File>>()
+
+    /** Whether renaming to this name fails. */
+    var refusesRenameTo: (String) -> Boolean = { false }
+
     /**
      * Whether a new folder may be called like one that exists. Android lets a provider alter the
      * name to avoid that, but does not require it.
@@ -160,7 +191,12 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
     override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor =
         MatrixCursor(projection ?: COLUMNS).apply {
             failIf(documentId in storage.unqueryable)
-            addDocument(existing(documentId))
+            val file = existing(documentId)
+            if (storage.pretendsCaseChanges) {
+                addDocument(file, name = documentId.substringAfterLast('/'))
+            } else {
+                addDocument(file)
+            }
         }
 
     override fun queryChildDocuments(
@@ -175,6 +211,11 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         failIf(parentDocumentId in storage.unlistable)
         val whyInPart = storage.listedInPart[parentDocumentId]
         whyInPart?.let { extras = it }
+        storage.outdatedListings[parentDocumentId]?.let { files ->
+            extras = Bundle().apply { putBoolean(DocumentsContract.EXTRA_LOADING, true) }
+            files.forEach { addDocument(it) }
+            return@apply
+        }
         existing(parentDocumentId).listFiles().orEmpty().sortedDescending()
             .take(if (whyInPart != null) 1 else Int.MAX_VALUE)
             .forEach { addDocument(it) }
@@ -205,13 +246,13 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         mimeType: String,
         displayName: String
     ): String {
-        // Android's own storage provider replaces such characters too.
-        val requested = File(existing(parentDocumentId), displayName.replace(':', '_'))
+        val parent = existing(parentDocumentId)
+        val requested = File(parent, allowedName(displayName))
         val created =
             if (storage.allowsDuplicateNames && requested.isDirectory) {
                 File(requested.path + SampleArchiveProvider.DUPLICATE_SUFFIX)
             } else {
-                requested
+                freeFile(parent, displayName)
             }
         val success =
             if (mimeType == Document.MIME_TYPE_DIR) created.mkdir() else created.createNewFile()
@@ -221,11 +262,16 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
 
     override fun renameDocument(documentId: String, displayName: String): String {
         if (storage.failsWhenNamingPdf && ".pdf" in displayName) storage.isUnreachable = true
+        storage.beforeRenaming()
         val source = existing(documentId)
-        val renamed = File(source.parentFile, displayName)
-        val siblings = source.parentFile?.list().orEmpty().filter { it != source.name }
-        check(siblings.none { it.equals(displayName, storage.ignoresCase) }) { "$displayName exists" }
+        check(!storage.refusesRenameTo(displayName)) { "Refused $displayName" }
+        val renamed =
+            if (storage.pretendsCaseChanges) File(source.parentFile, displayName)
+            else freeFile(source.parentFile!!, displayName)
+        if (sameFile(renamed) == source) return idOf(renamed)
         check(source.renameTo(renamed)) { "Could not rename $documentId" }
+        if (storage.keepsIds) storage.keepId(documentId, pathOf(renamed))
+        check(!storage.failsAfterRenaming) { "Failed after renaming $documentId" }
         return idOf(renamed)
     }
 
@@ -245,9 +291,8 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         failIf(storage.isUnreachable)
         val file =
             if (documentId == SampleArchiveProvider.ROOT_ID) directory
-            else File(directory, documentId)
-        if (!file.exists()) throw FileNotFoundException(documentId)
-        return file
+            else File(directory, storage.keptIds.entries.find { it.value == documentId }?.key ?: documentId)
+        return sameFile(file) ?: throw FileNotFoundException(documentId)
     }
 
     private fun reportedSize(file: File): Long {
@@ -255,15 +300,38 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         return minOf(file.length(), storage.arrived.merge(file.path, step, Long::plus)!!)
     }
 
-    private fun idOf(file: File) = file.relativeTo(directory).invariantSeparatorsPath
+    /** Android's own storage provider replaces such characters too. */
+    private fun allowedName(name: String) = name.replace(':', '_')
 
-    private fun MatrixCursor.addDocument(file: File) {
+    /** The file on disk that [file] means, if there is one. */
+    private fun sameFile(file: File): File? =
+        if (file.exists()) file
+        else file.parentFile?.listFiles().orEmpty()
+            .firstOrNull { storage.ignoresCase && it.name.equals(file.name, ignoreCase = true) }
+
+    /**
+     * Android's own storage provider numbers a name that is taken. It does so too when the name is
+     * taken only by the document that is being renamed.
+     */
+    private fun freeFile(parent: File, name: String): File {
+        val wanted = File(parent, allowedName(name))
+        val numbered = generateSequence(1) { it + 1 }.map { number ->
+            val extension = wanted.extension.let { if (it.isEmpty()) "" else ".$it" }
+            File(parent, "${wanted.nameWithoutExtension} ($number)$extension")
+        }
+        return (sequenceOf(wanted) + numbered).first { sameFile(it) == null }
+    }
+
+    private fun idOf(file: File) = pathOf(file).let { storage.keptIds[it] ?: it }
+
+    private fun pathOf(file: File) = file.relativeTo(directory).invariantSeparatorsPath
+
+    private fun MatrixCursor.addDocument(file: File, name: String = file.name) {
         val id = if (file == directory) SampleArchiveProvider.ROOT_ID else idOf(file)
         val row = columnNames.map { column ->
             when (column) {
                 Document.COLUMN_DOCUMENT_ID -> id
-                Document.COLUMN_DISPLAY_NAME ->
-                    file.name.removeSuffix(SampleArchiveProvider.DUPLICATE_SUFFIX)
+                Document.COLUMN_DISPLAY_NAME -> name.removeSuffix(SampleArchiveProvider.DUPLICATE_SUFFIX)
                 Document.COLUMN_MIME_TYPE ->
                     if (file.isDirectory) Document.MIME_TYPE_DIR else "application/pdf"
                 Document.COLUMN_LAST_MODIFIED -> file.lastModified()

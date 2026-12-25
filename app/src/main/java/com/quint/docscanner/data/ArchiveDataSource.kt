@@ -21,6 +21,10 @@ interface ArchiveDataSource {
         details: DocumentDetails
     ): String
 
+    /**
+     * Returns the name the document has then. After a [DocumentChangedException] the archive has to
+     * be loaded again; after any other failure the document is as it was.
+     */
     suspend fun renameDocument(
         rootUri: Uri,
         folder: ArchiveFolder,

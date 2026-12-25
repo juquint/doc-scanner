@@ -61,12 +61,20 @@ Walking through an issue's change in the running app and looking at the result, 
 _Avoid_: Testing (on its own), manual test, QA
 
 **Review**:
-Reading an issue's change and comparing it with the issue and the project's rules, done by someone who did not write it. The **Acceptance check** tries the change in the running app instead.
+Reading an issue's change to compare it with the issue and the project's rules and to look for bugs, done by someone who did not write it. The **Acceptance check** tries the change in the running app instead.
 _Avoid_: Check, approval, QA
 
 **Finding**:
 A single claim of a **Review** that something in the change is wrong or could be better. It can turn out to be mistaken.
 _Avoid_: Error, comment, issue
+
+**Rare bug**:
+A bug that can happen in the **Supported setup**, but only if several independent coincidences meet.
+_Avoid_: Edge case, minor bug
+
+**Supported setup**:
+The storage and connection the app is built for, and against which a **Finding** is judged.
+_Avoid_: Target platform, environment
 
 **Regression test**:
 A permanent automated test that pins down behaviour an issue introduced or fixed. It outlives the issue, unlike the **Acceptance check**.

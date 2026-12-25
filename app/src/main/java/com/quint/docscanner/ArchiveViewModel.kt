@@ -13,6 +13,7 @@ import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveDataSource
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
+import com.quint.docscanner.data.DocumentChangedException
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.LearnedSender
@@ -295,12 +296,17 @@ class ArchiveViewModel(
 
         viewModelScope.launch {
             runOperation(R.string.failed_rename_document) {
-                val renamedTo = repository.renameDocument(rootUri, folder, document, requestedName)
-                finishAndReload(rootUri) {
+                val (message, hasFailed) = try {
+                    val renamedTo = repository.renameDocument(rootUri, folder, document, requestedName)
+                    UiText(R.string.document_renamed, renamedTo) to false
+                } catch (error: DocumentChangedException) {
+                    failureText(R.string.failed_rename_document, error) to true
+                }
+                finishAndReload(rootUri, keepsMessage = hasFailed) {
                     it.copy(
                         documentBeingRenamed = null,
                         suggestedDocumentName = null,
-                        message = UiText(R.string.document_renamed, renamedTo)
+                        message = message
                     )
                 }
             }
@@ -457,10 +463,15 @@ class ArchiveViewModel(
     }
 
     /**
-     * Loads the archive again after a change that has succeeded, and applies [finish] to the state.
-     * If loading fails, the user learns that, and not that the change itself has failed.
+     * Loads the archive again after a change and applies [finish] to the state. If loading fails, the
+     * user learns that, and not that the change itself has failed. If it has, [keepsMessage] lets the
+     * message of [finish] say so instead.
      */
-    private suspend fun finishAndReload(rootUri: Uri, finish: (ArchiveUiState) -> ArchiveUiState) {
+    private suspend fun finishAndReload(
+        rootUri: Uri,
+        keepsMessage: Boolean = false,
+        finish: (ArchiveUiState) -> ArchiveUiState
+    ) {
         if (rootUri != uiState.rootUri) {
             // The user has chosen another archive meanwhile, which is about to be loaded.
             uiState = finish(uiState)
@@ -472,7 +483,9 @@ class ArchiveViewModel(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            finish(uiState).withLoadFailure(error)
+            val finished = finish(uiState)
+            val failed = finished.withLoadFailure(error)
+            if (keepsMessage) failed.copy(message = finished.message) else failed
         }
     }
 
