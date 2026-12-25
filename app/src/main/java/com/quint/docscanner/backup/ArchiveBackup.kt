@@ -37,11 +37,12 @@ data class BackupStatus(
     val allowsMobileData: Boolean,
     val lastSuccessAt: Long?,
     val problem: BackupProblem?,
+    val problemDetail: String?,
+    /** Documents whose current PDF is not in the backup location, or whose changed details are not. */
+    val waitingDocuments: Int,
     /** What the backup location does not have yet. */
     val outstanding: Set<OutstandingChange>
-) {
-    val waitingDocuments: Int get() = outstanding.count { it.documentId != null }
-}
+)
 
 /** A document, or the folders if [documentId] is null, in a [version] that is not backed up. */
 data class OutstandingChange(val documentId: Long?, val version: Any)
@@ -49,6 +50,9 @@ data class OutstandingChange(val documentId: Long?, val version: Any)
 interface BackupControl {
     /** Null while the current archive has no backup location. */
     val status: Flow<BackupStatus?>
+
+    /** Null while no run is planned. */
+    val activity: Flow<BackupActivity?>
 
     /** Fails with an [ArchiveException] if [uri] is not suitable, and then changes nothing. */
     suspend fun chooseLocation(uri: Uri)
@@ -73,6 +77,8 @@ class ArchiveBackup(
     private val identity = BackupIdentity(appContext)
     private val archiveRootUri = ArchiveRepository(appContext).archiveRootUri
 
+    override val activity: Flow<BackupActivity?> = scheduler.activity
+
     override val status: Flow<BackupStatus?> = archiveRootUri.flatMapLatest { archive ->
         if (archive == null) return@flatMapLatest flowOf(null)
         backupDao.observeLocation(archive.toString()).flatMapLatest { location ->
@@ -94,6 +100,13 @@ class ArchiveBackup(
             allowsMobileData = location.allowsMobileData,
             lastSuccessAt = location.lastSuccessAt,
             problem = BackupProblem.entries.find { it.name == location.problem },
+            problemDetail = location.problemDetail,
+            // A PDF counts as soon as it has arrived. The data file follows only after several of them.
+            waitingDocuments = documents.count { document ->
+                val copy = copyOf[document.id]
+                copy?.holdsFileOf(document) != true ||
+                    copy.savedDetailsAt != null && copy.savedDetailsAt != document.updatedAt
+            },
             outstanding = waiting.toSet() +
                 setOfNotNull(OutstandingChange(null, colors).takeIf { colors != location.savedFolderColors })
         )
@@ -136,7 +149,7 @@ class ArchiveBackup(
 
         if (current?.locationUri == uri.toString()) {
             // Chosen again to renew an expired access.
-            backupDao.putLocation(current.copy(problem = null))
+            backupDao.putLocation(current.copy(problem = null, problemDetail = null))
         } else {
             val location = BackupLocationEntity(
                 archiveUri = archive.toString(),

@@ -19,6 +19,8 @@ data class BackupLocationEntity(
     val lastSuccessAt: Long? = null,
     /** What went wrong in the last run, as the name of a `BackupProblem`. */
     val problem: String? = null,
+    /** The technical cause of [problem], if there is one. */
+    val problemDetail: String? = null,
     /** The folder colours in the last saved data file, to notice when they change. */
     val savedFolderColors: String? = null
 )

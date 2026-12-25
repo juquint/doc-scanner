@@ -25,6 +25,7 @@ import com.quint.docscanner.ArchiveUiState
 import com.quint.docscanner.ArchiveViewModel
 import com.quint.docscanner.MainActivity
 import com.quint.docscanner.R
+import com.quint.docscanner.backup.BackupStorage
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.FolderColor
@@ -61,6 +62,7 @@ class AcceptanceRule : TestRule {
             forgetProcessSingletons()
             archive = SampleArchive(temporaryFolder.root)
             backupLocation = SampleBackupLocation(temporaryFolder.root)
+            BackupStorage.patienceMillis = 1_000
             // Runs background work only once a test says that its conditions are met.
             WorkManagerTestInitHelper.initializeTestWorkManager(RuntimeEnvironment.getApplication())
         }

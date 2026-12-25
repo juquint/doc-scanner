@@ -27,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Setting up a backup and seeing changes arrive there without doing anything. */
 @RunWith(AndroidJUnit4::class)
@@ -45,6 +46,7 @@ class BackupWalkthroughTest {
         app.waitForText("5 documents waiting")
         app.waitForText("Last successful backup: none yet")
         assertEquals(NetworkType.UNMETERED, waitingRun().constraints.requiredNetworkType)
+        app.waitForText(app.text(R.string.backup_waits_for_wifi))
         app.screenshot("backup-waiting")
 
         connect()
@@ -75,6 +77,9 @@ class BackupWalkthroughTest {
         app.backupLocation.storage.isUnreachable = true
         connect()
         app.waitForText(app.text(R.string.backup_problem_not_reachable))
+        app.compose.waitUntil(10_000) {
+            app.compose.onAllNodes(hasText("Next try: ", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
         app.screenshot("backup-unreachable")
         waitUntil { waitingRun().runAttemptCount == 1 }
         assertTrue(app.backupLocation.files().isEmpty())
@@ -83,6 +88,31 @@ class BackupWalkthroughTest {
         connect()
         app.waitForText("No documents waiting")
         assertEquals(5, app.backupLocation.files().size)
+    }
+
+    @Test
+    fun aRun_showsWhichDocumentItIsAt() {
+        app.openSampleArchive()
+        openSettings()
+        app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
+        app.waitForText("5 documents waiting")
+        val gate = CountDownLatch(1)
+        val isUploading = CountDownLatch(2)
+        app.backupLocation.storage.onWrite = {
+            isUploading.countDown()
+            if (isUploading.count == 0L) gate.await(30, TimeUnit.SECONDS)
+        }
+        connect()
+
+        app.waitForText("Backup is running: document 2 of 5")
+        app.screenshot("backup-running")
+
+        gate.countDown()
+        app.waitForText("No documents waiting")
+        waitUntil { runs().all { it.state.isFinished } }
+        app.compose.waitUntil(10_000) {
+            app.compose.onAllNodes(hasText("Backup is running", substring = true)).fetchSemanticsNodes().isEmpty()
+        }
     }
 
     @Test

@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -55,6 +56,7 @@ class ArchiveBackupTest {
     @Before
     fun openArchive() {
         forgetProcessSingletons()
+        BackupStorage.patienceMillis = 1_000
         archive = SampleArchive(temporaryFolder.root)
         location = SampleBackupLocation(temporaryFolder.root)
         repository = ArchiveRepository(app)
@@ -103,6 +105,7 @@ class ArchiveBackupTest {
         assertFalse(run())
         assertEquals(2, status().waitingDocuments)
         assertEquals(BackupProblem.NOT_REACHABLE, status().problem)
+        assertNotNull(status().problemDetail)
         assertEquals(lastSuccess, status().lastSuccessAt)
 
         location.storage.isUnreachable = false
@@ -650,6 +653,56 @@ class ArchiveBackupTest {
     }
 
     @Test
+    fun aPdfThatIsStillInUseAfterClosing_isNamedLater() = runBlocking {
+        BackupStorage.patienceMillis = 10_000
+        backUpEverything()
+        saveScan("Letter")
+        location.storage.refusedNamings = 4
+
+        assertTrue(run())
+
+        assertEquals(ARCHIVED_FILES + "Insurance/Letter.pdf", location.files())
+        assertUpToDate()
+    }
+
+    @Test
+    fun aHelperAppThatAnswersWithTheOldAddress_isNoProblem() = runBlocking {
+        location.storage.answersWithOldId = true
+
+        backUpEverything()
+
+        assertEquals(ARCHIVED_FILES, location.files())
+        assertUpToDate()
+    }
+
+    @Test
+    fun anOldCopyWhoseDeletionOnlySeemsToSucceed_isNotTakenForTheNewOne() = runBlocking {
+        backUpEverything()
+        archive.file("Insurance/Car policy.pdf").writeText("%PDF a new version")
+        document("Car policy")
+        location.storage.undeletable += "Insurance/Car policy.pdf"
+        location.storage.pretendsDeleting = true
+
+        assertFalse(run())
+        assertEquals(1, status().waitingDocuments)
+
+        location.storage.undeletable.clear()
+        assertTrue(run())
+        assertEquals("%PDF a new version", location.file("Insurance/Car policy.pdf").readText())
+    }
+
+    @Test
+    fun whatHasArrivedBeforeTheConnectionBroke_noLongerWaits() = runBlocking {
+        backup.chooseLocation(location.uri)
+        location.storage.writesLeft = 3
+
+        assertFalse(run())
+
+        assertEquals(2, status().waitingDocuments)
+        assertTrue(status().problemDetail!!.contains("Document 4 of 5"))
+    }
+
+    @Test
     fun aFullLocation_isNotReportedAsUnreachable() = runBlocking {
         backUpEverything()
         repository.updateFolderColor(archive.uri, ArchiveFolder("Insurance"), FolderColor.PINK)
@@ -769,6 +822,7 @@ class ArchiveBackupTest {
 
     private class RecordingScheduler : BackupScheduler {
         var lastAllowsMobileData: Boolean? = null
+        override val activity = flowOf(null)
 
         override suspend fun schedule(allowsMobileData: Boolean) = Unit
         override suspend fun restart(allowsMobileData: Boolean) {

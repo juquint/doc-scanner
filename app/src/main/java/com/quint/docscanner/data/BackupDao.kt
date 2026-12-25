@@ -30,16 +30,16 @@ interface BackupDao {
     // The updates below name the location too: the user may have chosen another one during a run.
 
     @Query(
-        "UPDATE backup_location SET lastSuccessAt = :at, problem = NULL " +
+        "UPDATE backup_location SET lastSuccessAt = :at, problem = NULL, problemDetail = NULL " +
             "WHERE archiveUri = :archiveUri AND locationUri = :locationUri"
     )
     suspend fun setSuccess(archiveUri: String, locationUri: String, at: Long)
 
     @Query(
-        "UPDATE backup_location SET problem = :problem " +
+        "UPDATE backup_location SET problem = :problem, problemDetail = :detail " +
             "WHERE archiveUri = :archiveUri AND locationUri = :locationUri"
     )
-    suspend fun setProblem(archiveUri: String, locationUri: String, problem: String)
+    suspend fun setProblem(archiveUri: String, locationUri: String, problem: String, detail: String?)
 
     @Query(
         "UPDATE backup_location SET savedFolderColors = :colors " +

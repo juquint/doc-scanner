@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.quint.docscanner.backup.BackupActivity
 import com.quint.docscanner.backup.BackupStatus
 
 class BackupActions(
@@ -38,7 +39,7 @@ class BackupActions(
 fun BackupSection(state: BackupUiState, actions: BackupActions) {
     val status = state.status
     if (status != null) {
-        BackupState(status)
+        BackupState(status, state.activity)
         MobileDataSwitch(status.allowsMobileData, actions.onAllowMobileData)
     } else {
         Column(
@@ -78,7 +79,7 @@ fun BackupSection(state: BackupUiState, actions: BackupActions) {
 }
 
 @Composable
-private fun BackupState(status: BackupStatus) {
+private fun BackupState(status: BackupStatus, activity: BackupActivity?) {
     Column(
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -97,13 +98,44 @@ private fun BackupState(status: BackupStatus) {
                 else -> stringResource(R.string.backup_waiting_other, count)
             }
         )
-        status.problem?.let {
+        if (activity != null) ActivityState(activity, status.allowsMobileData)
+        status.problem?.takeUnless { activity is BackupActivity.Running }?.let {
             Text(
                 stringResource(it.text),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error
             )
+            if (status.problemDetail != null) {
+                Text(
+                    stringResource(R.string.backup_problem_detail, status.problemDetail),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun ActivityState(activity: BackupActivity, allowsMobileData: Boolean) {
+    when (activity) {
+        is BackupActivity.Running -> {
+            Text(
+                if (activity.total == 0) stringResource(R.string.backup_running)
+                else stringResource(R.string.backup_running_document, activity.number, activity.total),
+                style = MaterialTheme.typography.bodyMedium
+            )
+            // Without an amount: a single large PDF would leave the bar empty for a long time.
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+        }
+        is BackupActivity.Waiting -> SecondaryText(
+            when {
+                activity.notBefore > System.currentTimeMillis() ->
+                    stringResource(R.string.backup_next_try, dateFormats().formatWithTime(activity.notBefore))
+                allowsMobileData -> stringResource(R.string.backup_waits_for_network)
+                else -> stringResource(R.string.backup_waits_for_wifi)
+            }
+        )
     }
 }
 

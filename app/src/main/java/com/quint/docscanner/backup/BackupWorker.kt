@@ -10,12 +10,34 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import java.util.concurrent.TimeUnit
 
 class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
-    override suspend fun doWork(): Result =
-        if (BackupRunner(applicationContext).run()) Result.success() else Result.retry()
+    override suspend fun doWork(): Result {
+        val isDone = BackupRunner(applicationContext).run { number, total ->
+            setProgress(workDataOf(NUMBER to number, TOTAL to total))
+        }
+        return if (isDone) Result.success() else Result.retry()
+    }
+
+    companion object {
+        const val NUMBER = "number"
+        const val TOTAL = "total"
+    }
+}
+
+/** What Android is doing with the backup right now. */
+sealed interface BackupActivity {
+    /** [number] and [total] count the documents of this run. Both are 0 until the first one is sent. */
+    data class Running(val number: Int, val total: Int) : BackupActivity
+
+    /** Starts when the network allows, but not before [notBefore], which is in the past unless a try has failed. */
+    data class Waiting(val notBefore: Long) : BackupActivity
 }
 
 interface BackupScheduler {
@@ -26,11 +48,27 @@ interface BackupScheduler {
     suspend fun restart(allowsMobileData: Boolean)
 
     fun cancel()
+
+    /** Null while no run is planned. */
+    val activity: Flow<BackupActivity?>
 }
 
 /** Android keeps the work when the app is closed or the phone restarts. */
 class WorkManagerBackupScheduler(context: Context) : BackupScheduler {
     private val workManager = WorkManager.getInstance(context)
+
+    override val activity: Flow<BackupActivity?> = workManager.getWorkInfosForUniqueWorkFlow(NAME).map { work ->
+        val running = work.find { it.state == WorkInfo.State.RUNNING }
+        val waiting = work.find { it.state == WorkInfo.State.ENQUEUED }
+        when {
+            running != null -> BackupActivity.Running(
+                number = running.progress.getInt(BackupWorker.NUMBER, 0),
+                total = running.progress.getInt(BackupWorker.TOTAL, 0)
+            )
+            waiting != null -> BackupActivity.Waiting(waiting.nextScheduleTimeMillis)
+            else -> null
+        }
+    }.distinctUntilChanged()
 
     override suspend fun schedule(allowsMobileData: Boolean) {
         val work = workManager.getWorkInfosForUniqueWorkFlow(NAME).first().filterNot { it.state.isFinished }

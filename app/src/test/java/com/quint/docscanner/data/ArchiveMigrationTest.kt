@@ -9,6 +9,7 @@ import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_2_3
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_3_4
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_4_5
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_5_6
+import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_6_7
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -125,12 +126,36 @@ class ArchiveMigrationTest {
     }
 
     @Test
-    fun from1To6_keepsDocuments() {
+    fun from6To7_keepsTheBackup() {
+        helper.createDatabase(database, 6).use { db ->
+            db.execSQL(
+                "INSERT INTO backup_location VALUES ('archive', 'location', 'id', 'NAS', 1, 100, 'NOT_REACHABLE', 'a/BLUE')"
+            )
+            db.execSQL(
+                "INSERT INTO backed_up_document VALUES " +
+                    "('location', 7, 'Letters', 'Scan.pdf', 50, 1, 400, 'Letters/Scan.pdf', 900, NULL, NULL)"
+            )
+        }
+
+        helper.runMigrationsAndValidate(database, 7, true, MIGRATION_6_7).use { db ->
+            assertEquals(
+                listOf("archive|location|id|NAS|1|100|NOT_REACHABLE|a/BLUE|null"),
+                rows(db, "SELECT * FROM backup_location")
+            )
+            assertEquals(
+                listOf("location|7|Letters|Scan.pdf|50|1|400|Letters/Scan.pdf|900|null|null"),
+                rows(db, "SELECT * FROM backed_up_document")
+            )
+        }
+    }
+
+    @Test
+    fun from1To7_keepsDocuments() {
         helper.createDatabase(database, 1).use(::insertVersion1Documents)
 
         helper.runMigrationsAndValidate(
-            database, 6, true,
-            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6
+            database, 7, true,
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7
         ).use { db ->
             assertVersion1DocumentsSurvived(db)
         }

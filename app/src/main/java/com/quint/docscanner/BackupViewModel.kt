@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.quint.docscanner.backup.BackupActivity
 import com.quint.docscanner.backup.BackupControl
 import com.quint.docscanner.backup.BackupStatus
 import com.quint.docscanner.backup.OutstandingChange
@@ -19,6 +20,7 @@ import kotlinx.coroutines.launch
 data class BackupUiState(
     /** Null without a backup location. */
     val status: BackupStatus? = null,
+    val activity: BackupActivity? = null,
     /** While a chosen location is being checked, which can take a while over a network. */
     val isChecking: Boolean = false,
     val canChoose: Boolean = false
@@ -32,6 +34,11 @@ class BackupViewModel(
         private set
 
     init {
+        viewModelScope.launch {
+            backup.activity
+                .catch { error -> Log.w(TAG, "Could not read what the backup is doing", error) }
+                .collect { uiState = uiState.copy(activity = it) }
+        }
         viewModelScope.launch {
             var known = emptySet<OutstandingChange>()
             backup.status

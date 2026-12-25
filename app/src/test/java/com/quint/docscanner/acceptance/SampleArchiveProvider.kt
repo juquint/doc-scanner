@@ -110,6 +110,16 @@ class SampleStorage(val directory: File) {
     @Volatile
     var onWrite: () -> Unit = {}
 
+    /** How often naming a PDF still fails, because the file is in use. */
+    @Volatile
+    var refusedNamings = 0
+
+    /** Whether renaming answers with the old address, as if nothing had happened. */
+    var answersWithOldId = false
+
+    /** Whether deleting a file that is [undeletable] pretends to succeed. */
+    var pretendsDeleting = false
+
     /** Ids of files that cannot be deleted. */
     val undeletable = mutableSetOf<String>()
 
@@ -263,6 +273,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
     override fun renameDocument(documentId: String, displayName: String): String {
         if (storage.failsWhenNamingPdf && ".pdf" in displayName) storage.isUnreachable = true
         storage.beforeRenaming()
+        check(".pdf" !in displayName || storage.refusedNamings-- <= 0) { "In use" }
         val source = existing(documentId)
         check(!storage.refusesRenameTo(displayName)) { "Refused $displayName" }
         val renamed =
@@ -272,10 +283,11 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         check(source.renameTo(renamed)) { "Could not rename $documentId" }
         if (storage.keepsIds) storage.keepId(documentId, pathOf(renamed))
         check(!storage.failsAfterRenaming) { "Failed after renaming $documentId" }
-        return idOf(renamed)
+        return if (storage.answersWithOldId) documentId else idOf(renamed)
     }
 
     override fun deleteDocument(documentId: String) {
+        if (storage.pretendsDeleting && documentId in storage.undeletable) return
         check(documentId !in storage.undeletable && existing(documentId).deleteRecursively()) { "Could not delete $documentId" }
     }
 

@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BackupLocationEntity::class,
         BackedUpDocumentEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class ArchiveDatabase : RoomDatabase() {
@@ -34,7 +34,9 @@ abstract class ArchiveDatabase : RoomDatabase() {
                 context.applicationContext,
                 ArchiveDatabase::class.java,
                 "archive_metadata.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+            ).addMigrations(
+                MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7
+            )
                 .build()
                 .also { instance = it }
         }
@@ -124,6 +126,12 @@ abstract class ArchiveDatabase : RoomDatabase() {
                         "previous_size INTEGER, " +
                         "PRIMARY KEY(locationUri, documentId))"
                 )
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE backup_location ADD COLUMN problemDetail TEXT")
             }
         }
     }

@@ -42,31 +42,39 @@ class BackupRunner(context: Context) {
     private val identity = BackupIdentity(appContext)
     private val archiveRootUri = ArchiveRepository(appContext).archiveRootUri
 
-    /** False if something is left to do and it is worth trying again later. */
-    suspend fun run(): Boolean = withContext(Dispatchers.IO) {
+    /**
+     * False if something is left to do and it is worth trying again later. [onUpload] is called before
+     * each document with its number and how many there are in this run.
+     */
+    suspend fun run(onUpload: suspend (number: Int, total: Int) -> Unit = { _, _ -> }): Boolean = withContext(Dispatchers.IO) {
         oneAtATime.withLock {
             val archiveUri = archiveRootUri.first()?.toString()
             val location = archiveUri?.let { backupDao.ownLocation(it, identity) }
-            location == null || run(location)
+            location == null || run(location, onUpload)
         }
     }
 
-    private suspend fun run(location: BackupLocationEntity): Boolean {
+    private suspend fun run(
+        location: BackupLocationEntity,
+        onUpload: suspend (number: Int, total: Int) -> Unit
+    ): Boolean {
         val storage = BackupStorage(resolver, location.locationUri.toUri())
+        var detail: String? = null
         val problem = try {
-            Run(location, storage).backUp()
+            Run(location, storage).backUp(onUpload)
             null
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             // Only the types are logged, because messages can contain names of documents.
             Log.w(TAG, "Backup incomplete: ${error.javaClass.simpleName}, ${error.cause?.javaClass?.simpleName}")
+            detail = error.technicalCause()
             (error as? BackupException)?.problem ?: storage.whyItFailed()
         }
         if (problem == null) {
             backupDao.setSuccess(location.archiveUri, location.locationUri, System.currentTimeMillis())
         } else {
-            backupDao.setProblem(location.archiveUri, location.locationUri, problem.name)
+            backupDao.setProblem(location.archiveUri, location.locationUri, problem.name, detail)
         }
         return problem == null
     }
@@ -85,7 +93,7 @@ class BackupRunner(context: Context) {
         private val copies = mutableMapOf<Long, BackedUpDocumentEntity>()
         private var savedData: BackupData? = null
 
-        suspend fun backUp() {
+        suspend fun backUp(onUpload: suspend (number: Int, total: Int) -> Unit) {
             if (!resolver.hasLastingAccess(location.locationUri.toUri())) {
                 throw BackupException(BackupProblem.ACCESS_LOST)
             }
@@ -108,23 +116,32 @@ class BackupRunner(context: Context) {
             }
 
             var problem: BackupProblem? = null
+            var firstError: Exception? = null
             var uploads = 0
-            for (document in documents) {
-                if (copies[document.id]?.holdsFileOf(document) == true) continue
+            val waiting = documents.filterNot { copies[it.id]?.holdsFileOf(it) == true }
+            for ((index, document) in waiting.withIndex()) {
                 if (!isLocationStillChosen()) return
+                onUpload(index + 1, waiting.size)
                 try {
                     upload(document)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: DocumentGoneException) {
                     continue
-                } catch (_: DocumentNotReadableException) {
+                } catch (error: DocumentNotReadableException) {
                     problem = problem ?: BackupProblem.DOCUMENTS_FAILED
+                    firstError = firstError ?: error
                     continue
                 } catch (error: Exception) {
                     Log.w(TAG, "Could not back up a document: ${error.javaClass.simpleName}")
-                    storage.checkReachable()
+                    val described = IOException("Document ${index + 1} of ${waiting.size}", error)
+                    try {
+                        storage.checkReachable()
+                    } catch (_: IOException) {
+                        throw BackupException(BackupProblem.NOT_REACHABLE, described)
+                    }
                     problem = BackupProblem.NOT_WRITABLE
+                    firstError = firstError ?: described
                     continue
                 }
                 if (++uploads % UPLOADS_BETWEEN_SAVES == 0) saveData(folders, documents)
@@ -133,7 +150,7 @@ class BackupRunner(context: Context) {
             saveData(folders, documents)
             deletePreviousCopies()
             backupDao.setSavedFolderColors(location.archiveUri, location.locationUri, folderColors.signature())
-            if (problem != null) throw BackupException(problem)
+            if (problem != null) throw BackupException(problem, firstError)
         }
 
         private suspend fun readData(): BackupData? = try {
@@ -323,6 +340,14 @@ class BackupRunner(context: Context) {
         }
     }
 }
+
+/** For a problem that only the technical text can explain. Shown on the phone and never logged. */
+private fun Throwable.technicalCause(): String? = generateSequence(this) { it.cause }
+    .filterNot { it is BackupException }
+    .map { error -> listOfNotNull(error.javaClass.simpleName, error.message).joinToString(": ") }
+    .joinToString(" / ")
+    .take(400)
+    .ifEmpty { null }
 
 /** What to compare to notice that a folder was added or has changed its colour. */
 internal fun List<FolderMetadataEntity>.signature(): String =

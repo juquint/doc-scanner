@@ -50,10 +50,16 @@
     <string name="backup_waiting_none">Keine Dokumente warten</string>
     <string name="backup_waiting_one">%1$s Dokument wartet</string>
     <string name="backup_waiting_other">%1$s Dokumente warten</string>
+    <string name="backup_running">Backup läuft …</string>
+    <string name="backup_running_document">Backup läuft: Dokument %1$s von %2$s</string>
+    <string name="backup_next_try">Nächster Versuch: %1$s, oder wenn du die App öffnest</string>
+    <string name="backup_waits_for_network">Startet, sobald es eine Verbindung gibt</string>
+    <string name="backup_waits_for_wifi">Startet, sobald es ein WLAN ohne Datenlimit gibt</string>
     <string name="backup_mobile_data">Auch mobile Daten nutzen</string>
     <string name="backup_mobile_data_text">Sonst nur in WLANs ohne Datenlimit</string>
     <string name="backup_remove_title">Backup-Ort entfernen?</string>
     <string name="backup_remove_text">Neue Dokumente werden dann nicht mehr gesichert. Die Kopien, die schon dort liegen, bleiben.</string>
+    <string name="backup_problem_detail">Technische Ursache: %1$s</string>
     <string name="backup_problem_not_reachable">Der Backup-Ort ist gerade nicht erreichbar. Die App versucht es weiter.</string>
     <string name="backup_problem_not_writable">Am Backup-Ort ließ sich nicht alles speichern. Vielleicht ist er voll. Die App versucht es weiter.</string>
     <string name="backup_problem_access_lost">Android erlaubt den Zugriff auf den Backup-Ort nicht mehr. Wähle denselben Ordner noch einmal aus.</string>
