@@ -208,6 +208,9 @@ class ArchiveRepository(
                 unconfirmedRenames += rename
                 throw DocumentChangedException(UiText(R.string.cause_rename_unconfirmed))
             }
+            if (renamed == null && listing.entries.none { it.uri == document.uri }) {
+                throw DocumentChangedException(UiText(R.string.cause_document_moved))
+            }
             renamed?.uri
         }
         // Some document providers allow create/read/delete but do not implement native rename.
@@ -325,6 +328,7 @@ class ArchiveRepository(
         firstOrNull { it.uri == rename.documentUri }?.let { listed ->
             return listed.takeIf { it.name == rename.requestedName }
         }
+        firstOrNull { it.uri == rename.reportedUri }?.let { return it }
         val added = filter { !it.isDirectory && it.uri !in rename.otherUris }
         return added.firstOrNull { it.name.equals(rename.requestedName, ignoreCase = true) }
             ?: added.singleOrNull()
@@ -346,9 +350,10 @@ class ArchiveRepository(
     private suspend fun moveMetadata(rename: Rename, renamedUri: Uri) {
         val existing = metadataDao.findByUri(rename.archiveUri, rename.documentUri.toString()) ?: return
         val new = metadataDao.findByUri(rename.archiveUri, renamedUri.toString())
-        // An older row is left over from a deleted document. In a newer one the user has entered these.
+        // An older row is left over from a deleted document. In a newer one the user has entered the
+        // details, unless they are the copied ones.
         val hasNewDetails = new != null && new.updatedAt >= rename.startedAt &&
-            (new.documentDateEpochDay != null || new.kind != null || new.sender != null)
+            new.details() != DocumentDetails() && new.details() != rename.copiedDetails
         if (!hasNewDetails) metadataDao.updateReplacing(existing.copy(documentUri = renamedUri.toString()))
     }
 
@@ -416,7 +421,11 @@ class ArchiveRepository(
             updateMetadataAfterRename(requested, confirmed.uri, confirmed.name, confirmed.lastModified)
         }
         if (!isConfirmed) {
-            unconfirmedRenames += lastRename.copy(documentUri = confirmed.uri)
+            unconfirmedRenames += if (uri == confirmed.uri) lastRename else lastRename.copy(
+                documentUri = confirmed.uri,
+                reportedUri = uri,
+                copiedDetails = copyMetadata(requested.archiveUri, from = confirmed.uri, to = uri)
+            )
             throw DocumentChangedException(UiText(R.string.cause_rename_unconfirmed))
         }
         return when {
@@ -424,6 +433,16 @@ class ArchiveRepository(
             isUnchanged -> throw ArchiveException(R.string.cause_rename_not_applied)
             else -> throw DocumentChangedException(UiText(R.string.cause_rename_halfway, confirmed.name))
         }
+    }
+
+    /**
+     * For a document that is probably at [to] now. Unlike the noted rename, the copy is still there
+     * after the app was closed. The next complete load deletes the row that turns out to be wrong.
+     */
+    private suspend fun copyMetadata(archiveUri: String, from: Uri, to: Uri): DocumentDetails? {
+        val existing = metadataDao.findByUri(archiveUri, from.toString()) ?: return null
+        metadataDao.insertReplacing(existing.copy(id = 0, documentUri = to.toString()))
+        return existing.details()
     }
 
     private fun copyDocumentAndDeleteOriginal(
@@ -540,6 +559,9 @@ class ArchiveRepository(
             updatedAt = updatedAt
         )
 
+    private fun DocumentMetadataEntity.details() =
+        DocumentDetails(documentDateEpochDay?.let(LocalDate::ofEpochDay), kind, sender)
+
     private fun String.toFolderColor(): FolderColor =
         runCatching { FolderColor.valueOf(this) }.getOrDefault(FolderColor.BLUE)
 
@@ -550,7 +572,11 @@ class ArchiveRepository(
         val requestedName: String,
         /** The other documents that were in the folder before. */
         val otherUris: Set<Uri>,
-        val startedAt: Long
+        val startedAt: Long,
+        /** Where the storage provider says the document is now, if it has said so. */
+        val reportedUri: Uri? = null,
+        /** What was stored for [reportedUri] then. */
+        val copiedDetails: DocumentDetails? = null
     )
 
     private companion object {

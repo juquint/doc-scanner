@@ -296,14 +296,13 @@ class ArchiveViewModel(
 
         viewModelScope.launch {
             runOperation(R.string.failed_rename_document) {
-                var failure: UiText? = null
-                val message = try {
+                val (message, hasFailed) = try {
                     val renamedTo = repository.renameDocument(rootUri, folder, document, requestedName)
-                    UiText(R.string.document_renamed, renamedTo)
+                    UiText(R.string.document_renamed, renamedTo) to false
                 } catch (error: DocumentChangedException) {
-                    failureText(R.string.failed_rename_document, error).also { failure = it }
+                    failureText(R.string.failed_rename_document, error) to true
                 }
-                finishAndReload(rootUri, failure) {
+                finishAndReload(rootUri, keepsMessage = hasFailed) {
                     it.copy(
                         documentBeingRenamed = null,
                         suggestedDocumentName = null,
@@ -465,12 +464,12 @@ class ArchiveViewModel(
 
     /**
      * Loads the archive again after a change and applies [finish] to the state. If loading fails, the
-     * user learns that, and not that the change itself has failed. If it has, [changeFailure] says so
-     * and is shown instead.
+     * user learns that, and not that the change itself has failed. If it has, [keepsMessage] lets the
+     * message of [finish] say so instead.
      */
     private suspend fun finishAndReload(
         rootUri: Uri,
-        changeFailure: UiText? = null,
+        keepsMessage: Boolean = false,
         finish: (ArchiveUiState) -> ArchiveUiState
     ) {
         if (rootUri != uiState.rootUri) {
@@ -484,8 +483,9 @@ class ArchiveViewModel(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            val state = finish(uiState).withLoadFailure(error)
-            state.copy(message = changeFailure ?: state.message)
+            val finished = finish(uiState)
+            val failed = finished.withLoadFailure(error)
+            if (keepsMessage) failed.copy(message = finished.message) else failed
         }
     }
 

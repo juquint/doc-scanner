@@ -191,6 +191,14 @@ class AcceptanceRule : TestRule {
         compose.onNode(hasText("Rename") and hasClickAction()).performClick()
     }
 
+    /** Closes the app and starts it again, so that only what is stored is left. */
+    fun restartApp() {
+        compose.runOnUiThread { compose.activity.viewModelStore.clear() }
+        compose.activityRule.scenario.recreate()
+        waitForText("Car policy")
+        waitUntilLoaded()
+    }
+
     /** Loads the archive again, so that [document] shows what is stored. */
     fun reloadArchive() {
         archive.makeReadable()

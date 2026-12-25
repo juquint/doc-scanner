@@ -222,6 +222,47 @@ class RenameWalkthroughTest {
         assertEquals(LETTER_DETAILS.copy(sender = "Musterfunk"), detailsOf("Letter"))
     }
 
+    /** The storage provider has answered that it is "Letter (1)", but the folder cannot be listed. */
+    @Test
+    fun aNumberedCaseChangeThatCannotBeConfirmed_keepsTheDetailsAlsoNextToANewDocument() {
+        openArchiveWithLetter()
+        numberWithoutListing()
+        app.archive.addDocument("Insurance/Added.pdf")
+
+        app.reloadArchive()
+        assertEquals(LETTER_DETAILS, detailsOf("Letter (1)"))
+        assertEquals(DocumentDetails(), detailsOf("Added"))
+    }
+
+    @Test
+    fun aNumberedCaseChangeThatCannotBeConfirmed_keepsTheDetailsAlsoWhenTheAppIsClosed() {
+        openArchiveWithLetter()
+        numberWithoutListing()
+        app.archive.makeReadable()
+
+        app.restartApp()
+        assertEquals(LETTER_DETAILS, detailsOf("Letter (1)"))
+    }
+
+    private fun numberWithoutListing() {
+        app.archive.makeCaseInsensitive()
+        app.archive.makeUnlistableOnceRenaming("Insurance")
+        app.renameDocument("letter", "Letter")
+        app.waitForTextPart("did not confirm the new name")
+    }
+
+    /** Neither new document has the requested name, so the app cannot tell which one it was. */
+    @Test
+    fun aRenamedDocumentThatCannotBeToldFromANewOne_isReportedAndTheArchiveLoaded() {
+        openArchiveWithLetter()
+        app.archive.failAfterRenaming()
+        app.archive.addDocumentOnceRenaming("Insurance/Added.pdf")
+        app.renameDocument("letter", "No: tice")
+        app.waitForTextPart("no longer found under this name")
+        assertEquals(DocumentDetails(), detailsOf("Added"))
+        assertEquals(DocumentDetails(), detailsOf("No_ tice"))
+    }
+
     @Test
     fun tryingAnUnconfirmedRenameAgain_showsTheDocumentUnderItsNewName() {
         openArchiveWithLetter()
