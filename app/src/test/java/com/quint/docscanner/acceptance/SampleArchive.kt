@@ -93,6 +93,11 @@ class SampleArchive(parent: File) {
         SampleArchiveProvider.failsAfterRenaming = true
     }
 
+    /** The storage provider fails to list the content of [folder] as soon as it is asked to rename. */
+    fun makeUnlistableOnceRenaming(folder: String) {
+        SampleArchiveProvider.unlistableOnceRenaming = folder
+    }
+
     /** From now on the storage provider lists [folder] as it is now and is still loading. */
     fun makeListingOutdated(folder: String) {
         SampleArchiveProvider.outdatedListings[folder] = file(folder).listFiles().orEmpty().toList()
@@ -107,6 +112,7 @@ class SampleArchive(parent: File) {
         SampleArchiveProvider.slowFolder = null
         SampleArchiveProvider.isListingWaiting = false
         SampleArchiveProvider.unlistable.clear()
+        SampleArchiveProvider.unlistableOnceRenaming = null
         SampleArchiveProvider.listedInPart.clear()
         SampleArchiveProvider.outdatedListings.clear()
         SampleArchiveProvider.unqueryable.clear()

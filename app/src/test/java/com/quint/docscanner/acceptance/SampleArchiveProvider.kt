@@ -94,6 +94,9 @@ class SampleArchiveProvider : ContentProvider() {
         /** Whether renaming reports a failure although the file has its new name. */
         var failsAfterRenaming = false
 
+        /** The folder that cannot be listed any more once a document is being renamed, if any. */
+        var unlistableOnceRenaming: String? = null
+
         /** Files that a folder is listed with, whatever it holds now, while it is still loading. */
         val outdatedListings = mutableMapOf<String, List<File>>()
 
@@ -162,6 +165,7 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
     }
 
     override fun renameDocument(documentId: String, displayName: String): String {
+        SampleArchiveProvider.unlistableOnceRenaming?.let { SampleArchiveProvider.unlistable += it }
         val source = existing(documentId)
         check(!SampleArchiveProvider.refusesRenameTo(displayName)) { "Refused $displayName" }
         val renamed =

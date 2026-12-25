@@ -92,7 +92,7 @@ class RenameWalkthroughTest {
     @Test
     fun aCaseChangeThatCannotBeConfirmed_isReportedAndKeepsTheDetails() {
         openArchiveWithLetter()
-        makeUnlistableOnceRenamed()
+        app.archive.makeUnlistableOnceRenaming("Insurance")
         app.renameDocument("letter", "Letter")
         assertUnconfirmedAndThenListedAs("Letter")
     }
@@ -101,7 +101,7 @@ class RenameWalkthroughTest {
     fun aCaseChangeTheStorageOnlyPretendsAndThatCannotBeConfirmed_keepsTheDetails() {
         openArchiveWithLetter()
         app.archive.pretendCaseChanges()
-        makeUnlistableOnceRenamed()
+        app.archive.makeUnlistableOnceRenaming("Insurance")
         app.renameDocument("letter", "Letter")
         assertUnconfirmedAndThenListedAs("letter")
     }
@@ -122,6 +122,53 @@ class RenameWalkthroughTest {
         app.renameDocument("letter", "Letter")
         app.waitForText("Document renamed to Letter.pdf")
         assertLetterIsNow("Letter")
+    }
+
+    /** As when the connection is lost while the storage provider renames. */
+    @Test
+    fun aCaseChangeWithoutAnAnswerOrAListing_keepsTheDetails() {
+        openArchiveWithLetter()
+        app.archive.failAfterRenaming()
+        app.archive.makeUnlistableOnceRenaming("Insurance")
+        app.renameDocument("letter", "Letter")
+        assertUnconfirmedAndThenListedAs("Letter")
+    }
+
+    @Test
+    fun anotherNameWithoutAnAnswerOrAListing_keepsTheDetails() {
+        openArchiveWithLetter()
+        app.archive.failAfterRenaming()
+        app.archive.makeUnlistableOnceRenaming("Insurance")
+        app.renameDocument("letter", "No: tice")
+        assertUnconfirmedAndThenListedAs("No_ tice")
+    }
+
+    @Test
+    fun anotherNameWithoutAnAnswerAndWithAnOutdatedListing_keepsTheDetails() {
+        openArchiveWithLetter()
+        app.archive.failAfterRenaming()
+        app.archive.makeListingOutdated("Insurance")
+        app.renameDocument("letter", "Notice")
+        assertUnconfirmedAndThenListedAs("Notice")
+    }
+
+    @Test
+    fun anotherNameTheStorageAdjustsAndWronglyReportsAsFailed_isApplied() {
+        openArchiveWithLetter()
+        app.archive.failAfterRenaming()
+        app.renameDocument("letter", "No: tice")
+        app.waitForText("Document renamed to No_ tice.pdf")
+        assertLetterIsNow("No_ tice")
+    }
+
+    /** Nothing was renamed, so the note about it must not move the details to the next scan. */
+    @Test
+    fun anUnconfirmedNameThatWasNotApplied_leavesTheDetailsWithTheDocument() {
+        openArchiveWithLetter()
+        app.archive.refuseRenaming()
+        app.archive.makeUnlistableOnceRenaming("Insurance")
+        app.renameDocument("letter", "Notice")
+        assertUnconfirmedAndThenListedAs("letter")
     }
 
     @Test
@@ -168,11 +215,6 @@ class RenameWalkthroughTest {
         app.compose.onNodeWithText("PDF name").performTextReplacement("letter")
         app.compose.onNodeWithText("Save").performClick()
         app.waitForText("Document saved as letter.pdf")
-    }
-
-    private fun makeUnlistableOnceRenamed() = app.archive.refuseRenaming {
-        app.archive.makeUnlistable("Insurance")
-        false
     }
 
     private fun assertUnconfirmedAndThenListedAs(name: String) {
