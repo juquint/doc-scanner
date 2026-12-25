@@ -13,7 +13,7 @@
     <string name="setup_text">Wähle ein Verzeichnis, das alle Ordner und PDFs des Archivs enthalten soll.</string>
     <string name="setup_choose">Archivverzeichnis auswählen</string>
     <string name="reconnect_title">Verbinde dein Archiv neu</string>
-    <string name="reconnect_text">Android erlaubt der App nicht mehr, das gewählte Verzeichnis zu lesen. Wähle dasselbe Verzeichnis noch einmal aus. Deine Ordner und PDFs wurden nicht gelöscht.</string>
+    <string name="reconnect_text">Die App konnte das gewählte Verzeichnis nicht lesen. Wähle dasselbe Verzeichnis noch einmal aus. Deine Ordner und PDFs wurden nicht gelöscht.</string>
     <string name="reconnect_choose">Archiv neu verbinden</string>
 
     <!-- Buttons used in several places -->
@@ -140,7 +140,6 @@
     <string name="failed_select_archive">Das Archiv konnte nicht ausgewählt werden</string>
     <string name="failed_open_archive">Das Archiv konnte nicht geöffnet werden</string>
     <string name="failed_create_folder">Der Ordner konnte nicht erstellt werden</string>
-    <string name="failed_open_folder">Der Ordner konnte nicht geöffnet werden</string>
     <string name="failed_change_folder_color">Die Ordnerfarbe konnte nicht geändert werden</string>
     <string name="failed_save_document">Das Dokument konnte nicht gespeichert werden</string>
     <string name="failed_rename_document">Das Dokument konnte nicht umbenannt werden</string>
@@ -170,6 +169,8 @@
     <string name="cause_access_lost">Android gewährt keinen Zugriff mehr auf dieses Archiv. Wähle dasselbe Verzeichnis noch einmal aus</string>
     <string name="cause_archive_gone">Den Speicherort des Archivs gibt es nicht mehr</string>
     <string name="cause_archive_unavailable">Das gewählte Archivverzeichnis ist nicht verfügbar</string>
+    <string name="cause_archive_not_read">Das Archiv konnte nicht gelesen werden</string>
+    <string name="cause_folder_not_read">Der Ordner „%1$s“ konnte nicht gelesen werden</string>
     <string name="cause_rename_unsupported">Dieser Speicheranbieter kann PDFs weder umbenennen noch als Ersatz neu anlegen</string>
     <string name="cause_rename_copy_failed">Das PDF konnte beim Umbenennen nicht kopiert werden</string>
     <string name="cause_rename_original_kept">Der Speicheranbieter kann das ursprüngliche PDF weder umbenennen noch löschen. Es ist unverändert geblieben</string>

@@ -335,7 +335,7 @@ fun ArchiveScreen(
     val resources = LocalResources.current
 
     LaunchedEffect(state.message) {
-        state.message?.takeUnless { state.pendingScanUri != null || state.documentBeingRenamed != null }
+        state.message?.takeUnless { state.scanToName != null || state.documentBeingRenamed != null }
             ?.let {
                 snackbarHostState.showSnackbar(it.resolve(resources))
                 onMessageShown()
@@ -465,7 +465,7 @@ fun ArchiveScreen(
     // What the user enters in a dialog belongs to one scan or document. With the key, rememberSaveable finds
     // it again only for that one. Inputs of rememberSaveable are not enough: after Android has ended the
     // process, it restores the values without comparing them.
-    key(state.pendingScanUri ?: state.documentBeingRenamed?.uri) {
+    key(state.scanToName ?: state.documentBeingRenamed?.uri) {
         DocumentNameDialog(
             state = state,
             busy = busy,
@@ -1240,7 +1240,7 @@ private fun DocumentNameDialog(
     onCancelRename: () -> Unit
 ) {
     val dates = dateFormats()
-    val isNamingScan = state.pendingScanUri != null
+    val isNamingScan = state.scanToName != null
     val isRenaming = state.documentBeingRenamed != null
     if (!isNamingScan && !isRenaming) return
 

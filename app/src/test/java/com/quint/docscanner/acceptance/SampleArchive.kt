@@ -2,6 +2,7 @@ package com.quint.docscanner.acceptance
 
 import android.content.pm.ProviderInfo
 import android.net.Uri
+import android.os.Bundle
 import android.provider.DocumentsContract
 import androidx.test.core.app.ApplicationProvider
 import com.quint.docscanner.data.ArchiveDatabase
@@ -24,6 +25,7 @@ class SampleArchive(parent: File) {
 
     init {
         SampleArchiveProvider.directory = directory
+        makeReadable()
         Robolectric.buildContentProvider(SampleArchiveProvider::class.java).create(
             ProviderInfo().apply {
                 authority = SampleArchiveProvider.AUTHORITY
@@ -37,6 +39,34 @@ class SampleArchive(parent: File) {
     }
 
     fun file(path: String) = File(directory, path)
+
+    /** From now on the storage provider fails to list the content of [folder], or of the archive. */
+    fun makeUnlistable(folder: String = SampleArchiveProvider.ROOT_ID) {
+        SampleArchiveProvider.unlistable += folder
+    }
+
+    /** From now on the storage provider lists one document of [folder] and an error. */
+    fun makeListedInPart(folder: String) {
+        SampleArchiveProvider.listedInPart[folder] =
+            Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, "Connection lost") }
+    }
+
+    /** From now on the storage provider lists one entry of [folder] or the archive and is still loading. */
+    fun makeStillLoading(folder: String = SampleArchiveProvider.ROOT_ID) {
+        SampleArchiveProvider.listedInPart[folder] =
+            Bundle().apply { putBoolean(DocumentsContract.EXTRA_LOADING, true) }
+    }
+
+    /** From now on the storage provider fails when asked about just the folder or document at [path]. */
+    fun makeUnqueryable(path: String) {
+        SampleArchiveProvider.unqueryable += path
+    }
+
+    fun makeReadable() {
+        SampleArchiveProvider.unlistable.clear()
+        SampleArchiveProvider.listedInPart.clear()
+        SampleArchiveProvider.unqueryable.clear()
+    }
 
     fun fileNames(folder: String): Set<String> = file(folder).list().orEmpty().toSet()
 

@@ -17,6 +17,7 @@ import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.data.LearnedSenders
+import com.quint.docscanner.data.Listing
 import com.quint.docscanner.data.SenderSuggestion
 import com.quint.docscanner.data.suggestName
 import com.quint.docscanner.data.suggestSender
@@ -28,6 +29,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -53,6 +56,9 @@ data class ArchiveUiState(
     val isLoading: Boolean = true,
     val message: UiText? = null
 ) {
+    /** The pending scan, unless there is no folder for it until the archive can be read again. */
+    val scanToName: Uri? get() = pendingScanUri?.takeUnless { archiveLoadFailed && selectedFolder == null }
+
     val kindSelection: DetailSelection by lazy { DetailSelection.ofKinds(documents) }
     val senderSelection: DetailSelection by lazy { DetailSelection.ofSenders(documents, learnedSenders) }
 
@@ -90,6 +96,13 @@ class ArchiveViewModel(
         private set
 
     private var recognition: Job? = null
+    private val selectionObserver: Job
+
+    /**
+     * Held by each load, and by each change together with its reload. A load deletes the details of
+     * every document it has not listed, so nothing may be saved or renamed while it runs.
+     */
+    private val archiveAccess = Mutex()
 
     init {
         viewModelScope.launch {
@@ -98,14 +111,11 @@ class ArchiveViewModel(
                 .catch { error -> Log.w(TAG, "Could not read the learned senders", error) }
                 .collect { uiState = uiState.copy(learnedSenders = it) }
         }
-        viewModelScope.launch {
+        selectionObserver = viewModelScope.launch {
             repository.archiveRootUri.collectLatest { rootUri ->
                 if (rootUri == null) {
                     uiState = ArchiveUiState(isLoading = false, learnedSenders = uiState.learnedSenders)
                 } else {
-                    // Adopt the persisted selection before querying the provider. If the provider
-                    // later fails, the UI can show that error instead of returning to setup.
-                    uiState = uiState.copy(rootUri = rootUri)
                     loadArchive(rootUri)
                 }
             }
@@ -114,13 +124,15 @@ class ArchiveViewModel(
 
     fun selectArchiveRoot(uri: Uri) {
         viewModelScope.launch {
-            runOperation(R.string.failed_select_archive) {
-                repository.selectArchiveRoot(uri)
-                // Selecting the same URI does not make DataStore emit again. This explicit reload
-                // is also what makes reconnecting an expired Android folder grant work.
-                uiState = uiState.copy(rootUri = uri, archiveLoadFailed = false)
+            val isSameArchive = uri == uiState.rootUri
+            // It ends when the stored selection could not be read.
+            val isObserved = selectionObserver.isActive
+            runOperation(R.string.failed_select_archive) { repository.selectArchiveRoot(uri) }
+            // DataStore emits another URI, which loads it, but not the same one again. This explicit
+            // reload is what makes reconnecting an expired Android folder grant work.
+            if (isSameArchive || !isObserved) {
+                loadArchive(uri)
             }
-            loadArchive(uri)
         }
     }
 
@@ -129,28 +141,21 @@ class ArchiveViewModel(
         viewModelScope.launch {
             runOperation(R.string.failed_create_folder) {
                 val folder = repository.createFolder(rootUri, name)
-                val folders = repository.listFolders(rootUri)
-                val documents = loadAllDocuments(rootUri, folders)
-                uiState = uiState.copy(
-                    folders = folders,
-                    selectedFolder = folder,
-                    documents = documents,
-                    message = UiText(R.string.folder_ready, folder.name)
-                )
+                finishAndReload(rootUri) {
+                    it.copy(
+                        selectedFolder = folder,
+                        message = UiText(R.string.folder_ready, folder.name)
+                    )
+                }
             }
         }
     }
 
     fun selectFolder(folder: ArchiveFolder) {
-        val rootUri = uiState.rootUri ?: return
-        viewModelScope.launch {
-            runOperation(R.string.failed_open_folder) {
-                uiState = uiState.copy(
-                    selectedFolder = folder,
-                    searchFilter = uiState.searchFilter.copy(folderName = folder.name)
-                )
-            }
-        }
+        uiState = uiState.copy(
+            selectedFolder = folder,
+            searchFilter = uiState.searchFilter.copy(folderName = folder.name)
+        )
     }
 
     fun updateFolderColor(folder: ArchiveFolder, color: FolderColor) {
@@ -158,14 +163,7 @@ class ArchiveViewModel(
         viewModelScope.launch {
             runOperation(R.string.failed_change_folder_color) {
                 repository.updateFolderColor(rootUri, folder, color)
-                val folders = repository.listFolders(rootUri)
-                uiState = uiState.copy(
-                    folders = folders,
-                    selectedFolder = uiState.selectedFolder?.let { selected ->
-                        folders.firstOrNull { it.name == selected.name }
-                    },
-                    message = UiText(R.string.folder_color_updated)
-                )
+                finishAndReload(rootUri) { it.copy(message = UiText(R.string.folder_color_updated)) }
             }
         }
     }
@@ -225,16 +223,16 @@ class ArchiveViewModel(
                 if (details.sender != null && details.sender != suggestion?.sender) {
                     learnSender(details.sender, marks, replaced = suggestion?.learnedBy?.takeIf { suggestionSeen })
                 }
-                val documents = loadAllDocuments(rootUri, uiState.folders)
-                recognition?.cancel()
-                uiState = uiState.copy(
-                    documents = documents,
-                    pendingScanUri = null,
-                    suggestedDocumentName = null,
-                    recognizedDocument = RecognizedDocument(),
-                    isRecognizing = false,
-                    message = UiText(R.string.document_saved, savedName)
-                )
+                finishAndReload(rootUri) {
+                    recognition?.cancel()
+                    it.copy(
+                        pendingScanUri = null,
+                        suggestedDocumentName = null,
+                        recognizedDocument = RecognizedDocument(),
+                        isRecognizing = false,
+                        message = UiText(R.string.document_saved, savedName)
+                    )
+                }
             }
         }
     }
@@ -252,7 +250,7 @@ class ArchiveViewModel(
 
     fun deleteLearnedSender(id: Long) {
         viewModelScope.launch {
-            // Not with runOperation: it would end the loading state of an operation that is still running.
+            // Not with runOperation: it would wait for the archive, which this does not touch.
             try {
                 learnedSenders.delete(id)
             } catch (error: CancellationException) {
@@ -294,13 +292,13 @@ class ArchiveViewModel(
         viewModelScope.launch {
             runOperation(R.string.failed_rename_document) {
                 val renamedTo = repository.renameDocument(rootUri, folder, document, requestedName)
-                val documents = loadAllDocuments(rootUri, uiState.folders)
-                uiState = uiState.copy(
-                    documents = documents,
-                    documentBeingRenamed = null,
-                    suggestedDocumentName = null,
-                    message = UiText(R.string.document_renamed, renamedTo)
-                )
+                finishAndReload(rootUri) {
+                    it.copy(
+                        documentBeingRenamed = null,
+                        suggestedDocumentName = null,
+                        message = UiText(R.string.document_renamed, renamedTo)
+                    )
+                }
             }
         }
     }
@@ -328,12 +326,12 @@ class ArchiveViewModel(
         viewModelScope.launch {
             runOperation(R.string.failed_update_details) {
                 repository.updateDocumentDetails(rootUri, document, details)
-                val documents = loadAllDocuments(rootUri, uiState.folders)
-                uiState = uiState.copy(
-                    documents = documents,
-                    documentBeingEdited = null,
-                    message = UiText(R.string.details_updated)
-                )
+                finishAndReload(rootUri) {
+                    it.copy(
+                        documentBeingEdited = null,
+                        message = UiText(R.string.details_updated)
+                    )
+                }
             }
         }
     }
@@ -376,12 +374,12 @@ class ArchiveViewModel(
         viewModelScope.launch {
             runOperation(R.string.failed_delete_document) {
                 repository.deleteDocument(rootUri, folder, document)
-                val documents = loadAllDocuments(rootUri, uiState.folders)
-                uiState = uiState.copy(
-                    documents = documents,
-                    documentPendingDeletion = null,
-                    message = UiText(R.string.document_deleted)
-                )
+                finishAndReload(rootUri) {
+                    it.copy(
+                        documentPendingDeletion = null,
+                        message = UiText(R.string.document_deleted)
+                    )
+                }
             }
         }
     }
@@ -395,45 +393,54 @@ class ArchiveViewModel(
         uiState = uiState.copy(message = null)
     }
 
+    /** Another archive starts without anything that belongs to the previous one. A pending scan stays. */
+    private fun ArchiveUiState.withRoot(uri: Uri) = if (uri == rootUri) this else copy(
+        rootUri = uri,
+        rootName = null,
+        folders = emptyList(),
+        selectedFolder = null,
+        documents = emptyList(),
+        documentBeingRenamed = null,
+        documentBeingEdited = null,
+        documentPendingDeletion = null,
+        searchFilter = searchFilter.copy(folderName = null)
+    )
+
+    /** Clears the message before it waits, or it would erase the one of the operation it waits for. */
+    private suspend fun withArchiveAccess(block: suspend () -> Unit) {
+        uiState = uiState.copy(message = null)
+        archiveAccess.withLock {
+            uiState = uiState.copy(isLoading = true)
+            block()
+        }
+    }
+
     private suspend fun loadArchive(rootUri: Uri) {
-        val currentSearchFilter = uiState.searchFilter
-        uiState = uiState.copy(isLoading = true, message = null, archiveLoadFailed = false)
+        // Adopt the selection before querying the provider. If the provider later fails, the UI can
+        // show that error instead of returning to setup.
+        uiState = uiState.withRoot(rootUri)
+        withArchiveAccess { loadAdoptedArchive(rootUri) }
+    }
+
+    private suspend fun loadAdoptedArchive(rootUri: Uri) {
+        uiState = uiState.copy(archiveLoadFailed = false)
         try {
-            val folders = repository.listFolders(rootUri)
-            val selected = uiState.selectedFolder
-                ?.let { current -> folders.find { it.name == current.name } }
-                ?: folders.firstOrNull()
-            val rootName = repository.rootName(rootUri)
-            val documents = loadAllDocuments(rootUri, folders)
+            val archive = readArchive(rootUri)
             // Read the state only now: a scan may have returned while the archive was loading.
-            uiState = uiState.copy(
-                rootUri = rootUri,
-                rootName = rootName,
-                folders = folders,
-                selectedFolder = selected,
-                documents = documents,
+            uiState = uiState.withArchive(archive).copy(
                 documentBeingRenamed = null,
                 documentBeingEdited = null,
                 documentPendingDeletion = null,
-                searchFilter = currentSearchFilter.copy(
-                    folderName = currentSearchFilter.folderName
-                        ?.takeIf { name -> folders.any { it.name == name } }
-                ),
                 isLoading = false
             )
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            uiState = uiState.copy(
-                isLoading = false,
-                archiveLoadFailed = true,
-                message = failureText(R.string.failed_open_archive, error)
-            )
+            uiState = uiState.copy(isLoading = false).withLoadFailure(error)
         }
     }
 
-    private suspend fun runOperation(@StringRes whatFailed: Int, block: suspend () -> Unit) {
-        uiState = uiState.copy(isLoading = true, message = null)
+    private suspend fun runOperation(@StringRes whatFailed: Int, block: suspend () -> Unit) = withArchiveAccess {
         try {
             block()
         } catch (error: CancellationException) {
@@ -445,17 +452,68 @@ class ArchiveViewModel(
         }
     }
 
-    /** Call it before `uiState.copy(...)`, not inside, or what changes meanwhile is overwritten. */
-    private suspend fun loadAllDocuments(
-        rootUri: Uri,
-        folders: List<ArchiveFolder>
-    ): List<ArchiveDocument> {
-        val documents = folders
-            .flatMap { folder -> repository.listDocuments(rootUri, folder) }
-            .sortedByDescending(ArchiveDocument::lastModified)
-        repository.reconcileArchive(rootUri, documents.map { it.uri.toString() }.toSet())
-        return documents
+    /**
+     * Loads the archive again after a change that has succeeded, and applies [finish] to the state.
+     * If loading fails, the user learns that, and not that the change itself has failed.
+     */
+    private suspend fun finishAndReload(rootUri: Uri, finish: (ArchiveUiState) -> ArchiveUiState) {
+        if (rootUri != uiState.rootUri) {
+            // The user has chosen another archive meanwhile, which is about to be loaded.
+            uiState = finish(uiState).copy(selectedFolder = uiState.selectedFolder)
+            return
+        }
+        uiState = try {
+            val archive = readArchive(rootUri)
+            finish(uiState).withArchive(archive)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            finish(uiState).withLoadFailure(error)
+        }
     }
+
+    private class LoadedArchive(
+        val rootName: String?,
+        val folders: Listing<ArchiveFolder>,
+        val documents: List<ArchiveDocument>
+    )
+
+    /**
+     * Always lists the folders anew: details of documents in a folder that is not listed are deleted.
+     * Call it before `uiState.copy(...)`, not inside, or what changes meanwhile is overwritten.
+     */
+    private suspend fun readArchive(rootUri: Uri): LoadedArchive {
+        val folders = repository.listFolders(rootUri)
+        val rootName = repository.rootName(rootUri)
+        val listings = folders.entries.map { folder -> repository.listDocuments(rootUri, folder) }
+        val documents = listings.flatMap { it.entries }.sortedByDescending(ArchiveDocument::lastModified)
+        // While the storage provider is still loading, a missing document need not be deleted.
+        if (folders.isComplete && listings.all { it.isComplete }) {
+            repository.reconcileArchive(rootUri, documents.map { it.uri.toString() }.toSet())
+        }
+        return LoadedArchive(rootName, folders, documents)
+    }
+
+    /** Keeps the selected folder and the folder filter unless they are gone from [archive]. */
+    private fun ArchiveUiState.withArchive(archive: LoadedArchive) = copy(
+        rootName = archive.rootName,
+        folders = archive.folders.entries,
+        selectedFolder = archive.folders.entries.find { it.name == selectedFolder?.name }
+            ?: selectedFolder?.takeUnless { archive.folders.isComplete }
+            ?: archive.folders.entries.firstOrNull(),
+        documents = archive.documents,
+        searchFilter = searchFilter.copy(
+            folderName = searchFilter.folderName?.takeIf { name ->
+                !archive.folders.isComplete || archive.folders.entries.any { it.name == name }
+            }
+        ),
+        archiveLoadFailed = false
+    )
+
+    private fun ArchiveUiState.withLoadFailure(error: Exception) = copy(
+        archiveLoadFailed = true,
+        message = failureText(R.string.failed_open_archive, error)
+    )
 
     private companion object {
         const val TAG = "ArchiveViewModel"

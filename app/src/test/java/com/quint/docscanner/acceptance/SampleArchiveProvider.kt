@@ -58,6 +58,15 @@ class SampleArchiveProvider : ContentProvider() {
         const val AUTHORITY = "com.quint.docscanner.samplearchive"
         const val ROOT_ID = "root"
         lateinit var directory: File
+
+        /** Ids of folders whose content cannot be listed. The folders themselves can be queried. */
+        val unlistable = mutableSetOf<String>()
+
+        /** Ids of folders whose listing stops after one entry, with the extras that say why. */
+        val listedInPart = mutableMapOf<String, Bundle>()
+
+        /** Ids of folders and documents that cannot be queried one by one. */
+        val unqueryable = mutableSetOf<String>()
     }
 }
 
@@ -69,14 +78,22 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
     override fun queryRoots(projection: Array<out String>?): Cursor = MatrixCursor(emptyArray())
 
     override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor =
-        MatrixCursor(projection ?: COLUMNS).apply { addDocument(existing(documentId)) }
+        MatrixCursor(projection ?: COLUMNS).apply {
+            failIf(documentId in SampleArchiveProvider.unqueryable)
+            addDocument(existing(documentId))
+        }
 
     override fun queryChildDocuments(
         parentDocumentId: String,
         projection: Array<out String>?,
         sortOrder: String?
     ): Cursor = MatrixCursor(projection ?: COLUMNS).apply {
-        existing(parentDocumentId).listFiles().orEmpty().forEach { addDocument(it) }
+        failIf(parentDocumentId in SampleArchiveProvider.unlistable)
+        val whyInPart = SampleArchiveProvider.listedInPart[parentDocumentId]
+        whyInPart?.let { extras = it }
+        existing(parentDocumentId).listFiles().orEmpty().sortedDescending()
+            .take(if (whyInPart != null) 1 else Int.MAX_VALUE)
+            .forEach { addDocument(it) }
     }
 
     override fun openDocument(
@@ -91,7 +108,8 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         mimeType: String,
         displayName: String
     ): String {
-        val created = File(existing(parentDocumentId), displayName)
+        // Android's own storage provider replaces such characters too.
+        val created = File(existing(parentDocumentId), displayName.replace(':', '_'))
         val success =
             if (mimeType == Document.MIME_TYPE_DIR) created.mkdir() else created.createNewFile()
         check(success) { "Could not create $displayName" }
@@ -110,6 +128,11 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
     }
 
     override fun isChildDocument(parentDocumentId: String, documentId: String) = true
+
+    /** [DocumentsProvider] turns this into a query without a result, as for any missing file. */
+    private fun failIf(unreadable: Boolean) {
+        if (unreadable) throw FileNotFoundException("Unreadable for a moment")
+    }
 
     private fun existing(documentId: String): File {
         val file =

@@ -10,6 +10,7 @@ import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.data.LearnedSenders
+import com.quint.docscanner.data.Listing
 import com.quint.docscanner.data.SenderSuggestion
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.RecognizedDocument
@@ -20,6 +21,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -422,6 +424,285 @@ class ArchiveViewModelTest {
             )
             assertEquals("Document details updated", viewModel.shownMessage())
         }
+
+    @Test
+    fun `a change that succeeded is not reported as failed when the reload fails`() {
+        val changes = mapOf<String, ArchiveViewModel.(ArchiveDocument) -> Unit>(
+            "create folder" to { createFolder("Phone") },
+            "change colour" to { updateFolderColor(insurance, FolderColor.RED) },
+            "rename" to { beginRename(it); renameDocument("New") },
+            "edit details" to { beginEditDetails(it); updateDocumentDetails(DocumentDetails(kind = "Rechnung")) },
+            "delete" to { requestDelete(it); confirmDelete() }
+        )
+        changes.forEach { (name, change) ->
+            runTest(mainDispatcherRule.dispatcher) {
+                val viewModel = viewModelWithDocument()
+                repository.archiveUnreadable = true
+
+                viewModel.change(viewModel.uiState.documents.single())
+                advanceUntilIdle()
+
+                assertEquals(name, "Could not open archive: The archive could not be read", viewModel.shownMessage())
+                assertTrue(name, viewModel.uiState.archiveLoadFailed)
+                assertNull(name, viewModel.uiState.documentBeingRenamed)
+                assertNull(name, viewModel.uiState.documentBeingEdited)
+                assertNull(name, viewModel.uiState.documentPendingDeletion)
+            }
+        }
+    }
+
+    @Test
+    fun `the archive is shown again once a change could reload it`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithDocument()
+        repository.archiveUnreadable = true
+        viewModel.createFolder("Phone")
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.archiveLoadFailed)
+
+        repository.archiveUnreadable = false
+        viewModel.createFolder("Medical")
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.archiveLoadFailed)
+        assertEquals("Medical", viewModel.uiState.selectedFolder?.name)
+    }
+
+    @Test
+    fun `a folder deleted outside the app disappears with the next change`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.folders = listOf(ArchiveFolder("Medical"))
+            val viewModel = viewModelWithDocument()
+            repository.folders = listOf(insurance)
+
+            viewModel.beginEditDetails(viewModel.uiState.documents.single())
+            viewModel.updateDocumentDetails(DocumentDetails(kind = "Rechnung"))
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.archiveLoadFailed)
+            assertEquals(listOf("Insurance"), viewModel.uiState.folders.map { it.name })
+            assertEquals("Rechnung", viewModel.uiState.documents.single().kind)
+        }
+
+    @Test
+    fun `an unreadable folder of a new archive keeps its details when a folder is created`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            repository.folders = listOf(insurance, ArchiveFolder("Medical"))
+            repository.unreadableFolders += "Medical"
+            repository.root.value = mock(Uri::class.java)
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.archiveLoadFailed)
+            repository.storedDetails += "content://medical/record"
+
+            viewModel.createFolder("Phone")
+            advanceUntilIdle()
+
+            assertTrue(repository.folders.any { it.name == "Phone" })
+            assertEquals(setOf("content://medical/record"), repository.storedDetails)
+            assertTrue(viewModel.uiState.archiveLoadFailed)
+        }
+
+    @Test
+    fun `a selected folder that is not listed yet stays selected`() = runTest(mainDispatcherRule.dispatcher) {
+        val medical = ArchiveFolder("Medical")
+        repository.folders = listOf(insurance, medical)
+        val viewModel = viewModelWithDocument()
+        viewModel.selectFolder(medical)
+        advanceUntilIdle()
+        repository.foldersStillLoading += "Medical"
+
+        viewModel.beginEditDetails(viewModel.uiState.documents.single())
+        viewModel.updateDocumentDetails(DocumentDetails(kind = "Rechnung"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("Insurance"), viewModel.uiState.folders.map { it.name })
+        assertEquals("Medical", viewModel.uiState.selectedFolder?.name)
+        assertEquals("Medical", viewModel.uiState.searchFilter.folderName)
+    }
+
+    @Test
+    fun `choosing another archive loads it only once`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithDocument()
+        var loads = 0
+        repository.beforeReconciling = { loads++ }
+
+        val other = mock(Uri::class.java)
+        viewModel.selectArchiveRoot(other)
+        advanceUntilIdle()
+
+        assertEquals(1, loads)
+        assertSame(other, viewModel.uiState.rootUri)
+    }
+
+    @Test
+    fun `choosing the same archive again loads it once it can be read`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.archiveUnreadable = true
+            repository.folders = listOf(insurance)
+            repository.root.value = rootUri
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.archiveLoadFailed)
+
+            repository.archiveUnreadable = false
+            viewModel.selectArchiveRoot(rootUri)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.archiveLoadFailed)
+            assertEquals(listOf("Insurance"), viewModel.uiState.folders.map { it.name })
+        }
+
+    @Test
+    fun `an archive can be chosen after the settings could not be read`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // What the repository does then: it reports no archive, and nothing more after that.
+            repository.archiveRootUri = flowOf(null)
+            repository.folders = listOf(insurance)
+            val viewModel = viewModel()
+            advanceUntilIdle()
+
+            viewModel.selectArchiveRoot(rootUri)
+            advanceUntilIdle()
+
+            assertSame(rootUri, viewModel.uiState.rootUri)
+            assertEquals(listOf("Insurance"), viewModel.uiState.folders.map { it.name })
+        }
+
+    @Test
+    fun `nothing of the previous archive can be changed after a failed switch`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            val document = viewModel.uiState.documents.single()
+            viewModel.beginRename(document)
+            viewModel.requestDelete(document)
+            repository.archiveUnreadable = true
+
+            viewModel.selectArchiveRoot(mock(Uri::class.java))
+            advanceUntilIdle()
+
+            assertTrue(viewModel.uiState.archiveLoadFailed)
+            assertNull(viewModel.uiState.documentBeingRenamed)
+            assertNull(viewModel.uiState.documentPendingDeletion)
+            assertEquals(emptyList<ArchiveDocument>(), viewModel.uiState.documents)
+            assertEquals(emptyList<ArchiveFolder>(), viewModel.uiState.folders)
+            assertNull(viewModel.uiState.rootName)
+        }
+
+    @Test
+    fun `a switch closes the details dialog`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithDocument()
+        viewModel.beginEditDetails(viewModel.uiState.documents.single())
+        repository.archiveUnreadable = true
+
+        viewModel.selectArchiveRoot(mock(Uri::class.java))
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.documentBeingEdited)
+    }
+
+    @Test
+    fun `a pending scan survives a switch to another archive`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithDocument()
+        viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+
+        viewModel.selectArchiveRoot(mock(Uri::class.java))
+        advanceUntilIdle()
+
+        assertSame(scanUri, viewModel.uiState.pendingScanUri)
+    }
+
+    @Test
+    fun `a change that waited for a switch leaves nothing of the previous archive`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            val reloaded = CompletableDeferred<Unit>()
+            repository.beforeReconciling = { reloaded.await() }
+            viewModel.updateFolderColor(insurance, FolderColor.RED)
+            advanceUntilIdle()
+
+            viewModel.selectArchiveRoot(mock(Uri::class.java))
+            viewModel.createFolder("Phone")
+            advanceUntilIdle()
+            repository.archiveUnreadable = true
+            reloaded.complete(Unit)
+            advanceUntilIdle()
+
+            assertTrue(repository.folders.any { it.name == "Phone" })
+            assertTrue(viewModel.uiState.archiveLoadFailed)
+            assertNull(viewModel.uiState.selectedFolder)
+        }
+
+    @Test
+    fun `a waiting change leaves the error of the one before it on screen`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            val saving = CompletableDeferred<Unit>()
+            repository.beforeSaving = { saving.await() }
+            repository.saveFailure = IllegalStateException("Disk full")
+            viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+            viewModel.savePendingScan("Letter", DocumentDetails(), suggestionSeen = false)
+            advanceUntilIdle()
+            val reloaded = CompletableDeferred<Unit>()
+            repository.beforeReconciling = { reloaded.await() }
+
+            viewModel.updateFolderColor(insurance, FolderColor.RED)
+            saving.complete(Unit)
+            advanceUntilIdle()
+
+            assertTrue(viewModel.uiState.isLoading)
+            assertEquals("Could not save document: Disk full", viewModel.shownMessage())
+            reloaded.complete(Unit)
+        }
+
+    @Test
+    fun `another archive does not inherit the selected folder while it is still loading`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            viewModel.selectFolder(insurance)
+            advanceUntilIdle()
+            repository.folders = listOf(ArchiveFolder("Medical"), taxes)
+            repository.foldersStillLoading += "Taxes"
+
+            viewModel.selectArchiveRoot(mock(Uri::class.java))
+            advanceUntilIdle()
+
+            assertEquals("Medical", viewModel.uiState.selectedFolder?.name)
+            assertNull(viewModel.uiState.searchFilter.folderName)
+        }
+
+    @Test
+    fun `a scan saved while the archive is being reloaded keeps its details`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            val reloaded = CompletableDeferred<Unit>()
+            repository.beforeReconciling = { reloaded.await() }
+            viewModel.updateFolderColor(insurance, FolderColor.RED)
+            advanceUntilIdle()
+
+            viewModel.selectFolder(insurance)
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.isLoading)
+            viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+            viewModel.savePendingScan("Letter", DocumentDetails(kind = "Rechnung"), suggestionSeen = false)
+            advanceUntilIdle()
+            reloaded.complete(Unit)
+            advanceUntilIdle()
+
+            val letter = viewModel.uiState.documents.single()
+            assertEquals("Letter.pdf", letter.name)
+            assertEquals(setOf(letter.uri.toString()), repository.storedDetails)
+            assertFalse(viewModel.uiState.isLoading)
+        }
+
+    /** Has loaded one document in "Insurance", besides any folders the archive already has. */
+    private fun TestScope.viewModelWithDocument(): ArchiveViewModel {
+        repository.archiveUnreadable = false
+        repository.folders = (repository.folders + insurance).distinctBy { it.name }
+        repository.documents["Insurance"] =
+            listOf(ArchiveDocument("Policy.pdf", mock(Uri::class.java), 1L, folderName = "Insurance"))
+        repository.root.value = rootUri
+        return viewModel().also { advanceUntilIdle() }
+    }
 
     @Test
     fun `search filter changes are stored in view model state`() =
@@ -827,10 +1108,17 @@ class ArchiveViewModelTest {
 
     private class FakeArchiveDataSource : ArchiveDataSource {
         val root = MutableStateFlow<Uri?>(null)
-        override val archiveRootUri: Flow<Uri?> = root
+        override var archiveRootUri: Flow<Uri?> = root
         var folders: List<ArchiveFolder> = emptyList()
         val documents = mutableMapOf<String, List<ArchiveDocument>>()
+        var archiveUnreadable = false
+        val unreadableFolders = mutableSetOf<String>()
+        val foldersStillLoading = mutableSetOf<String>()
+
+        /** URIs of the documents that have stored details. */
+        val storedDetails = mutableSetOf<String>()
         var beforeListingDocuments: suspend () -> Unit = {}
+        var beforeReconciling: suspend () -> Unit = {}
         var beforeSaving: suspend () -> Unit = {}
         var saveFailure: Exception? = null
         var renameFailure: Exception? = null
@@ -848,7 +1136,10 @@ class ArchiveViewModelTest {
 
         override suspend fun rootName(rootUri: Uri) = "My archive"
 
-        override suspend fun listFolders(rootUri: Uri) = folders
+        override suspend fun listFolders(rootUri: Uri): Listing<ArchiveFolder> {
+            if (archiveUnreadable) throw ArchiveException(R.string.cause_archive_not_read)
+            return Listing(folders.filterNot { it.name in foldersStillLoading }, foldersStillLoading.isEmpty())
+        }
 
         override suspend fun createFolder(rootUri: Uri, requestedName: String): ArchiveFolder {
             val folder = ArchiveFolder(requestedName.trim())
@@ -869,9 +1160,15 @@ class ArchiveViewModelTest {
         override suspend fun listDocuments(
             rootUri: Uri,
             folder: ArchiveFolder
-        ): List<ArchiveDocument> {
+        ): Listing<ArchiveDocument> {
             beforeListingDocuments()
-            return documents[folder.name].orEmpty()
+            if (folders.none { it.name == folder.name }) {
+                throw ArchiveException(R.string.cause_folder_gone, folder.name)
+            }
+            if (folder.name in unreadableFolders) {
+                throw ArchiveException(R.string.cause_folder_not_read, folder.name)
+            }
+            return Listing(documents[folder.name].orEmpty(), isComplete = true)
         }
 
         override suspend fun savePdf(
@@ -887,9 +1184,9 @@ class ArchiveViewModelTest {
             lastRequestedSaveName = requestedName
             lastSavedDetails = details
             val savedName = "$requestedName.pdf"
-            documents[folder.name] = listOf(
-                ArchiveDocument(savedName, mock(Uri::class.java), 2L)
-            )
+            val savedUri = mock(Uri::class.java)
+            documents[folder.name] = listOf(ArchiveDocument(savedName, savedUri, 2L))
+            storedDetails += savedUri.toString()
             return savedName
         }
 
@@ -936,6 +1233,9 @@ class ArchiveViewModelTest {
         override suspend fun reconcileArchive(
             rootUri: Uri,
             existingDocumentUris: Set<String>
-        ) = Unit
+        ) {
+            beforeReconciling()
+            storedDetails.retainAll(existingDocumentUris)
+        }
     }
 }
