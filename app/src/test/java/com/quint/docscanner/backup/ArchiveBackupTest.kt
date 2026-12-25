@@ -717,7 +717,7 @@ class ArchiveBackupTest {
     }
 
     /**
-     * One access after the other fails while a run replaces, renames and adds PDFs. Whatever a run
+     * One access after the other fails while a run replaces and renames PDFs. Whatever a run
      * reports as done must be there, and the next ones must clean up without a second copy.
      */
     @Test
@@ -777,8 +777,9 @@ class ArchiveBackupTest {
     @Test
     fun aShortInterruption_isNotReportedAsADamagedOrFullLocation() = runBlocking {
         backUpEverything()
-        saveScan("Letter")
-        for (failing in 1..12) {
+        for (failing in 1..25) {
+            location.storage.fails = { false }
+            saveScan("Letter $failing")
             var access = 0
             // The access fails, and the look whether the location answers does too.
             location.storage.fails = { ++access in failing..failing + 1 }
@@ -795,6 +796,8 @@ class ArchiveBackupTest {
 
         assertEquals(BackupProblem.NOT_WRITABLE, status().problem)
         assertTrue(status().problemDetail!!.contains("Document 1 of 5"))
+        // The data file, once when choosing and once in the run, and three PDFs.
+        assertEquals(5, location.storage.writes)
         val tried = location.storage.writes
         // Only the first two of this run get through.
         location.storage.onWrite = {
@@ -802,13 +805,46 @@ class ArchiveBackupTest {
         }
         assertFalse(run(attempt = 1))
         assertEquals(
-            setOf("Taxes/Tax return 2024.pdf", "Taxes/Assessment with a deliberately long name to check wrapping.pdf"),
+            setOf("Insurance/Home contents.pdf", "Medical/Vaccination record.pdf"),
             location.files()
         )
     }
 
     @Test
-    fun aStoppedRun_saysThatItTookTooLong() = runBlocking {
+    fun aDocumentThatEndsEveryRun_doesNotKeepOthersWaiting() = runBlocking {
+        backUpEverything()
+        listOf("A large one", "Second", "Third").forEach { saveScan(it) }
+        location.storage.losesConnectionAt = BackupStorage.unfinishedPath("Insurance/A large one.pdf")
+
+        repeat(3) { attempt ->
+            assertFalse(run(attempt))
+            location.storage.isUnreachable = false
+        }
+
+        assertEquals(ARCHIVED_FILES + "Insurance/Second.pdf" + "Insurance/Third.pdf", location.pdfs())
+        assertEquals(1, status().waitingDocuments)
+    }
+
+    @Test
+    fun aLostAnswerWhileAFolderIsCreated_leadsToNoSecondFolder() = runBlocking {
+        backUpEverything()
+        for (failing in 1..15) {
+            repository.createFolder(archive.uri, "New $failing")
+            saveScan("Letter", folder = "New $failing")
+            var access = 0
+            location.storage.losesOnlyAnswers = true
+            location.storage.fails = { ++access == failing }
+            var runs = 0
+            while (!run()) assertTrue("access $failing", ++runs < 5)
+            location.storage.fails = { false }
+            assertEquals("access $failing", archivedFiles(), location.pdfs())
+        }
+    }
+
+    private fun SampleBackupLocation.pdfs() = files().filterNot { it.endsWith(BackupStorage.UNFINISHED) }.toSet()
+
+    @Test
+    fun aTimeout_isShownAsSuch() = runBlocking {
         backUpEverything()
         BackupRunner(app, PATIENCE).reportTimeout()
         assertEquals(BackupProblem.TOOK_TOO_LONG, status().problem)
@@ -861,7 +897,7 @@ class ArchiveBackupTest {
     fun aLargePdf_mayTakeAWhileToArrive() = runBlocking {
         backUpEverything()
         saveScan("Letter")
-        // It takes longer than the wait without progress may.
+        // Every look at it finds one byte more.
         location.storage.arrivingBytes = 1
 
         assertTrue(run())
@@ -957,9 +993,9 @@ class ArchiveBackupTest {
     private suspend fun document(title: String): ArchiveDocument = repository
         .listDocuments(archive.uri, ArchiveFolder("Insurance")).entries.single { it.name == "$title.pdf" }
 
-    private suspend fun saveScan(name: String) {
+    private suspend fun saveScan(name: String, folder: String = "Insurance") {
         val scan = temporaryFolder.newFile().apply { writeText("%PDF $name") }
-        repository.savePdf(Uri.fromFile(scan), archive.uri, ArchiveFolder("Insurance"), name, DocumentDetails())
+        repository.savePdf(Uri.fromFile(scan), archive.uri, ArchiveFolder(folder), name, DocumentDetails())
     }
 
     private fun metadata() = ArchiveDatabase.getInstance(app).documentMetadataDao()

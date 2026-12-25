@@ -46,8 +46,8 @@ class BackupRunner(
     private val archiveRootUri = ArchiveRepository(appContext).archiveRootUri
 
     /**
-     * False if something is left to do and it is worth trying again later. [attempt] counts the runs
-     * since the last success, so that each begins with other documents than the one before.
+     * False if something is left to do and it is worth trying again later. [attempt] counts the failed
+     * tries before this one, so that each begins with another document than the one before.
      * [onUpload] is called before each document with its number and how many there are in this run.
      */
     suspend fun run(
@@ -104,12 +104,12 @@ class BackupRunner(
             if (savedData != null && savedData?.backupId != backupId) {
                 throw BackupException(BackupProblem.OTHER_BACKUP)
             }
-            if (savedData != null) twice { storage.finishData() }
+            if (savedData != null) retryOnce { storage.finishData() }
             // Read once. What changes from here on starts another run.
             val folderColors = database.folderMetadataDao().listForArchive(location.archiveUri)
             val documents = database.documentMetadataDao().listForArchive(location.archiveUri).sortedBy { it.id }
             val folders = archiveFolders(folderColors)
-            twice { findCopies() }
+            retryOnce { findCopies() }
             // Before the first PDF: no other phone may take the folder for an empty one, and changed
             // details arrive even if the PDFs do not.
             saveData(folders, documents)
@@ -132,7 +132,8 @@ class BackupRunner(
         ): BackupException? {
             val waiting = documents.filterNot { copies[it.id]?.holdsFileOf(it) == true }
             if (waiting.isEmpty()) return null
-            val first = attempt * MAX_FAILURES % waiting.size
+            // By one, because a run can end at the very first document, for example a PDF that takes too long.
+            val first = attempt % waiting.size
             var failure: BackupException? = null
             var failures = 0
             var lastSave = System.nanoTime()
@@ -166,7 +167,7 @@ class BackupRunner(
         /** After a failed attempt, the file may be there all the same. */
         private suspend fun uploadOrFindOut(document: DocumentMetadataEntity) {
             var isRepeated = false
-            twice {
+            retryOnce {
                 if (isRepeated) copies[document.id]?.let { putCopy(found(it)) }
                 isRepeated = true
                 if (copies[document.id]?.holdsFileOf(document) != true) upload(document)
@@ -177,7 +178,7 @@ class BackupRunner(
          * Repeats [block] once after an access has failed, if the location answers again. It must look at
          * what is there and not rely on how far it got. Otherwise the run ends: the next one starts soon.
          */
-        private suspend fun <T> twice(block: suspend () -> T): T = try {
+        private suspend fun <T> retryOnce(block: suspend () -> T): T = try {
             block()
         } catch (error: Exception) {
             if (error.isFinal()) throw error
@@ -199,7 +200,7 @@ class BackupRunner(
             this is NotArrivedException || this is DocumentGoneException || this is DocumentNotReadableException
 
         private suspend fun readData(): BackupData? = try {
-            twice { storage.readData() }
+            retryOnce { storage.readData() }
         } catch (error: IOException) {
             throw BackupException(BackupProblem.DATA_NOT_READABLE, error)
         }
@@ -312,7 +313,7 @@ class BackupRunner(
             val entries = documents.mapNotNull { document -> copies[document.id]?.let { entryFor(document, it) } }
             val data = BackupData(backupId, folders, entries)
             if (data != savedData) {
-                twice {
+                retryOnce {
                     // The last attempt may have been stopped just before the file got its name.
                     if (savedData != null) storage.finishData()
                     storage.writeData(data, Instant.now())

@@ -150,6 +150,49 @@ class BackupWalkthroughTest {
         waitUntil { app.backupLocation.file("Taxes/Tax return 2024.pdf").exists() }
     }
 
+    @Test
+    fun backUpNow_alsoWorksWithAnotherRunQueuedBehindTheFailedOne() {
+        app.openSampleArchive()
+        openSettings()
+        app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
+        app.waitForText("5 documents waiting")
+        holdUpRun()
+        val scheduler = WorkManagerBackupScheduler(RuntimeEnvironment.getApplication())
+        // A run that is going on is left alone.
+        val running = runs().single { it.state == WorkInfo.State.RUNNING }.id
+        runBlocking { scheduler.retry(allowsMobileData = false) }
+        assertEquals(listOf(running), runs().filterNot { it.state.isFinished }.map { it.id })
+        // Something new comes in, and then the connection breaks.
+        runBlocking { scheduler.schedule(allowsMobileData = false) }
+        app.backupLocation.storage.isUnreachable = true
+        letRunContinue()
+        waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 1 } }
+        assertTrue(runs().any { it.state == WorkInfo.State.BLOCKED })
+        app.backupLocation.storage.isUnreachable = false
+
+        tapBackUpNow()
+
+        waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 0 } }
+        connect()
+        app.waitForText("No documents waiting")
+    }
+
+    /** Starts the waiting run and stops it at its first look at the location. */
+    private fun holdUpRun() {
+        app.backupLocation.storage.apply {
+            isListingWaiting = false
+            listingGate = CountDownLatch(1)
+            slowFolder = SampleArchiveProvider.ROOT_ID
+        }
+        connect()
+        waitUntil { app.backupLocation.storage.isListingWaiting }
+    }
+
+    private fun letRunContinue() = app.backupLocation.storage.run {
+        slowFolder = null
+        listingGate.countDown()
+    }
+
     private fun tapBackUpNow() {
         app.compose.onNodeWithText(app.text(R.string.backup_now)).performScrollTo().assertIsEnabled().performClick()
     }
@@ -160,21 +203,13 @@ class BackupWalkthroughTest {
         openSettings()
         app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
         app.waitForText("5 documents waiting")
-        app.backupLocation.storage.apply {
-            listingGate = CountDownLatch(1)
-            slowFolder = SampleArchiveProvider.ROOT_ID
-        }
-        connect()
-        waitUntil { app.backupLocation.storage.isListingWaiting }
+        holdUpRun()
 
         val scheduler = WorkManagerBackupScheduler(RuntimeEnvironment.getApplication())
         runBlocking { scheduler.schedule(allowsMobileData = false) }
 
         assertEquals(setOf(WorkInfo.State.RUNNING, WorkInfo.State.BLOCKED), runs().map { it.state }.toSet())
-        app.backupLocation.storage.apply {
-            slowFolder = null
-            listingGate.countDown()
-        }
+        letRunContinue()
         waitUntil { runs().none { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.BLOCKED } }
     }
 

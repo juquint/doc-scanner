@@ -81,7 +81,7 @@ class WorkManagerBackupScheduler(context: Context) : BackupScheduler {
     }.distinctUntilChanged()
 
     override suspend fun schedule(allowsMobileData: Boolean) {
-        val work = workManager.getWorkInfosForUniqueWorkFlow(NAME).first().filterNot { it.state.isFinished }
+        val work = unfinishedWork()
         when {
             // Left over from another archive, which has a setting of its own.
             work.any { it.constraints.requiredNetworkType != networkFor(allowsMobileData) } ->
@@ -97,11 +97,15 @@ class WorkManagerBackupScheduler(context: Context) : BackupScheduler {
     }
 
     override suspend fun retry(allowsMobileData: Boolean) {
-        val work = workManager.getWorkInfosForUniqueWorkFlow(NAME).first().filterNot { it.state.isFinished }
+        // One that is queued behind a failed run waits as long as that one, and is replaced with it.
+        val work = unfinishedWork().filterNot { it.state == WorkInfo.State.BLOCKED }
         if (work.all { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount > 0 }) restart(allowsMobileData)
     }
 
     override suspend fun restart(allowsMobileData: Boolean) = enqueue(allowsMobileData, ExistingWorkPolicy.REPLACE)
+
+    private suspend fun unfinishedWork(): List<WorkInfo> =
+        workManager.getWorkInfosForUniqueWorkFlow(NAME).first().filterNot { it.state.isFinished }
 
     override fun cancel() {
         workManager.cancelUniqueWork(NAME)

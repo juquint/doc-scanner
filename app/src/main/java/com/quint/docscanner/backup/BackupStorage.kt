@@ -23,10 +23,11 @@ internal class NotArrivedException(message: String, cause: Throwable? = null) : 
 
 /**
  * The files in a backup location. Paths are relative to it: `folder/file`, or a bare name directly in it.
- * An instance lists each folder once, so use a new one for each run.
+ * An instance remembers what it has listed, so use a new one for each run.
  *
- * Any access that fails ends the operation at once. The caller cannot tell then how far it got, and
- * has to look again after [forgetListings]. Only a [NotArrivedException] comes after a wait.
+ * An access that fails ends the operation at once, except that a refused renaming is repeated. The
+ * caller cannot tell then how far it got, and has to look again after [forgetListings]. Only a
+ * [NotArrivedException] comes after a wait.
  */
 internal class BackupStorage(
     private val resolver: ContentResolver,
