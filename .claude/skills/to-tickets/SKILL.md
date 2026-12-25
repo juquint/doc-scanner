@@ -63,7 +63,7 @@ Publish the approved tickets. **How** depends on the tracker `/setup-matt-pocock
 
 Work the **frontier**: any ticket whose blockers are all done. For a purely linear chain that means top to bottom.
 
-Do NOT close or modify any parent issue.
+Once every ticket and blocking edge is in place, add `ready-for-agent` to the parent issue: the dispatcher then starts the whole spec. Do not change the parent in any other way, and do not close it.
 
 <local-ticket-template>
 

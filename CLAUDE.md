@@ -6,7 +6,7 @@ Issues and specs live as GitHub issues in `juquint/doc-scanner`, managed with th
 
 ### Triage labels
 
-The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. `ready-for-agent` makes the dispatcher start the issue without the user. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
