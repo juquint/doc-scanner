@@ -1,6 +1,8 @@
 # Failure cases
 
-What can go wrong around files, stored data and background work, and how likely it has to be to matter. Whoever writes a change works through this before coding, and the **Review** works through it again.
+What can go wrong around files, stored data and background work, and how likely it has to be to matter. The **Review** works through this for every change.
+
+**Before coding**, work through the checklist yourself: list each realistic or severe case with what the app should do then, and cover it with a test.
 
 ## Supported setup
 
@@ -8,7 +10,7 @@ What can go wrong around files, stored data and background work, and how likely 
 - The app reaches the FRITZ!Box through Android's folder picker and the app CIFS Documents Provider, on Wi-Fi or over a VPN. A slow connection, and one that drops at any point, belong to this setup.
 - CIFS Documents Provider returns a whole folder listing or fails, and never marks one as still loading. Its document IDs contain the path, so renaming changes a document's URI. (Checked in its source, commit `edb2cab`, December 2026.)
 
-Everything else is outside: other storage providers, and listings that are incomplete because the folder is still loading. A bug that needs one of these is no finding. If it is not in #74 yet, it goes there as a comment.
+Everything else is outside: other storage providers, and listings that are incomplete because the folder is still loading. A bug that needs one of these is not judged by the marks: `review.md` says where it goes.
 
 ## Checklist
 

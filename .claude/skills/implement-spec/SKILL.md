@@ -27,7 +27,7 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 4. Use a fresh **implementer subagent** for each ticket, each in its own worktree on its own branch. Each implementer subagent:
    - confirms its worktree is based on the integration branch before starting, and resets onto it if not;
-   - if the ticket touches files, stored data or background work, first works through the checklist in `docs/agents/failure-cases.md`: lists each realistic or severe case with what the app should do then, and covers it with a test;
+   - if the ticket touches files, stored data or background work, first does what `docs/agents/failure-cases.md` asks for before coding;
    - calls the Skill tool with `tdd` to build the ticket;
    - merges the integration branch tip into its own branch before reporting done
 

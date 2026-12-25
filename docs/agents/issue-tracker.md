@@ -27,7 +27,7 @@ Set the status with `gh api --method PATCH repos/juquint/doc-scanner/issues/<n> 
 
 ## Collections
 
-#73 (known rare bugs) and #74 (other storage providers) collect cases, one per comment. They are not work to pick up: they stay open without a triage label, above all without `ready-for-agent`. `docs/agents/review.md` says what goes there.
+#73 (known rare bugs) and #74 (other storage providers) collect cases, one per comment. They are not work to pick up: they stay open without a triage label, above all without `ready-for-agent`. `docs/agents/review.md` says what goes there, and who adds it.
 
 ## Pull requests as a triage surface
 

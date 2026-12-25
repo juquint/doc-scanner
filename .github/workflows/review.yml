@@ -50,6 +50,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ ! -f scripts/review_scope.py ]; then
             echo "::error::This branch is older than the review rules. Merge main into it, then start the review again."
@@ -70,8 +71,9 @@ jobs:
             Read .claude/skills/code-review/SKILL.md and follow it, with these differences:
 
             - Nobody can answer questions. If there is no spec, skip the Spec axis and say so.
-            - The fixed point is ${{ github.event.pull_request.base.sha }}. The diff is
-              `git diff ${{ github.event.pull_request.base.sha }}...HEAD`, without untracked files.
+            - The fixed point is ${{ steps.scope.outputs.fixed_point }}. The diff is
+              `${{ steps.scope.outputs.diff }}`, without untracked files.
+              Every sub-agent gets this diff and the scope above.
               In the working tree, `.claude/` and `CLAUDE.md` come from the base branch: read the
               PR's version with `git show HEAD:<path>`.
             - Find the spec through the issues that the PR body and the commits refer to. Read them
@@ -84,16 +86,20 @@ jobs:
               for each, and every bug it finds, rare ones included. For each bug it names the cause
               and all other places with the same weakness.
             - Read the PR's comments. Leave out what an earlier review already settled, unless the
-              fix does not hold, and what issues #73 and #74 already list.
+              fix does not hold. Also leave out what issue #73 already lists, unless the PR's issue
+              is about it or the PR makes it worse.
+            - List bugs outside the supported setup at the end of the report, without mark and
+              number, unless #74 has them.
             - Build, tests and lint run in CI. Do not run them.
             - Search with the Grep tool. `git grep` is not allowed.
 
             Check every finding against the code yourself and drop those that do not hold.
-            Merge findings with the same cause into one that names every place. Number them across
-            all axes (F1, F2, …) and give each one mark as defined under "Marks" in
-            docs/agents/review.md: **must fix**, **follow-up**, **rare** or **hint**. Name file and
-            line, what is wrong, and why it matters. For a bug, also name the cause, the steps that
-            lead to it, and whether it is older than the PR.
+            Unlike the skill, merge findings with the same cause into one that names every place, under
+            the heading of the axis where it weighs most. Number them across all axes (F1, F2, …) and
+            give each one mark as defined under "Marks" in docs/agents/review.md: **must fix**,
+            **own issue**, **rare** or **hint**. Name file and line, what is wrong, and why it
+            matters. For a bug, also name the cause, the steps that lead to it, and whether it is
+            older than the PR.
 
             Return the report as GitHub Markdown in English, in the field `report`: the headings
             `## Standards`, `## Spec` and `## Bugs`, then the summary line. If there are no findings, say so.
