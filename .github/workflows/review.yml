@@ -1,7 +1,7 @@
 name: Review
 
 # Reviews a PR when it is opened or, if it was a draft, when it is marked ready. Adding the label `needs-review` starts another review,
-# which covers only what has changed since the last one.
+# which covers only what has changed since the last one, or the whole PR after a rebase.
 # What happens with the findings is described in docs/agents/review.md.
 on:
   pull_request:
@@ -42,8 +42,8 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
-      # The first review covers the whole PR, a later one only what has changed since. Only a finished
-      # review counts: "Post the report" gives an incomplete one another title.
+      # The first review covers the whole PR, a later one only what has changed since, if that
+      # can be told apart. Only a finished review counts: "Post the report" gives an incomplete one another title.
       - name: Find out what to review
         id: scope
         env:
@@ -89,7 +89,8 @@ jobs:
               fix does not hold. Also leave out what issue #73 already lists, unless the PR's issue
               is about it or the PR makes it worse.
             - List bugs outside the supported setup at the end of the report, without mark and
-              number, unless #74 has them.
+              number, unless #74 has them. If the PR's issue is about such a bug, treat it
+              like any other.
             - Build, tests and lint run in CI. Do not run them.
             - Search with the Grep tool. `git grep` is not allowed.
 

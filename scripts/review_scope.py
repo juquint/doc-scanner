@@ -24,9 +24,9 @@ what those changes affect elsewhere in the code. Check that each fix removes the
 and creates no new bug. Do not search the rest of the PR again, but if you come across a **must fix**
 there, report it and say that the earlier review missed it.
 
-The diff also contains what a merge of the base branch brought in. `git log --first-parent {commit}..HEAD`
-lists the PR's own commits and such merges. Leave out what came with a merge, but not how it settled
-conflicts: `git show <merge>` shows that."""
+The diff also contains what a merge of the base branch brought in. The PR's own commits are those that
+`git log {commit}..HEAD --not {base}` lists; take the commit list from there. Leave out what came with a
+merge of the base branch, but not how it settled conflicts: `git show --remerge-diff <merge>` shows that."""
 
 
 def last_reviewed(comments):
@@ -48,7 +48,7 @@ def outputs(base, reviewed):
     """Returns the step outputs for a PR against `base`, last reviewed at the commit `reviewed` or never."""
     if reviewed and builds_on(reviewed):
         return {
-            "scope": LATER.format(commit=reviewed),
+            "scope": LATER.format(commit=reviewed, base=base),
             "fixed_point": reviewed,
             "diff": f"git diff {reviewed}..HEAD",
         }

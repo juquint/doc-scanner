@@ -22,7 +22,7 @@ The reviewer gives each finding one mark. "Realistic", "rare" and "severe" are d
 
 If two marks fit, the upper one counts. An **own issue** or **rare** bug that the PR causes is fixed right here instead if the fix is small and stays in one place. Look for an existing issue or comment before adding one.
 
-Bugs outside the supported setup get no mark and no number. The report lists them at its end, and whoever settles it adds the new ones to #74 as comments.
+Bugs outside the supported setup, unless the issue is about them, get no mark and no number. The report lists them at its end, and whoever settles it adds the new ones to #74 as comments.
 
 ## Settling a finding
 
@@ -38,7 +38,7 @@ Fix the **cause**, not the path the finding describes:
 2. Search for the same weakness elsewhere, and fix it there too if it lies within the issue.
 3. Work through the checklist in `failure-cases.md` for the fix itself. Most late findings so far were created by the fix before.
 
-Post one comment on the PR that lists every finding by its number with its outcome: fixed (commit), own issue (link), rare (link to the comment), rejected (proof), left (reason), mark changed (from, to and why), or decided by the user (decision). The review is **settled** when each finding has an outcome.
+Post one comment on the PR that lists every finding by its number with its outcome: fixed (commit), own issue (link), rare (link to the comment), rejected (proof), left (reason), mark changed (from, to and why), or decided by the user (decision). The review is **settled** when each finding has an outcome and the new bugs outside the supported setup are in #74.
 
 ## First and second review
 
@@ -46,7 +46,7 @@ Post one comment on the PR that lists every finding by its number with its outco
 
 **The second review** covers what has changed since the last finished review and what that affects. An older **must fix** it comes across is still reported. After a rebase, or if nothing has changed, the whole PR is reviewed again. Start it when the fixes change logic or stored data, or touch more than the places the findings named. Small fixes need none.
 
-**Two reviews are the limit.** After the second, fix only what leaves the logic alone; everything else gets its outcome without a fix here. If the second has a **must fix**, or had one whose mark you lowered, stop before fixing it: tell the user what keeps causing these findings, and recommend one way on:
+**Two reviews are the limit.** After the second, fix only what leaves the logic alone; everything else gets its outcome without a fix here. If a **must fix** of the second holds, or you lowered its mark, stop before fixing it: tell the user what keeps causing these findings, and recommend one way on:
 
 - simplify the change, so that the cause goes away, and run one more review,
 - move the case to an issue of its own, without another review,

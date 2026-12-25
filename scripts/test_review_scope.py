@@ -65,7 +65,7 @@ class OutputsTest(unittest.TestCase):
         result = outputs(self.base, self.reviewed)
         self.assertEqual(self.reviewed, result["fixed_point"])
         self.assertEqual(f"git diff {self.reviewed}..HEAD", result["diff"])
-        self.assertNotIn(self.base, result["scope"])
+        self.assertIn(f"git log {self.reviewed}..HEAD --not {self.base}", result["scope"])
 
     def test_without_changes_the_whole_pr_is_reviewed_again(self):
         result = outputs(self.base, self.reviewed)
