@@ -355,6 +355,102 @@ class ArchiveBackupTest {
     }
 
     @Test
+    fun aFileAddedAfterTheConnectionBrokeWhileNaming_staysUntouched() = runBlocking {
+        backUpEverything()
+        saveScan("Letter")
+        location.storage.failsWhenNamingPdf = true
+        assertFalse(run())
+        location.storage.failsWhenNamingPdf = false
+        location.storage.isUnreachable = false
+        location.file("Insurance/Letter.pdf").writeText("a file of my own")
+
+        assertTrue(run())
+
+        assertEquals("a file of my own", location.file("Insurance/Letter.pdf").readText())
+        assertEquals(ARCHIVED_FILES + "Insurance/Letter.pdf" + "Insurance/Letter (2).pdf", location.files())
+    }
+
+    @Test
+    fun aDamagedCopyThatCannotBeReplaced_isNeverCountedAsBackedUp() = runBlocking {
+        backUpEverything()
+        location.file("Insurance/Car policy.pdf").writeText("broken")
+        location.storage.losesPdfs = true
+        assertFalse(run())
+        assertEquals(1, status().waitingDocuments)
+        assertEquals(BackupProblem.NOT_WRITABLE, status().problem)
+        assertEquals(4, location.data().documents.size)
+        location.storage.losesPdfs = false
+
+        backup.removeLocation()
+        backup.chooseLocation(location.uri)
+        assertTrue(run())
+
+        assertArrayEquals(
+            archive.file("Insurance/Car policy.pdf").readBytes(), location.file("Insurance/Car policy.pdf").readBytes()
+        )
+        assertUpToDate()
+    }
+
+    @Test
+    fun aLocationChosenAgainAfterAnInterruptedFirstRun_getsNoSecondCopies() = runBlocking {
+        backup.chooseLocation(location.uri)
+        location.storage.writesLeft = 3
+        assertFalse(run())
+        assertEquals(3, location.files().count { it.endsWith(".pdf") })
+        location.storage.writesLeft = null
+        location.storage.isUnreachable = false
+
+        backup.removeLocation()
+        backup.chooseLocation(location.uri)
+        assertTrue(run())
+
+        assertEquals(ARCHIVED_FILES, location.files())
+        assertUpToDate()
+    }
+
+    @Test
+    fun aFileChangedWhileTheLocationWasRemoved_staysUntouched() = runBlocking {
+        backUpEverything()
+        backup.removeLocation()
+        location.file("Insurance/Car policy.pdf").writeText("my own")
+
+        backup.chooseLocation(location.uri)
+        assertTrue(run())
+
+        assertEquals("my own", location.file("Insurance/Car policy.pdf").readText())
+        assertEquals(ARCHIVED_FILES + "Insurance/Car policy (2).pdf", location.files())
+    }
+
+    @Test
+    fun aCutOffDataFile_doesNotBlockTheBackup() = runBlocking {
+        backUpEverything()
+        val name = BackupData.FILE_NAME
+        location.file(name).delete()
+        location.file(name + BackupStorage.UNFINISHED).writeText("{ \"format\": 1,")
+        archive.makeUnlistable()
+        assertFalse(run())
+        archive.makeReadable()
+
+        assertTrue(run())
+
+        assertEquals(ARCHIVED_FILES, location.data().documents.map { it.path }.toSet())
+        assertEquals(ARCHIVED_FILES, location.files())
+    }
+
+    @Test
+    fun aLeftoverThatCannotBeDeleted_holdsUpOnlyItsDocument() = runBlocking {
+        backup.chooseLocation(location.uri)
+        location.file("Insurance").mkdir()
+        val leftover = "Insurance/Car policy.pdf${BackupStorage.UNFINISHED}"
+        location.file(leftover).writeText("%PDF half")
+        location.storage.undeletable += leftover
+
+        assertFalse(run())
+
+        assertEquals(ARCHIVED_FILES - "Insurance/Car policy.pdf" + leftover, location.files())
+    }
+
+    @Test
     fun aFullLocation_isNotReportedAsUnreachable() = runBlocking {
         backUpEverything()
         repository.updateFolderColor(archive.uri, ArchiveFolder("Insurance"), FolderColor.PINK)

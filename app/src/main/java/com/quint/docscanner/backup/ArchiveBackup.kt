@@ -117,7 +117,7 @@ class ArchiveBackup(
         // Claims the folder for this phone, and shows right away whether the app can write there.
         if (data == null) storage.writeData(BackupData(backupId, emptyList(), emptyList()), Instant.now())
 
-        val current = backupDao.location(archive.toString())?.takeIf(identity::owns)
+        val current = backupDao.ownLocation(archive.toString(), identity)
         if (current?.locationUri == uri.toString()) {
             // Chosen again to renew an expired access.
             backupDao.putLocation(current.copy(problem = null))
@@ -135,37 +135,36 @@ class ArchiveBackup(
         scheduler.restart(current?.allowsMobileData ?: false)
     }
 
-    /**
-     * The data file lists what this phone has put there before. The next run checks the files, and
-     * without a name it takes an outdated one for the copy of a document that was renamed since.
-     */
+    /** The data file lists what this phone has put there before. The next run checks each file. */
     private fun BackupDocument.asCopyIn(location: Uri) = BackedUpDocumentEntity(
         locationUri = location.toString(),
         documentId = id,
         folderName = folder,
-        name = if (isOutdated) "" else name,
+        name = name,
         sourceModifiedAt = fileModifiedAt,
         path = path,
-        size = size,
-        isComplete = true
+        size = if (isOutdated) NO_FILE else size,
+        isComplete = false,
+        previousPath = path.takeIf { isOutdated }
     )
 
     override suspend fun removeLocation() = withContext(Dispatchers.IO) {
         val archive = archiveRootUri.first()?.toString() ?: return@withContext
-        val location = backupDao.location(archive) ?: return@withContext
+        val location = backupDao.ownLocation(archive, identity) ?: return@withContext
         scheduler.cancel()
-        backupDao.removeLocation(archive)
+        backupDao.deleteLocation(archive)
         releaseUnlessUsed(location.locationUri.toUri())
     }
 
     override suspend fun allowMobileData(allowed: Boolean) {
         val archive = archiveRootUri.first()?.toString() ?: return
+        if (backupDao.ownLocation(archive, identity) == null) return
         backupDao.setMobileData(archive, allowed)
         scheduler.restart(allowed)
     }
 
     override suspend fun scheduleRun() {
-        val location = archiveRootUri.first()?.let { backupDao.location(it.toString()) } ?: return
+        val location = archiveRootUri.first()?.let { backupDao.ownLocation(it.toString(), identity) } ?: return
         scheduler.schedule(location.allowsMobileData)
     }
 

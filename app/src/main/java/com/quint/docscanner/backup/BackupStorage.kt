@@ -65,7 +65,7 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
     }
 
     suspend fun writeData(data: BackupData, savedAt: Instant) {
-        val written = write(BackupData.FILE_NAME) { output ->
+        val written = write(BackupData.FILE_NAME, replaces = listOf(BackupData.FILE_NAME)) { output ->
             data.toJson(savedAt).toByteArray().let { output.write(it); it.size.toLong() }
         }
         if (written.name != BackupData.FILE_NAME) throw IOException("The data file got another name")
@@ -100,13 +100,13 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
 
     /**
      * Writes a file that appears under its name only once it is whole. [write] returns how many bytes
-     * it has written. [beforePublishing] is called when the content has arrived, and nothing but the
-     * unfinished file is touched before. Then a file at [path] or [replacing] makes way for the new one.
+     * it has written. When all of it has arrived, the files in [replaces] are deleted and
+     * [beforeNaming] is called. Until then nothing but the unfinished file is touched.
      */
     suspend fun write(
         path: String,
-        replacing: String? = null,
-        beforePublishing: suspend () -> Unit = {},
+        replaces: List<String> = emptyList(),
+        beforeNaming: suspend (size: Long) -> Unit = {},
         write: suspend (OutputStream) -> Long
     ): ListedEntry {
         val folder = folderOf(path)
@@ -115,32 +115,24 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
         delete(path + UNFINISHED)
 
         val unfinished = create(folderUri, UNFINISHED_MIME_TYPE, nameOf(path) + UNFINISHED)
-        try {
-            val size = resolver.openOutputStream(unfinished).use { output ->
+        val size = try {
+            resolver.openOutputStream(unfinished).use { output ->
                 output ?: throw IOException("The storage provider did not open the new file")
                 write(output).also {
                     output.flush()
                     // Not every provider supports this. The size below is checked in any case.
                     runCatching { (output as? FileOutputStream)?.fd?.sync() }
                 }
-            }
-            awaitSize(unfinished, size)
+            }.also { awaitSize(unfinished, it) }
         } catch (error: Throwable) {
             runCatching { DocumentsContract.deleteDocument(resolver, unfinished) }
             throw error
         }
-        beforePublishing()
-        delete(path)
-        if (replacing != null) delete(replacing)
+        replaces.forEach { delete(it) }
+        beforeNaming(size)
         val finished = resolver.entryAt(rename(unfinished, nameOf(path)))
         entries += finished
         return finished
-    }
-
-    /** Whether nothing is at [path], whatever was listed before. Fails if that cannot be told. */
-    suspend fun isMissing(path: String): Boolean {
-        val folder = entriesIn(ROOT).find { it.isDirectory && it.name == folderOf(path) } ?: return true
-        return listWhenLoaded(folder.uri).none { it.name == nameOf(path) }
     }
 
     /**
@@ -194,9 +186,10 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
             entriesIn(ROOT).find { it.isDirectory && it.name == folder }?.uri
         }
         val entries = uri?.let { listWhenLoaded(it) }.orEmpty().toMutableList()
-        // Left over from interrupted uploads. The unfinished data file may still be needed.
+        // Left over from interrupted uploads. The unfinished data file may still be needed. A file that
+        // cannot be deleted, perhaps because it is still in use, only holds up its own document.
         if (folder != ROOT) entries.filter { it.name.endsWith(UNFINISHED) && !it.isDirectory }.forEach {
-            if (DocumentsContract.deleteDocument(resolver, it.uri)) entries -= it
+            if (runCatching { DocumentsContract.deleteDocument(resolver, it.uri) }.getOrDefault(false)) entries -= it
         }
         listings[folder] = entries
         return entries

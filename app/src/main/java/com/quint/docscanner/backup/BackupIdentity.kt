@@ -1,6 +1,7 @@
 package com.quint.docscanner.backup
 
 import android.content.Context
+import com.quint.docscanner.data.BackupDao
 import com.quint.docscanner.data.BackupLocationEntity
 import java.io.File
 import java.util.UUID
@@ -28,3 +29,7 @@ class BackupIdentity(context: Context) {
         val LOCK = Any()
     }
 }
+
+/** The backup location of an archive, unless it belongs to the phone this one received its data from. */
+internal suspend fun BackupDao.ownLocation(archiveUri: String, identity: BackupIdentity): BackupLocationEntity? =
+    location(archiveUri)?.takeIf(identity::owns)

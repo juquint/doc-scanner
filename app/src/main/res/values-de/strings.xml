@@ -55,10 +55,10 @@
     <string name="backup_remove_title">Backup-Ort entfernen?</string>
     <string name="backup_remove_text">Neue Dokumente werden dann nicht mehr gesichert. Die Kopien, die schon dort liegen, bleiben.</string>
     <string name="backup_problem_not_reachable">Der Backup-Ort ist gerade nicht erreichbar. Die App versucht es weiter.</string>
-    <string name="backup_problem_not_writable">Am Backup-Ort lässt sich gerade nichts speichern. Vielleicht ist er voll. Die App versucht es weiter.</string>
+    <string name="backup_problem_not_writable">Am Backup-Ort ließ sich nicht alles speichern. Vielleicht ist er voll. Die App versucht es weiter.</string>
     <string name="backup_problem_access_lost">Android erlaubt den Zugriff auf den Backup-Ort nicht mehr. Wähle denselben Ordner noch einmal aus.</string>
     <string name="backup_problem_other_backup">Dieser Ordner enthält schon das Backup eines anderen Handys oder Archivs. Wähle einen anderen Ordner.</string>
-    <string name="backup_problem_data_not_readable">Die Datei docscanner-backup.json am Backup-Ort ist beschädigt oder stammt von einer neueren Version der App.</string>
+    <string name="backup_problem_data_not_readable">Die Datei docscanner-backup.json am Backup-Ort ist nicht lesbar. Vielleicht ist sie beschädigt oder stammt von einer neueren Version der App.</string>
     <string name="backup_problem_archive_unavailable">Das Archiv ist gerade nicht lesbar. Die App versucht es weiter.</string>
     <string name="backup_problem_documents_failed">Einige Dokumente konnten nicht gesichert werden. Die App versucht es weiter.</string>
     <string name="version">Version %1$s</string>

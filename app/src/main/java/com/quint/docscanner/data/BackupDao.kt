@@ -59,24 +59,18 @@ interface BackupDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putDocuments(documents: List<BackedUpDocumentEntity>)
 
-    @Query("DELETE FROM backed_up_document WHERE locationUri = :locationUri AND documentId = :documentId")
-    suspend fun deleteDocument(locationUri: String, documentId: Long)
+    @Query("UPDATE backed_up_document SET isComplete = 0 WHERE locationUri = :locationUri")
+    suspend fun doubtDocuments(locationUri: String)
 
-    @Query("DELETE FROM backed_up_document WHERE locationUri = :locationUri")
-    suspend fun deleteDocuments(locationUri: String)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addMissingDocuments(documents: List<BackedUpDocumentEntity>)
 
-    /** Starts [location] with only the copies that are known to be there. */
+    /** Starts [location] with what may still be there from before. The next run checks each file. */
     @Transaction
-    suspend fun startLocation(location: BackupLocationEntity, documents: List<BackedUpDocumentEntity>) {
-        location(location.archiveUri)?.let { deleteDocuments(it.locationUri) }
-        deleteDocuments(location.locationUri)
-        putDocuments(documents)
+    suspend fun startLocation(location: BackupLocationEntity, listed: List<BackedUpDocumentEntity>) {
+        doubtDocuments(location.locationUri)
+        // The rows are at least as recent as the data file.
+        addMissingDocuments(listed)
         putLocation(location)
-    }
-
-    @Transaction
-    suspend fun removeLocation(archiveUri: String) {
-        location(archiveUri)?.let { deleteDocuments(it.locationUri) }
-        deleteLocation(archiveUri)
     }
 }

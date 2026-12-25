@@ -22,7 +22,10 @@ data class BackupLocationEntity(
     val savedFolderColors: String? = null
 )
 
-/** The copy of a document that the app has put, or is about to put, in a backup location. */
+/**
+ * The copy of a document that the app has put, or is about to put, in a backup location. It is kept
+ * when the user removes the location, to recognise the app's own files if they choose it again.
+ */
 @Entity(tableName = "backed_up_document", primaryKeys = ["locationUri", "documentId"])
 data class BackedUpDocumentEntity(
     val locationUri: String,
@@ -35,9 +38,12 @@ data class BackedUpDocumentEntity(
     /** Where the copy is, relative to the backup location. It can differ from folder and name. */
     val path: String,
     val size: Long,
-    /** Stored as false before the upload, so that a file left at [path] is known to be the app's. */
+    /**
+     * Whether the copy is known to be there. If not, a file at [path] is the app's only if it has
+     * exactly this [size]: the app was stopped after naming it, or the location was chosen again.
+     */
     val isComplete: Boolean,
-    /** An older copy under another name, kept until the data file names the new one. */
+    /** An older copy, kept until the data file names the new one. */
     val previousPath: String? = null,
     /** `updatedAt` of the document when its details were last saved in the data file. */
     val savedDetailsAt: Long? = null

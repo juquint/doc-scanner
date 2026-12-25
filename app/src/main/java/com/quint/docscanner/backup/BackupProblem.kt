@@ -14,4 +14,7 @@ enum class BackupProblem(@param:StringRes val text: Int) {
     DOCUMENTS_FAILED(R.string.backup_problem_documents_failed)
 }
 
+/** The size of a copy at whose path there is no file of the app's. */
+internal const val NO_FILE = -1L
+
 class BackupException(val problem: BackupProblem, cause: Throwable? = null) : Exception(cause)

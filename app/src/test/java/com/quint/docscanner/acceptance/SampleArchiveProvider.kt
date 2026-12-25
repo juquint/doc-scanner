@@ -97,6 +97,17 @@ class SampleStorage(val directory: File) {
     @Volatile
     var losesPdfs = false
 
+    /** Whether the location is lost at the moment a PDF is to get its name. */
+    @Volatile
+    var failsWhenNamingPdf = false
+
+    /** How many more files can be opened for writing before the location is lost, or null. */
+    @Volatile
+    var writesLeft: Int? = null
+
+    /** Ids of files that cannot be deleted. */
+    val undeletable = mutableSetOf<String>()
+
     /** Whether names that differ only in case mean the same file, as on many network drives. */
     var ignoresCase = false
 
@@ -172,7 +183,14 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
     ): ParcelFileDescriptor {
         val file = existing(documentId)
         val isWrite = 'w' in mode
-        if (isWrite) storage.writes++
+        if (isWrite) {
+            storage.writes++
+            storage.writesLeft?.let { left ->
+                if (left == 0) storage.isUnreachable = true
+                failIf(left == 0)
+                storage.writesLeft = left - 1
+            }
+        }
         val target = if (isWrite && (storage.losesWrites || storage.losesPdfs && ".pdf" in file.name)) File("/dev/null") else file
         return ParcelFileDescriptor.open(target, ParcelFileDescriptor.parseMode(mode))
     }
@@ -197,6 +215,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
     }
 
     override fun renameDocument(documentId: String, displayName: String): String {
+        if (storage.failsWhenNamingPdf && ".pdf" in displayName) storage.isUnreachable = true
         val source = existing(documentId)
         val renamed = File(source.parentFile, displayName)
         val siblings = source.parentFile?.list().orEmpty().filter { it != source.name }
@@ -206,7 +225,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
     }
 
     override fun deleteDocument(documentId: String) {
-        check(existing(documentId).deleteRecursively()) { "Could not delete $documentId" }
+        check(documentId !in storage.undeletable && existing(documentId).deleteRecursively()) { "Could not delete $documentId" }
     }
 
     override fun isChildDocument(parentDocumentId: String, documentId: String) =
