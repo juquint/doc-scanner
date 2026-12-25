@@ -34,6 +34,12 @@ _Avoid_: Type, category, document class
 The name the app proposes for a new scan, made of its **Document date**, **Kind** and **Sender** as far as they are known, whether the app recognised them or the user entered them.
 _Avoid_: Default name, generated title
 
+### Working through issues
+
+**Dispatcher**:
+The hourly run that starts issues released for agents, one after the other, and keeps the sessions it started going. It never changes code itself.
+_Avoid_: Scheduler, bot, automation
+
 ### Verifying changes
 
 **Acceptance check**:

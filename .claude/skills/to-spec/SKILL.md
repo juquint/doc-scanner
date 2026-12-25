@@ -15,7 +15,7 @@ The issue tracker and triage label vocabulary should have been provided to you. 
 
 Check with the user that these seams match their expectations.
 
-3. Write the spec using the template below, then publish it to the project issue tracker. Apply the `ready-for-agent` triage label - no need for additional triage.
+3. Write the spec using the template below, then publish it to the project issue tracker. It needs no triage. Leave `ready-for-agent` to `to-tickets`: with that label, the dispatcher would start the spec before it has tickets.
 
 <spec-template>
 
