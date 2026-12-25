@@ -296,13 +296,14 @@ class ArchiveViewModel(
 
         viewModelScope.launch {
             runOperation(R.string.failed_rename_document) {
+                var failure: UiText? = null
                 val message = try {
                     val renamedTo = repository.renameDocument(rootUri, folder, document, requestedName)
                     UiText(R.string.document_renamed, renamedTo)
                 } catch (error: DocumentChangedException) {
-                    failureText(R.string.failed_rename_document, error)
+                    failureText(R.string.failed_rename_document, error).also { failure = it }
                 }
-                finishAndReload(rootUri) {
+                finishAndReload(rootUri, failure) {
                     it.copy(
                         documentBeingRenamed = null,
                         suggestedDocumentName = null,
@@ -463,10 +464,15 @@ class ArchiveViewModel(
     }
 
     /**
-     * Loads the archive again after a change that has succeeded, and applies [finish] to the state.
-     * If loading fails, the user learns that, and not that the change itself has failed.
+     * Loads the archive again after a change and applies [finish] to the state. If loading fails, the
+     * user learns that, and not that the change itself has failed. If it has, [changeFailure] says so
+     * and is shown instead.
      */
-    private suspend fun finishAndReload(rootUri: Uri, finish: (ArchiveUiState) -> ArchiveUiState) {
+    private suspend fun finishAndReload(
+        rootUri: Uri,
+        changeFailure: UiText? = null,
+        finish: (ArchiveUiState) -> ArchiveUiState
+    ) {
         if (rootUri != uiState.rootUri) {
             // The user has chosen another archive meanwhile, which is about to be loaded.
             uiState = finish(uiState)
@@ -478,7 +484,8 @@ class ArchiveViewModel(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            finish(uiState).withLoadFailure(error)
+            val state = finish(uiState).withLoadFailure(error)
+            state.copy(message = changeFailure ?: state.message)
         }
     }
 

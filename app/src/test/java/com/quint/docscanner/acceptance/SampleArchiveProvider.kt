@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.DocumentsProvider
 import java.io.File
@@ -85,10 +86,16 @@ class SampleArchiveProvider : ContentProvider() {
         var ignoresCase = false
 
         /**
-         * Whether a taken name gets a number. If not, a document that is renamed only in upper and
-         * lower case stays as it is on storage that ignores case, but the provider reports success.
+         * Whether the provider only pretends to change upper and lower case: it reports success and
+         * answers with the new name when asked about the document, but the file stays as it is.
          */
-        var numbersTakenNames = true
+        var pretendsCaseChanges = false
+
+        /** Whether renaming reports a failure although the file has its new name. */
+        var failsAfterRenaming = false
+
+        /** Files that a folder is listed with, whatever it holds now, while it is still loading. */
+        val outdatedListings = mutableMapOf<String, List<File>>()
 
         /** Whether renaming to this name fails. */
         var refusesRenameTo: (String) -> Boolean = { false }
@@ -106,9 +113,11 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         MatrixCursor(projection ?: COLUMNS).apply {
             failIf(documentId in SampleArchiveProvider.unqueryable)
             val file = existing(documentId)
-            if (SampleArchiveProvider.numbersTakenNames) addDocument(file)
-            // Such a provider answers with the name it was asked about, without looking at the disk.
-            else addDocument(file, name = documentId.substringAfterLast('/'))
+            if (SampleArchiveProvider.pretendsCaseChanges) {
+                addDocument(file, name = documentId.substringAfterLast('/'))
+            } else {
+                addDocument(file)
+            }
         }
 
     override fun queryChildDocuments(
@@ -123,6 +132,11 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         failIf(parentDocumentId in SampleArchiveProvider.unlistable)
         val whyInPart = SampleArchiveProvider.listedInPart[parentDocumentId]
         whyInPart?.let { extras = it }
+        SampleArchiveProvider.outdatedListings[parentDocumentId]?.let { files ->
+            extras = Bundle().apply { putBoolean(DocumentsContract.EXTRA_LOADING, true) }
+            files.forEach { addDocument(it) }
+            return@apply
+        }
         existing(parentDocumentId).listFiles().orEmpty().sortedDescending()
             .take(if (whyInPart != null) 1 else Int.MAX_VALUE)
             .forEach { addDocument(it) }
@@ -151,10 +165,11 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         val source = existing(documentId)
         check(!SampleArchiveProvider.refusesRenameTo(displayName)) { "Refused $displayName" }
         val renamed =
-            if (SampleArchiveProvider.numbersTakenNames) freeFile(source.parentFile!!, displayName)
-            else File(source.parentFile, displayName)
+            if (SampleArchiveProvider.pretendsCaseChanges) File(source.parentFile, displayName)
+            else freeFile(source.parentFile!!, displayName)
         if (sameFile(renamed) == source) return idOf(renamed)
         check(source.renameTo(renamed)) { "Could not rename $documentId" }
+        check(!SampleArchiveProvider.failsAfterRenaming) { "Failed after renaming $documentId" }
         return idOf(renamed)
     }
 

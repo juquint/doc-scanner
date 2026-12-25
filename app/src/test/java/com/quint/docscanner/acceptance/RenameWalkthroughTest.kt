@@ -64,7 +64,7 @@ class RenameWalkthroughTest {
     @Test
     fun changingOnlyTheCase_renamesTheFileWhereTheStorageOnlyPretendsTo() {
         openArchiveWithLetter()
-        app.archive.ignoreCaseChanges()
+        app.archive.pretendCaseChanges()
         app.renameDocument("letter", "Letter")
         app.waitForText("Document renamed to Letter.pdf")
         assertLetterIsNow("Letter")
@@ -92,14 +92,35 @@ class RenameWalkthroughTest {
     @Test
     fun aCaseChangeThatCannotBeConfirmed_isReportedAndKeepsTheDetails() {
         openArchiveWithLetter()
-        app.archive.refuseRenaming {
-            app.archive.makeUnlistable("Insurance")
-            false
-        }
+        makeUnlistableOnceRenamed()
         app.renameDocument("letter", "Letter")
-        app.waitForTextPart("could not be read")
-        app.archive.makeReadable()
-        app.reloadArchive()
+        assertUnconfirmedAndThenListedAs("Letter")
+    }
+
+    @Test
+    fun aCaseChangeTheStorageOnlyPretendsAndThatCannotBeConfirmed_keepsTheDetails() {
+        openArchiveWithLetter()
+        app.archive.pretendCaseChanges()
+        makeUnlistableOnceRenamed()
+        app.renameDocument("letter", "Letter")
+        assertUnconfirmedAndThenListedAs("letter")
+    }
+
+    @Test
+    fun aCaseChangeWithAnOutdatedListing_isNotTakenForRefused() {
+        openArchiveWithLetter()
+        app.archive.makeListingOutdated("Insurance")
+        app.renameDocument("letter", "Letter")
+        assertUnconfirmedAndThenListedAs("Letter")
+    }
+
+    @Test
+    fun changingOnlyTheCase_renamesTheFileWhereTheStorageWronglyReportsFailures() {
+        openArchiveWithLetter()
+        app.archive.makeCaseInsensitive()
+        app.archive.failAfterRenaming()
+        app.renameDocument("letter", "Letter")
+        app.waitForText("Document renamed to Letter.pdf")
         assertLetterIsNow("Letter")
     }
 
@@ -147,6 +168,17 @@ class RenameWalkthroughTest {
         app.compose.onNodeWithText("PDF name").performTextReplacement("letter")
         app.compose.onNodeWithText("Save").performClick()
         app.waitForText("Document saved as letter.pdf")
+    }
+
+    private fun makeUnlistableOnceRenamed() = app.archive.refuseRenaming {
+        app.archive.makeUnlistable("Insurance")
+        false
+    }
+
+    private fun assertUnconfirmedAndThenListedAs(name: String) {
+        app.waitForTextPart("did not confirm the new name")
+        app.reloadArchive()
+        assertLetterIsNow(name)
     }
 
     private fun assertRefusedAndUnchanged(reason: String) {

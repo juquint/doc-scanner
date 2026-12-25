@@ -28,7 +28,8 @@ class SampleArchive(parent: File) {
         SampleArchiveProvider.directory = directory
         makeReadable()
         SampleArchiveProvider.ignoresCase = false
-        SampleArchiveProvider.numbersTakenNames = true
+        SampleArchiveProvider.pretendsCaseChanges = false
+        SampleArchiveProvider.failsAfterRenaming = false
         refuseRenaming { false }
         Robolectric.buildContentProvider(SampleArchiveProvider::class.java).create(
             ProviderInfo().apply {
@@ -82,9 +83,19 @@ class SampleArchive(parent: File) {
     }
 
     /** From now on the storage provider reports success when only the case changes, but changes nothing. */
-    fun ignoreCaseChanges() {
+    fun pretendCaseChanges() {
         makeCaseInsensitive()
-        SampleArchiveProvider.numbersTakenNames = false
+        SampleArchiveProvider.pretendsCaseChanges = true
+    }
+
+    /** From now on the storage provider reports a failure for each rename, after renaming the file. */
+    fun failAfterRenaming() {
+        SampleArchiveProvider.failsAfterRenaming = true
+    }
+
+    /** From now on the storage provider lists [folder] as it is now and is still loading. */
+    fun makeListingOutdated(folder: String) {
+        SampleArchiveProvider.outdatedListings[folder] = file(folder).listFiles().orEmpty().toList()
     }
 
     /** From now on the storage provider fails to rename to a name that [isRefused], by default to any. */
@@ -97,6 +108,7 @@ class SampleArchive(parent: File) {
         SampleArchiveProvider.isListingWaiting = false
         SampleArchiveProvider.unlistable.clear()
         SampleArchiveProvider.listedInPart.clear()
+        SampleArchiveProvider.outdatedListings.clear()
         SampleArchiveProvider.unqueryable.clear()
         SampleArchiveProvider.listingGate.countDown()
     }
