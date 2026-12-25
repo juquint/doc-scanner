@@ -491,16 +491,34 @@ class ArchiveViewModelTest {
             repository.root.value = mock(Uri::class.java)
             advanceUntilIdle()
             assertTrue(viewModel.uiState.archiveLoadFailed)
-            val before = repository.timesReconciled
+            repository.storedDetails += "content://medical/record"
 
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
             viewModel.savePendingScan("Letter", DocumentDetails(), suggestionSeen = false)
             advanceUntilIdle()
 
             assertEquals("Letter", repository.lastRequestedSaveName)
-            assertEquals(before, repository.timesReconciled)
+            assertEquals(setOf("content://medical/record"), repository.storedDetails)
             assertTrue(viewModel.uiState.archiveLoadFailed)
         }
+
+    @Test
+    fun `a selected folder that is not listed yet stays selected`() = runTest(mainDispatcherRule.dispatcher) {
+        val medical = ArchiveFolder("Medical")
+        repository.folders = listOf(insurance, medical)
+        val viewModel = viewModelWithDocument()
+        viewModel.selectFolder(medical)
+        advanceUntilIdle()
+        repository.foldersStillLoading += "Medical"
+
+        viewModel.beginEditDetails(viewModel.uiState.documents.single())
+        viewModel.updateDocumentDetails(DocumentDetails(kind = "Rechnung"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("Insurance"), viewModel.uiState.folders.map { it.name })
+        assertEquals("Medical", viewModel.uiState.selectedFolder?.name)
+        assertEquals("Medical", viewModel.uiState.searchFilter.folderName)
+    }
 
     /** Has loaded one document in "Insurance", besides any folders the archive already has. */
     private fun TestScope.viewModelWithDocument(): ArchiveViewModel {
@@ -921,7 +939,10 @@ class ArchiveViewModelTest {
         val documents = mutableMapOf<String, List<ArchiveDocument>>()
         var archiveUnreadable = false
         val unreadableFolders = mutableSetOf<String>()
-        var timesReconciled = 0
+        val foldersStillLoading = mutableSetOf<String>()
+
+        /** URIs of the documents that have stored details. */
+        val storedDetails = mutableSetOf<String>()
         var beforeListingDocuments: suspend () -> Unit = {}
         var beforeSaving: suspend () -> Unit = {}
         var saveFailure: Exception? = null
@@ -942,7 +963,7 @@ class ArchiveViewModelTest {
 
         override suspend fun listFolders(rootUri: Uri): Listing<ArchiveFolder> {
             if (archiveUnreadable) throw ArchiveException(R.string.cause_archive_not_read)
-            return Listing(folders)
+            return Listing(folders.filterNot { it.name in foldersStillLoading }, foldersStillLoading.isEmpty())
         }
 
         override suspend fun createFolder(rootUri: Uri, requestedName: String): ArchiveFolder {
@@ -972,7 +993,7 @@ class ArchiveViewModelTest {
             if (folder.name in unreadableFolders) {
                 throw ArchiveException(R.string.cause_folder_not_read, folder.name)
             }
-            return Listing(documents[folder.name].orEmpty())
+            return Listing(documents[folder.name].orEmpty(), isComplete = true)
         }
 
         override suspend fun savePdf(
@@ -1038,7 +1059,7 @@ class ArchiveViewModelTest {
             rootUri: Uri,
             existingDocumentUris: Set<String>
         ) {
-            timesReconciled++
+            storedDetails.retainAll(existingDocumentUris)
         }
     }
 }

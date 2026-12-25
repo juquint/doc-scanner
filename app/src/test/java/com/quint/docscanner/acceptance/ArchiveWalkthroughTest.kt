@@ -36,6 +36,18 @@ class ArchiveWalkthroughTest {
     }
 
     @Test
+    fun aFolderTheStorageNamesDifferently_getsTheNextScan() {
+        app.openSampleArchive()
+        app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
+        app.compose.onNodeWithText("New folder").performTextInput("Travel: 2026")
+        app.compose.onNodeWithContentDescription("Create folder").performClick()
+
+        app.waitForText("Folder 'Travel_ 2026' ready")
+        saveScanAs("Musterfunk", "Ticket", listOf("Notiz"))
+        assertEquals(setOf("Ticket.pdf"), app.archive.fileNames("Travel_ 2026"))
+    }
+
+    @Test
     fun renamingADocument_renamesTheFile() {
         app.openSampleArchive()
         app.compose.onNodeWithContentDescription("More options for Car policy.pdf").performClick()

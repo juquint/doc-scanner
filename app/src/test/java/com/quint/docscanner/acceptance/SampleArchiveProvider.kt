@@ -108,7 +108,8 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         mimeType: String,
         displayName: String
     ): String {
-        val created = File(existing(parentDocumentId), displayName)
+        // Android's own storage provider replaces such characters too.
+        val created = File(existing(parentDocumentId), displayName.replace(':', '_'))
         val success =
             if (mimeType == Document.MIME_TYPE_DIR) created.mkdir() else created.createNewFile()
         check(success) { "Could not create $displayName" }

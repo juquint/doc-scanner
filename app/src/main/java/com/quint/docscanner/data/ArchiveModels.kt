@@ -6,7 +6,7 @@ import com.quint.docscanner.R
 import java.time.LocalDate
 
 /** What the storage provider lists. If it is not complete, more entries follow on a later load. */
-data class Listing<T>(val entries: List<T>, val isComplete: Boolean = true)
+data class Listing<T>(val entries: List<T>, val isComplete: Boolean)
 
 data class ArchiveFolder(
     val name: String,

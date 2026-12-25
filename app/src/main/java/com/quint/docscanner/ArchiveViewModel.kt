@@ -17,6 +17,7 @@ import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.data.LearnedSenders
+import com.quint.docscanner.data.Listing
 import com.quint.docscanner.data.SenderSuggestion
 import com.quint.docscanner.data.suggestName
 import com.quint.docscanner.data.suggestSender
@@ -435,7 +436,7 @@ class ArchiveViewModel(
 
     private class LoadedArchive(
         val rootName: String?,
-        val folders: List<ArchiveFolder>,
+        val folders: Listing<ArchiveFolder>,
         val documents: List<ArchiveDocument>
     )
 
@@ -452,18 +453,21 @@ class ArchiveViewModel(
         if (folders.isComplete && listings.all { it.isComplete }) {
             repository.reconcileArchive(rootUri, documents.map { it.uri.toString() }.toSet())
         }
-        return LoadedArchive(rootName, folders.entries, documents)
+        return LoadedArchive(rootName, folders, documents)
     }
 
-    /** Keeps the selected folder and the folder filter if [archive] still has them. */
+    /** Keeps the selected folder and the folder filter unless they are gone from [archive]. */
     private fun ArchiveUiState.withArchive(archive: LoadedArchive) = copy(
         rootName = archive.rootName,
-        folders = archive.folders,
-        selectedFolder = archive.folders.find { it.name == selectedFolder?.name }
-            ?: archive.folders.firstOrNull(),
+        folders = archive.folders.entries,
+        selectedFolder = archive.folders.entries.find { it.name == selectedFolder?.name }
+            ?: selectedFolder?.takeUnless { archive.folders.isComplete }
+            ?: archive.folders.entries.firstOrNull(),
         documents = archive.documents,
         searchFilter = searchFilter.copy(
-            folderName = searchFilter.folderName?.takeIf { name -> archive.folders.any { it.name == name } }
+            folderName = searchFilter.folderName?.takeIf { name ->
+                !archive.folders.isComplete || archive.folders.entries.any { it.name == name }
+            }
         ),
         archiveLoadFailed = false
     )
