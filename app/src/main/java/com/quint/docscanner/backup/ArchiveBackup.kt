@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 
 /** The backup of the current archive, as the user sees it. */
 data class BackupStatus(
@@ -39,12 +40,25 @@ data class BackupStatus(
     val problem: BackupProblem?,
     val problemDetail: String?,
     /** What the backup location does not have yet. */
-    val outstanding: Set<OutstandingChange>
+    val outstanding: Set<OutstandingChange>,
+    /** Since when documents have been waiting without a successful run, as far as the app knows. */
+    val waitingSince: Long?
 ) {
     val waitingDocuments: Int get() = outstanding.count { it.documentId != null }
+
+    /** Whether the user has to be told that the backup has not worked for days. */
+    fun isStalled(now: Long) = waitingDocuments > 0 && waitingSince != null &&
+        now - waitingSince >= TimeUnit.DAYS.toMillis(DAYS_UNTIL_STALLED)
+
+    companion object {
+        const val DAYS_UNTIL_STALLED = 7L
+    }
 }
 
-/** A document, or the folders if [documentId] is null, in a [version] that is not backed up. */
+/**
+ * A document in a [version] that is not backed up. Without a [documentId], it stands for the folders or
+ * for the copy of a deleted document, which do not count as a waiting document.
+ */
 data class OutstandingChange(val documentId: Long?, val version: Any)
 
 interface BackupControl {
@@ -63,6 +77,9 @@ interface BackupControl {
 
     /** Called when something new is [BackupStatus.outstanding]. */
     suspend fun scheduleRun()
+
+    /** Called while documents are waiting. The first call counts until a run succeeds. */
+    suspend fun noteWaiting()
 
     /** Called when the user opens the app. Starts a run if the last one has left something undone. */
     suspend fun retryNow()
@@ -101,6 +118,9 @@ class ArchiveBackup(
         val copyOf = copies.associateBy { it.documentId }
         val waiting = documents.filterNot { copyOf[it.id]?.isUpToDateWith(it) == true }
             .map { OutstandingChange(it.id, it.version()) }
+        val known = documents.map { it.id }.toSet()
+        val deleted = copies.filter { it.documentId !in known && it.canGoToTrash }
+            .map { OutstandingChange(null, "deleted ${it.documentId}") }
         val colors = folders.signature()
         BackupStatus(
             locationName = location.name,
@@ -108,8 +128,9 @@ class ArchiveBackup(
             lastSuccessAt = location.lastSuccessAt,
             problem = BackupProblem.entries.find { it.name == location.problem },
             problemDetail = location.problemDetail,
-            outstanding = waiting.toSet() +
-                setOfNotNull(OutstandingChange(null, colors).takeIf { colors != location.savedFolderColors })
+            outstanding = waiting.toSet() + deleted +
+                setOfNotNull(OutstandingChange(null, colors).takeIf { colors != location.savedFolderColors }),
+            waitingSince = location.waitingSince
         )
     }
 
@@ -159,7 +180,7 @@ class ArchiveBackup(
                 name = name,
                 allowsMobileData = current?.allowsMobileData ?: false
             )
-            backupDao.startLocation(location, data?.documents.orEmpty().map { it.asCopyIn(uri) })
+            backupDao.startLocation(location, data?.documents.orEmpty().map { it.asCopyIn(uri) } + data?.trash.orEmpty().map { it.asCopyIn(uri) })
             current?.let { releaseUnlessUsed(it.locationUri.toUri()) }
         }
         // Another archive that the user has switched to meanwhile has a setting of its own.
@@ -188,6 +209,17 @@ class ArchiveBackup(
         previous = CopiedFile(path, size).takeIf { isOutdated }
     )
 
+    private fun TrashedDocument.asCopyIn(location: Uri) = BackedUpDocumentEntity(
+        locationUri = location.toString(),
+        documentId = id,
+        folderName = folder,
+        name = name,
+        sourceModifiedAt = null,
+        file = CopiedFile(path, size),
+        isComplete = false,
+        trashedAt = trashedAt
+    )
+
     override suspend fun removeLocation() = withContext(Dispatchers.IO) {
         val archive = archiveRootUri.first()?.toString() ?: return@withContext
         val location = backupDao.ownLocation(archive, identity) ?: return@withContext
@@ -207,6 +239,11 @@ class ArchiveBackup(
         val location = archiveRootUri.first()?.let { backupDao.ownLocation(it.toString(), identity) }
             ?: return@withContext
         scheduler.schedule(location.allowsMobileData)
+    }
+
+    override suspend fun noteWaiting() = withContext(Dispatchers.IO) {
+        val archive = archiveRootUri.first()?.toString() ?: return@withContext
+        backupDao.setWaitingSince(archive, System.currentTimeMillis())
     }
 
     override suspend fun retryNow() = withContext(Dispatchers.IO) {

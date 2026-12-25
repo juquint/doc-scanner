@@ -64,6 +64,8 @@
     <string name="backup_mobile_data_text">Otherwise only on Wi-Fi without a data limit</string>
     <string name="backup_remove_title">Remove backup location?</string>
     <string name="backup_remove_text">New documents will no longer be backed up. The copies already there stay.</string>
+    <string name="backup_stalled_title">No backup for at least 7 days</string>
+    <string name="backup_stalled_action">Open settings</string>
     <string name="backup_problem_detail">Technical cause: %1$s</string>
     <string name="backup_problem_not_reachable">The backup location cannot be reached right now. The app keeps trying.</string>
     <string name="backup_problem_not_writable">Not everything could be saved in the backup location. It may be full. The app keeps trying.</string>

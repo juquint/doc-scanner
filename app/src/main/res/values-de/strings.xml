@@ -60,6 +60,8 @@
     <string name="backup_mobile_data_text">Sonst nur in WLANs ohne Datenlimit</string>
     <string name="backup_remove_title">Backup-Ort entfernen?</string>
     <string name="backup_remove_text">Neue Dokumente werden dann nicht mehr gesichert. Die Kopien, die schon dort liegen, bleiben.</string>
+    <string name="backup_stalled_title">Seit mindestens 7 Tagen kein Backup</string>
+    <string name="backup_stalled_action">Einstellungen öffnen</string>
     <string name="backup_problem_detail">Technische Ursache: %1$s</string>
     <string name="backup_problem_not_reachable">Der Backup-Ort ist gerade nicht erreichbar. Die App versucht es weiter.</string>
     <string name="backup_problem_not_writable">Am Backup-Ort ließ sich nicht alles speichern. Vielleicht ist er voll. Die App versucht es weiter.</string>

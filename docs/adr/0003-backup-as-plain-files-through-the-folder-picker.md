@@ -14,4 +14,5 @@ The backup of an archive is a folder of ordinary PDFs plus one JSON file, `docsc
 - The JSON file names the phone and archive it belongs to. The phone's part is not transferred to a new phone, so a new phone never continues an old one's backup by accident.
 - We depend on how well a helper app implements Android's storage protocol. The app therefore writes each file under a temporary name, checks its size and then renames it.
 - The app deletes a file only while it still has the size the app has stored for it. A copy that someone has changed on the PC stays, and the app puts a new one beside it, such as `Car policy (2).pdf`. If the helper app reports no sizes, the app has to trust the path instead.
+- The copy of a document deleted on the phone goes to the folder `docscanner-trash` and is deleted after 30 days. The app copies it there and then deletes the original, although moving would be faster: a copy survives an interruption at any point, and helper apps differ in how they move.
 - Anyone who can open the backup location can read the documents.

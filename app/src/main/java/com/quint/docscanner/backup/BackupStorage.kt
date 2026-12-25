@@ -13,6 +13,7 @@ import kotlinx.coroutines.delay
 import org.json.JSONException
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.time.DateTimeException
 import java.time.Instant
@@ -105,6 +106,16 @@ internal class BackupStorage(
 
     /** The name of the folder for [requestedName], which is created if it is missing. */
     suspend fun ensureFolder(requestedName: String): String {
+        // A folder of the archive could be called like the trash.
+        if (requestedName.equals(TrashedDocument.FOLDER, ignoreCase = true)) {
+            return ensureFolder("$requestedName (2)")
+        }
+        return findOrCreateFolder(requestedName)
+    }
+
+    suspend fun ensureTrash(): String = findOrCreateFolder(TrashedDocument.FOLDER)
+
+    private suspend fun findOrCreateFolder(requestedName: String): String {
         val entries = entriesIn(ROOT)
         val existing = entries.filter { it.isDirectory }.let { folders ->
             folders.find { it.name == requestedName }
@@ -122,6 +133,11 @@ internal class BackupStorage(
         entriesIn(folderOf(path)).find { it.name == nameOf(path) && !it.isDirectory }
 
     suspend fun namesIn(folder: String): List<String> = entriesIn(folder).map { it.name }
+
+    suspend fun open(file: CopiedFile): InputStream {
+        val entry = find(file.path) ?: throw IOException("A copy is gone")
+        return resolver.openInputStream(entry.uri) ?: throw IOException("The storage provider did not open a copy")
+    }
 
     /** False if [file] has been changed since the app put it there, so that it must stay. */
     suspend fun deleteUnchanged(file: CopiedFile): Boolean {

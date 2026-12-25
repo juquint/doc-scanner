@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -34,6 +37,44 @@ class BackupActions(
     val onAllowMobileData: (Boolean) -> Unit,
     val onBackUpNow: () -> Unit
 )
+
+/** Tells the user where they will see it that the backup has not worked for days. */
+@Composable
+fun StalledBackupNotice(status: BackupStatus, onOpenSettings: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp)) {
+            Text(stringResource(R.string.backup_stalled_title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                waitingText(status.waitingDocuments),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+            status.problem?.let {
+                Text(stringResource(it.text), style = MaterialTheme.typography.bodyMedium)
+            }
+            TextButton(
+                onClick = onOpenSettings,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer),
+                modifier = Modifier.align(Alignment.End)
+            ) {
+                Text(stringResource(R.string.backup_stalled_action))
+            }
+        }
+    }
+}
+
+@Composable
+private fun waitingText(count: Int): String = when (count) {
+    0 -> stringResource(R.string.backup_waiting_none)
+    1 -> stringResource(R.string.backup_waiting_one, count)
+    else -> stringResource(R.string.backup_waiting_other, count)
+}
 
 /** Where the archive is backed up to and how far that is. */
 @Composable
@@ -99,13 +140,7 @@ private fun BackupState(status: BackupStatus, activity: BackupActivity?) {
                 status.lastSuccessAt?.let(dateFormats()::formatWithTime) ?: stringResource(R.string.backup_never)
             )
         )
-        SecondaryText(
-            when (val count = status.waitingDocuments) {
-                0 -> stringResource(R.string.backup_waiting_none)
-                1 -> stringResource(R.string.backup_waiting_one, count)
-                else -> stringResource(R.string.backup_waiting_other, count)
-            }
-        )
+        SecondaryText(waitingText(status.waitingDocuments))
         if (activity != null) ActivityState(activity, status.allowsMobileData)
         status.problem?.takeUnless { activity is BackupActivity.Running }?.let {
             Text(

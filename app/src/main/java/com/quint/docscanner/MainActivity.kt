@@ -113,6 +113,7 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.SCANNER
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.quint.docscanner.backup.ArchiveBackup
+import com.quint.docscanner.backup.BackupStatus
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
@@ -461,7 +462,9 @@ fun ArchiveScreen(
                         onOpenDocument = onOpenDocument,
                         onBeginRename = onBeginRename,
                         onBeginEditDetails = onBeginEditDetails,
-                        onRequestDelete = onRequestDelete
+                        onRequestDelete = onRequestDelete,
+                        stalledBackup = backup.status?.takeIf { backup.isStalled },
+                        onOpenSettings = { settingsOpen = true }
                     )
                     ArchiveDestination.FOLDERS -> FolderContent(
                         state = state,
@@ -614,7 +617,9 @@ private fun DocumentsContent(
     onOpenDocument: (ArchiveDocument) -> Unit,
     onBeginRename: (ArchiveDocument) -> Unit,
     onBeginEditDetails: (ArchiveDocument) -> Unit,
-    onRequestDelete: (ArchiveDocument) -> Unit
+    onRequestDelete: (ArchiveDocument) -> Unit,
+    stalledBackup: BackupStatus?,
+    onOpenSettings: () -> Unit
 ) {
     val visibleDocuments = filterAndSortDocuments(state.documents, filter)
     var dateFilterOpen by rememberSaveable { mutableStateOf(false) }
@@ -629,6 +634,9 @@ private fun DocumentsContent(
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        if (stalledBackup != null) {
+            item { StalledBackupNotice(stalledBackup, onOpenSettings) }
+        }
         item {
             OutlinedTextField(
                 value = filter.query,

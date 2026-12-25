@@ -23,8 +23,12 @@ data class BackupUiState(
     val activity: BackupActivity? = null,
     /** While a chosen location is being checked, which can take a while over a network. */
     val isChecking: Boolean = false,
-    val canChoose: Boolean = false
-)
+    val canChoose: Boolean = false,
+    /** When the user last opened the app. */
+    val now: Long = System.currentTimeMillis()
+) {
+    val isStalled: Boolean get() = status?.isStalled(now) == true
+}
 
 class BackupViewModel(
     private val backup: BackupControl,
@@ -49,12 +53,16 @@ class BackupViewModel(
                     // What only disappears has been backed up by a run.
                     val outstanding = status?.outstanding.orEmpty()
                     if (!known.containsAll(outstanding)) backup.scheduleRun()
+                    if (status != null && status.waitingDocuments > 0 && status.waitingSince == null) {
+                        backup.noteWaiting()
+                    }
                     known = outstanding
                 }
         }
     }
 
     fun appOpened() {
+        uiState = uiState.copy(now = System.currentTimeMillis())
         viewModelScope.launch {
             try {
                 backup.retryNow()

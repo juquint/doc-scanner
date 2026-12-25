@@ -22,7 +22,9 @@ data class BackupLocationEntity(
     /** The technical cause of [problem], if there is one. */
     val problemDetail: String? = null,
     /** The folder colours in the last saved data file, to notice when they change. */
-    val savedFolderColors: String? = null
+    val savedFolderColors: String? = null,
+    /** Since when documents have been waiting without a successful run. Null if none are known to. */
+    val waitingSince: Long? = null
 )
 
 /**
@@ -50,8 +52,18 @@ data class BackedUpDocumentEntity(
     @Embedded(prefix = "previous_")
     val previous: CopiedFile? = null,
     /** `updatedAt` of the document when its details were last saved in the data file. */
-    val savedDetailsAt: Long? = null
+    val savedDetailsAt: Long? = null,
+    /**
+     * When the document was found deleted on the phone and its copy was to go to the trash. [file] is
+     * in the trash then, and [previous] where the copy was before.
+     */
+    val trashedAt: Long? = null
 ) {
+    val isInTrash get() = isComplete && trashedAt != null
+
+    /** Whether there is something of a document that no longer exists to move to the trash. */
+    val canGoToTrash get() = !isInTrash && (file != null || previous != null)
+
     /** Whether the PDF of [document] is in the backup location under its current name. */
     fun holdsFileOf(document: DocumentMetadataEntity) = isComplete &&
         folderName == document.folderName &&

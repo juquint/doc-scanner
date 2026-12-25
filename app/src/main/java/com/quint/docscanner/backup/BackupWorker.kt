@@ -29,12 +29,21 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
             if (stopReason == WorkInfo.STOP_REASON_TIMEOUT) withContext(NonCancellable) { runner.reportTimeout() }
             throw error
         }
+        runner.nextExpiry()?.let { WorkManagerBackupScheduler(applicationContext).scheduleCleanup(it) }
         return if (isDone) Result.success() else Result.retry()
     }
 
     companion object {
         const val NUMBER = "number"
         const val TOTAL = "total"
+    }
+}
+
+/** Plans a run when a copy has been in the trash for long enough, even if nothing else has changed. */
+class TrashCleanupWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        ArchiveBackup(applicationContext).scheduleRun()
+        return Result.success()
     }
 }
 
@@ -107,6 +116,15 @@ class WorkManagerBackupScheduler(context: Context) : BackupScheduler {
 
     override suspend fun restart(allowsMobileData: Boolean) = enqueue(allowsMobileData, ExistingWorkPolicy.REPLACE)
 
+    /** Replaces the last plan. The run at that time makes the next one. */
+    fun scheduleCleanup(at: Long) {
+        val delay = maxOf(at - System.currentTimeMillis(), MIN_CLEANUP_DELAY_MILLIS)
+        val request = OneTimeWorkRequestBuilder<TrashCleanupWorker>()
+            .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+            .build()
+        workManager.enqueueUniqueWork(CLEANUP_NAME, ExistingWorkPolicy.REPLACE, request)
+    }
+
     private suspend fun unfinishedWork(): List<WorkInfo> =
         workManager.getWorkInfosForUniqueWorkFlow(NAME).first().filterNot { it.state.isFinished }
 
@@ -129,6 +147,10 @@ class WorkManagerBackupScheduler(context: Context) : BackupScheduler {
 
     companion object {
         const val NAME = "backup"
+        const val CLEANUP_NAME = "backup-trash"
+
+        /** For a copy that could not be deleted when it was due. */
+        private val MIN_CLEANUP_DELAY_MILLIS = TimeUnit.DAYS.toMillis(1)
         private const val RETRY_MINUTES = 5L
     }
 }
