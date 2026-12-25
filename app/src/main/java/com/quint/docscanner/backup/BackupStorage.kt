@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import com.quint.docscanner.data.CopiedFile
 import com.quint.docscanner.data.ListedEntry
 import com.quint.docscanner.data.entryAt
 import com.quint.docscanner.data.listEntriesIn
@@ -65,7 +66,7 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
     }
 
     suspend fun writeData(data: BackupData, savedAt: Instant) {
-        val written = write(BackupData.FILE_NAME, replaces = listOf(BackupData.FILE_NAME)) { output ->
+        val written = write(BackupData.FILE_NAME, beforeNaming = { delete(BackupData.FILE_NAME) }) { output ->
             data.toJson(savedAt).toByteArray().let { output.write(it); it.size.toLong() }
         }
         if (written.name != BackupData.FILE_NAME) throw IOException("The data file got another name")
@@ -91,8 +92,16 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
 
     suspend fun namesIn(folder: String): List<String> = entriesIn(folder).map { it.name }
 
-    /** Does nothing if the file is already gone. */
-    suspend fun delete(path: String) {
+    /** False if [file] has been changed since the app put it there, so that it must stay. */
+    suspend fun deleteUnchanged(file: CopiedFile): Boolean {
+        // Asked for anew, because the listing can be minutes old.
+        val size = find(file.path)?.let { resolver.entryAt(it.uri).size }
+        if (size != null && size != file.size) return false
+        delete(file.path)
+        return true
+    }
+
+    private suspend fun delete(path: String) {
         val entry = find(path) ?: return
         if (!DocumentsContract.deleteDocument(resolver, entry.uri)) throw IOException("Could not delete a file")
         entriesIn(folderOf(path)) -= entry
@@ -100,21 +109,23 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
 
     /**
      * Writes a file that appears under its name only once it is whole. [write] returns how many bytes
-     * it has written. When all of it has arrived, the files in [replaces] are deleted and
-     * [beforeNaming] is called. Until then nothing but the unfinished file is touched.
+     * it has written. When all of it has arrived, [replaces] is deleted and [beforeNaming] is called.
+     * Until then nothing but the unfinished file is touched.
      */
     suspend fun write(
         path: String,
-        replaces: List<String> = emptyList(),
+        replaces: CopiedFile? = null,
         beforeNaming: suspend (size: Long) -> Unit = {},
         write: suspend (OutputStream) -> Long
     ): ListedEntry {
         val folder = folderOf(path)
         val entries = entriesIn(folder)
         val folderUri = if (folder == ROOT) root else entriesIn(ROOT).first { it.isDirectory && it.name == folder }.uri
-        delete(path + UNFINISHED)
 
-        val unfinished = create(folderUri, UNFINISHED_MIME_TYPE, nameOf(path) + UNFINISHED)
+        val unfinishedPath = unfinishedPath(path)
+        delete(unfinishedPath)
+
+        val unfinished = create(folderUri, UNFINISHED_MIME_TYPE, nameOf(unfinishedPath))
         val size = try {
             resolver.openOutputStream(unfinished).use { output ->
                 output ?: throw IOException("The storage provider did not open the new file")
@@ -128,7 +139,7 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
             runCatching { DocumentsContract.deleteDocument(resolver, unfinished) }
             throw error
         }
-        replaces.forEach { delete(it) }
+        if (replaces != null && !deleteUnchanged(replaces)) throw IOException("The old copy has just been changed")
         beforeNaming(size)
         val finished = resolver.entryAt(rename(unfinished, nameOf(path)))
         entries += finished
@@ -223,6 +234,11 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
 
         /** Unlike the type of a PDF, this one does not make providers add an extension. */
         private const val UNFINISHED_MIME_TYPE = "application/octet-stream"
+
+        /** Not made of the whole name, which may already be as long as the file system allows. */
+        fun unfinishedPath(path: String): String =
+            if (path == BackupData.FILE_NAME) path + UNFINISHED
+            else "${folderOf(path)}/${nameOf(path).hashCode().toHexString()}$UNFINISHED"
 
         fun folderOf(path: String) = path.substringBeforeLast('/', ROOT)
         fun nameOf(path: String) = path.substringAfterLast('/')

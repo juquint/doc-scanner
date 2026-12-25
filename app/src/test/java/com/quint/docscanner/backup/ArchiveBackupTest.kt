@@ -132,7 +132,7 @@ class ArchiveBackupTest {
     fun whatAStoppedAppLeftBehind_isReplaced() = runBlocking {
         backup.chooseLocation(location.uri)
         location.file("Insurance").mkdir()
-        location.file("Insurance/Car policy.pdf${BackupStorage.UNFINISHED}").writeText("%PDF half")
+        location.file(BackupStorage.unfinishedPath("Insurance/Car policy.pdf")).writeText("%PDF half")
 
         assertTrue(run())
 
@@ -165,6 +165,51 @@ class ArchiveBackupTest {
             "Insurance/Car policy (2).pdf",
             location.data().documents.single { it.name == "Car policy.pdf" }.path
         )
+    }
+
+    @Test
+    fun aCopyChangedDuringARun_stays() = runBlocking {
+        backUpEverything()
+        repository.renameDocument(archive.uri, ArchiveFolder("Insurance"), document("Car policy"), "Car")
+        archive.file("Insurance/Home contents.pdf").writeText("%PDF a new version")
+        document("Home contents")
+        // Both are old copies that this run is about to delete.
+        val changed = listOf("Insurance/Car policy.pdf", "Insurance/Home contents.pdf")
+        location.storage.onWrite = { changed.forEach { location.file(it).writeText("with my notes") } }
+        run()
+        location.storage.onWrite = {}
+
+        assertTrue(run())
+
+        changed.forEach { assertEquals("with my notes", location.file(it).readText()) }
+        assertEquals("%PDF a new version", location.file("Insurance/Home contents (2).pdf").readText())
+        assertEquals(ARCHIVED_FILES + "Insurance/Car.pdf" + "Insurance/Home contents (2).pdf", location.files())
+        assertUpToDate()
+    }
+
+    @Test
+    fun anOldCopyThatIsStillOpen_isDeletedLater() = runBlocking {
+        backUpEverything()
+        repository.renameDocument(archive.uri, ArchiveFolder("Insurance"), document("Car policy"), "Car")
+        location.storage.undeletable += "Insurance/Car policy.pdf"
+        assertTrue(run())
+        assertEquals(ARCHIVED_FILES + "Insurance/Car.pdf", location.files())
+        assertUpToDate()
+
+        location.storage.undeletable.clear()
+        assertTrue(run())
+        assertEquals(ARCHIVED_FILES - "Insurance/Car policy.pdf" + "Insurance/Car.pdf", location.files())
+    }
+
+    @Test
+    fun aDocumentWithAVeryLongName_isBackedUp() = runBlocking {
+        backUpEverything()
+        val name = "n".repeat(250)
+        saveScan(name)
+
+        assertTrue(run())
+
+        assertTrue(location.file("Insurance/$name.pdf").exists())
     }
 
     @Test
@@ -495,7 +540,7 @@ class ArchiveBackupTest {
     fun aLeftoverThatCannotBeDeleted_holdsUpOnlyItsDocument() = runBlocking {
         backup.chooseLocation(location.uri)
         location.file("Insurance").mkdir()
-        val leftover = "Insurance/Car policy.pdf${BackupStorage.UNFINISHED}"
+        val leftover = BackupStorage.unfinishedPath("Insurance/Car policy.pdf")
         location.file(leftover).writeText("%PDF half")
         location.storage.undeletable += leftover
 

@@ -101,6 +101,11 @@ class BackupRunner(context: Context) {
             findCopies()
             // Before the first PDF, so that no other phone takes the folder for an empty one.
             if (savedData == null) saveData(folders, documents)
+            if (copies.values.any { it.isComplete && it.previous != null }) {
+                // The last run was interrupted before it could do this.
+                saveData(folders, documents)
+                deletePreviousCopies()
+            }
 
             var problem: BackupProblem? = null
             var uploads = 0
@@ -159,8 +164,8 @@ class BackupRunner(context: Context) {
         }
 
         /**
-         * Fills [copies] with what is really there. From then on, a complete copy and each previous one
-         * is the app's own file, and an incomplete one has no [BackedUpDocumentEntity.file].
+         * Fills [copies] with what is really there: a complete copy and each previous one is the app's
+         * own file, and an incomplete one has no [BackedUpDocumentEntity.file].
          */
         private suspend fun findCopies() {
             backupDao.documents(location.locationUri).forEach { stored ->
@@ -182,12 +187,14 @@ class BackupRunner(context: Context) {
         private suspend fun upload(document: DocumentMetadataEntity) {
             open(document).use { source ->
                 val existing = copies[document.id]
+                if (existing?.file != null && existing.previous != null) {
+                    throw IOException("An older copy could not be deleted yet")
+                }
                 // The good copy that the new one replaces. It stays until the data file names the new one.
                 val previous = existing?.file ?: existing?.previous
                 val path = choosePath(document, previous)
                 // The two cannot be there at once. A file system may ignore case.
                 val makesRoom = previous?.path.equals(path, ignoreCase = true)
-                val older = existing?.previous?.takeIf { it != previous }
                 var copy = BackedUpDocumentEntity(
                     locationUri = location.locationUri,
                     documentId = document.id,
@@ -201,7 +208,7 @@ class BackupRunner(context: Context) {
                 var size = 0L
                 val file = storage.write(
                     path,
-                    replaces = listOfNotNull(older, previous.takeIf { makesRoom }).map { it.path },
+                    replaces = previous.takeIf { makesRoom },
                     beforeNaming = {
                         size = it
                         // If the app is stopped from here on, the next run finds the file.
@@ -225,7 +232,7 @@ class BackupRunner(context: Context) {
         /** Avoids the user's own files and other documents' copies, but may be that of [previous]. */
         private suspend fun choosePath(document: DocumentMetadataEntity, previous: CopiedFile?): String {
             val folder = copies.values.filter { it.folderName == document.folderName }
-                .firstNotNullOfOrNull { it.file ?: it.previous }
+                .firstNotNullOfOrNull { it.file }
                 ?.let { folderOf(it.path) }
                 .let { storage.ensureFolder(it ?: document.folderName) }
             val present = storage.namesIn(folder).filterNot { "$folder/$it" == previous?.path }
@@ -274,12 +281,21 @@ class BackupRunner(context: Context) {
             )
         }
 
-        /** Only after the data file names the new copies, so that it never points to a missing one. */
+        /**
+         * Only after the data file names the new copies, so that it never points to a missing one. A
+         * file that cannot be deleted, perhaps because it is open on a PC, waits for the next run.
+         */
         private suspend fun deletePreviousCopies() {
             copies.values.filter { it.isComplete }.forEach { copy ->
                 val previous = copy.previous ?: return@forEach
-                storage.delete(previous.path)
-                putCopy(copy.copy(previous = null))
+                try {
+                    storage.deleteUnchanged(previous)
+                    putCopy(copy.copy(previous = null))
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.w(TAG, "Could not delete an old copy: ${error.javaClass.simpleName}")
+                }
             }
         }
     }

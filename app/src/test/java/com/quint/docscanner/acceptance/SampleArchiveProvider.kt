@@ -64,7 +64,7 @@ class SampleArchiveProvider : ContentProvider() {
         const val ROOT_ID = "root"
         private val storages = mutableMapOf<String, SampleStorage>()
 
-        /** Ends the name on disk of such a second folder, which a directory cannot hold otherwise. */
+        /** Ends the name on disk of a second folder with the same name, which a directory cannot hold otherwise. */
         const val DUPLICATE_SUFFIX = "~2"
 
         /** Serves [storage] under [authority] until the test ends. */
@@ -104,6 +104,10 @@ class SampleStorage(val directory: File) {
     /** How many more files can be opened for writing before the location is lost, or null. */
     @Volatile
     var writesLeft: Int? = null
+
+    /** Called whenever a file is opened for writing. */
+    @Volatile
+    var onWrite: () -> Unit = {}
 
     /** Ids of files that cannot be deleted. */
     val undeletable = mutableSetOf<String>()
@@ -185,13 +189,14 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         val isWrite = 'w' in mode
         if (isWrite) {
             storage.writes++
+            storage.onWrite()
             storage.writesLeft?.let { left ->
                 if (left == 0) storage.isUnreachable = true
                 failIf(left == 0)
                 storage.writesLeft = left - 1
             }
         }
-        val target = if (isWrite && (storage.losesWrites || storage.losesPdfs && ".pdf" in file.name)) File("/dev/null") else file
+        val target = if (isWrite && (storage.losesWrites || storage.losesPdfs && ".json" !in file.name)) File("/dev/null") else file
         return ParcelFileDescriptor.open(target, ParcelFileDescriptor.parseMode(mode))
     }
 
@@ -246,7 +251,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
     }
 
     private fun reportedSize(file: File): Long {
-        val step = storage.arrivingBytes.takeIf { file.name.endsWith(".pdf" + BackupStorage.UNFINISHED) } ?: return file.length()
+        val step = storage.arrivingBytes.takeIf { file.name.endsWith(BackupStorage.UNFINISHED) && ".json" !in file.name } ?: return file.length()
         return minOf(file.length(), storage.arrived.merge(file.path, step, Long::plus)!!)
     }
 

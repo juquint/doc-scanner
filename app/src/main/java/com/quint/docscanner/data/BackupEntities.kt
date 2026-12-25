@@ -62,7 +62,8 @@ data class BackedUpDocumentEntity(
 
 /**
  * A PDF that the app has put in a backup location. A file with another size at [path] is not the
- * app's: the user has changed it or put it there, so it must stay.
+ * app's: the user has changed it or put it there, so it must stay. If the storage provider reports
+ * no sizes, the app has to trust the path.
  */
 data class CopiedFile(
     /** Relative to the backup location. It can differ from the document's folder and name. */

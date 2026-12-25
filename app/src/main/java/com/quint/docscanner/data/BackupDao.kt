@@ -69,7 +69,7 @@ interface BackupDao {
     @Transaction
     suspend fun startLocation(location: BackupLocationEntity, listed: List<BackedUpDocumentEntity>) {
         doubtDocuments(location.locationUri)
-        // The rows are at least as recent as the data file.
+        // The rows also know the copies of an interrupted run, which the data file does not name yet.
         addMissingDocuments(listed)
         putLocation(location)
     }
