@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.quint.docscanner.R
+import com.quint.docscanner.data.FolderColor
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -47,6 +48,33 @@ class ArchiveWalkthroughTest {
         app.waitForText("Folder 'Travel_ 2026' ready")
         saveScanAs("Musterfunk", "Ticket", listOf("Notiz"))
         assertEquals(setOf("Ticket.pdf"), app.archive.fileNames("Travel_ 2026"))
+    }
+
+    @Test
+    fun aFolderNamedLikeOneDeletedOutsideTheApp_getsTheDefaultColour() {
+        app.openSampleArchive()
+        app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
+        app.screenshot("folder-before-deletion")
+        app.archive.file("Medical").deleteRecursively()
+
+        app.compose.onNodeWithText("New folder").performTextInput("Medical")
+        app.compose.onNodeWithContentDescription("Create folder").performClick()
+
+        app.waitForText("Folder 'Medical' ready")
+        app.screenshot("folder-created-again")
+        assertEquals(FolderColor.BLUE, app.folderColor("Medical"))
+    }
+
+    @Test
+    fun creatingAFolderThatExists_keepsItsColour() {
+        app.openSampleArchive()
+        app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
+        app.compose.onNodeWithText("New folder").performTextInput("Medical")
+        app.compose.onNodeWithContentDescription("Create folder").performClick()
+
+        app.waitForText("Folder 'Medical' ready")
+        app.screenshot("folder-exists")
+        assertEquals(FolderColor.GREEN, app.folderColor("Medical"))
     }
 
     @Test

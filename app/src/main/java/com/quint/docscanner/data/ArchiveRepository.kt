@@ -75,7 +75,12 @@ class ArchiveRepository(
             val created = root(rootUri).createDirectory(name)
                 ?: throw ArchiveException(R.string.cause_folder_not_created)
             // The storage provider may have replaced characters it does not allow.
-            ArchiveFolder(created.name ?: name)
+            val folder = ArchiveFolder(created.name ?: name)
+            // A folder deleted outside the app may have left its colour under this name.
+            folderMetadataDao.upsert(
+                FolderMetadataEntity(rootUri.toString(), folder.name, folder.color.name)
+            )
+            folder
         }
 
     override suspend fun updateFolderColor(
