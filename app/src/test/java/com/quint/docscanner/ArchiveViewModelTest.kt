@@ -10,6 +10,7 @@ import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.data.LearnedSenders
+import com.quint.docscanner.data.Listing
 import com.quint.docscanner.data.SenderSuggestion
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.RecognizedDocument
@@ -939,9 +940,9 @@ class ArchiveViewModelTest {
 
         override suspend fun rootName(rootUri: Uri) = "My archive"
 
-        override suspend fun listFolders(rootUri: Uri): List<ArchiveFolder> {
+        override suspend fun listFolders(rootUri: Uri): Listing<ArchiveFolder> {
             if (archiveUnreadable) throw ArchiveException(R.string.cause_archive_not_read)
-            return folders
+            return Listing(folders)
         }
 
         override suspend fun createFolder(rootUri: Uri, requestedName: String): ArchiveFolder {
@@ -963,7 +964,7 @@ class ArchiveViewModelTest {
         override suspend fun listDocuments(
             rootUri: Uri,
             folder: ArchiveFolder
-        ): List<ArchiveDocument> {
+        ): Listing<ArchiveDocument> {
             beforeListingDocuments()
             if (folders.none { it.name == folder.name }) {
                 throw ArchiveException(R.string.cause_folder_gone, folder.name)
@@ -971,7 +972,7 @@ class ArchiveViewModelTest {
             if (folder.name in unreadableFolders) {
                 throw ArchiveException(R.string.cause_folder_not_read, folder.name)
             }
-            return documents[folder.name].orEmpty()
+            return Listing(documents[folder.name].orEmpty())
         }
 
         override suspend fun savePdf(

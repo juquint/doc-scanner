@@ -9,10 +9,10 @@ interface ArchiveDataSource {
     suspend fun selectArchiveRoot(uri: Uri)
     /** Null if the storage provider does not name the archive. */
     suspend fun rootName(rootUri: Uri): String?
-    suspend fun listFolders(rootUri: Uri): List<ArchiveFolder>
+    suspend fun listFolders(rootUri: Uri): Listing<ArchiveFolder>
     suspend fun createFolder(rootUri: Uri, requestedName: String): ArchiveFolder
     suspend fun updateFolderColor(rootUri: Uri, folder: ArchiveFolder, color: FolderColor)
-    suspend fun listDocuments(rootUri: Uri, folder: ArchiveFolder): List<ArchiveDocument>
+    suspend fun listDocuments(rootUri: Uri, folder: ArchiveFolder): Listing<ArchiveDocument>
     suspend fun savePdf(
         sourceUri: Uri,
         rootUri: Uri,
@@ -41,5 +41,6 @@ interface ArchiveDataSource {
         details: DocumentDetails
     )
 
+    /** Deletes the details of all other documents, so call it only if every [Listing] was complete. */
     suspend fun reconcileArchive(rootUri: Uri, existingDocumentUris: Set<String>)
 }

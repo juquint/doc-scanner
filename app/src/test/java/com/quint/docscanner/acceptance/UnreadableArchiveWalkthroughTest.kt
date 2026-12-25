@@ -53,6 +53,34 @@ class UnreadableArchiveWalkthroughTest {
     }
 
     @Test
+    fun aFolderThatIsStillLoading_showsWhatIsThereAndKeepsAllDetails() {
+        app.archive.makeStillLoading("Insurance")
+        app.pickSampleArchive(R.string.setup_choose)
+        app.waitForText("Home contents")
+        assertEquals(4, app.documentNames().size)
+
+        loadAgainInFull()
+        assertDatesKept()
+    }
+
+    @Test
+    fun anArchiveThatIsStillLoading_showsWhatIsThereAndKeepsAllDetails() {
+        app.archive.makeStillLoading()
+        app.pickSampleArchive(R.string.setup_choose)
+        app.waitForText("Tax return 2024")
+        assertEquals(2, app.documentNames().size)
+
+        loadAgainInFull()
+        assertDatesKept()
+    }
+
+    private fun loadAgainInFull() {
+        app.archive.makeReadable()
+        app.pickSampleArchive(R.string.change_archive_location)
+        app.compose.waitUntil(10_000) { app.documentNames().size == 5 }
+    }
+
+    @Test
     @Config(qualifiers = "+de-rDE")
     fun inGerman_theMessageIsGerman() {
         app.archive.makeUnlistable("Insurance")

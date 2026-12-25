@@ -10,7 +10,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
-import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.DocumentsProvider
 import java.io.File
@@ -63,8 +62,8 @@ class SampleArchiveProvider : ContentProvider() {
         /** Ids of folders whose content cannot be listed. The folders themselves can be queried. */
         val unlistable = mutableSetOf<String>()
 
-        /** Ids of folders whose listing stops after one document and carries an error. */
-        val listedInPart = mutableSetOf<String>()
+        /** Ids of folders whose listing stops after one entry, with the extras that say why. */
+        val listedInPart = mutableMapOf<String, Bundle>()
 
         /** Ids of folders and documents that cannot be queried one by one. */
         val unqueryable = mutableSetOf<String>()
@@ -90,12 +89,10 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         sortOrder: String?
     ): Cursor = MatrixCursor(projection ?: COLUMNS).apply {
         failIf(parentDocumentId in SampleArchiveProvider.unlistable)
-        val inPart = parentDocumentId in SampleArchiveProvider.listedInPart
-        if (inPart) {
-            extras = Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, "Connection lost") }
-        }
+        val whyInPart = SampleArchiveProvider.listedInPart[parentDocumentId]
+        whyInPart?.let { extras = it }
         existing(parentDocumentId).listFiles().orEmpty().sortedDescending()
-            .take(if (inPart) 1 else Int.MAX_VALUE)
+            .take(if (whyInPart != null) 1 else Int.MAX_VALUE)
             .forEach { addDocument(it) }
     }
 

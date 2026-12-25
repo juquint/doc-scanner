@@ -446,11 +446,13 @@ class ArchiveViewModel(
     private suspend fun readArchive(rootUri: Uri): LoadedArchive {
         val folders = repository.listFolders(rootUri)
         val rootName = repository.rootName(rootUri)
-        val documents = folders
-            .flatMap { folder -> repository.listDocuments(rootUri, folder) }
-            .sortedByDescending(ArchiveDocument::lastModified)
-        repository.reconcileArchive(rootUri, documents.map { it.uri.toString() }.toSet())
-        return LoadedArchive(rootName, folders, documents)
+        val listings = folders.entries.map { folder -> repository.listDocuments(rootUri, folder) }
+        val documents = listings.flatMap { it.entries }.sortedByDescending(ArchiveDocument::lastModified)
+        // While the storage provider is still loading, a missing document need not be deleted.
+        if (folders.isComplete && listings.all { it.isComplete }) {
+            repository.reconcileArchive(rootUri, documents.map { it.uri.toString() }.toSet())
+        }
+        return LoadedArchive(rootName, folders.entries, documents)
     }
 
     /** Keeps the selected folder and the folder filter if [archive] still has them. */

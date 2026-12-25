@@ -22,9 +22,9 @@ internal data class ListedDocument(
  *
  * `DocumentFile.listFiles()` returns an empty or shortened list when the query fails, and its
  * entries lose their name and type when a later query fails. This throws instead, so that a
- * document missing from the result is really gone.
+ * document missing from a complete listing is really gone.
  */
-internal fun ContentResolver.listDocumentsIn(folder: Uri): List<ListedDocument> {
+internal fun ContentResolver.listDocumentsIn(folder: Uri): Listing<ListedDocument> {
     val children = DocumentsContract.buildChildDocumentsUriUsingTree(
         folder,
         DocumentsContract.getDocumentId(folder)
@@ -33,7 +33,7 @@ internal fun ContentResolver.listDocumentsIn(folder: Uri): List<ListedDocument> 
         ?: throw IOException("The storage provider returned no listing")
     return cursor.use {
         cursor.extras?.getString(DocumentsContract.EXTRA_ERROR)?.let { throw IOException(it) }
-        buildList {
+        val documents = buildList {
             while (cursor.moveToNext()) {
                 val id = cursor.getString(0)
                 val name = cursor.getString(1)
@@ -51,6 +51,8 @@ internal fun ContentResolver.listDocumentsIn(folder: Uri): List<ListedDocument> 
                 )
             }
         }
+        val isLoading = cursor.extras?.getBoolean(DocumentsContract.EXTRA_LOADING) == true
+        Listing(documents, isComplete = !isLoading)
     }
 }
 

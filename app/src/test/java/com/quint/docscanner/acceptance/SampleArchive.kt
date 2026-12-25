@@ -2,6 +2,7 @@ package com.quint.docscanner.acceptance
 
 import android.content.pm.ProviderInfo
 import android.net.Uri
+import android.os.Bundle
 import android.provider.DocumentsContract
 import androidx.test.core.app.ApplicationProvider
 import com.quint.docscanner.data.ArchiveDatabase
@@ -46,7 +47,14 @@ class SampleArchive(parent: File) {
 
     /** From now on the storage provider lists one document of [folder] and an error. */
     fun makeListedInPart(folder: String) {
-        SampleArchiveProvider.listedInPart += folder
+        SampleArchiveProvider.listedInPart[folder] =
+            Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, "Connection lost") }
+    }
+
+    /** From now on the storage provider lists one entry of [folder] or the archive and is still loading. */
+    fun makeStillLoading(folder: String = SampleArchiveProvider.ROOT_ID) {
+        SampleArchiveProvider.listedInPart[folder] =
+            Bundle().apply { putBoolean(DocumentsContract.EXTRA_LOADING, true) }
     }
 
     /** From now on the storage provider fails when asked about just the folder or document at [path]. */
