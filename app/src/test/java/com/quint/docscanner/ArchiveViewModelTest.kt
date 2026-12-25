@@ -705,6 +705,55 @@ class ArchiveViewModelTest {
     }
 
     @Test
+    fun `search and folder changes made while the archive is loading stay`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.folders = listOf(insurance, taxes)
+            val viewModel = viewModelWithDocument()
+            val documentsRead = CompletableDeferred<Unit>()
+            repository.beforeListingDocuments = { documentsRead.await() }
+            val dateFilter = DocumentDateFilter(
+                DocumentDateField.CREATED_AT,
+                LocalDate.of(2025, 6, 1),
+                LocalDate.of(2025, 7, 1)
+            )
+
+            viewModel.selectArchiveRoot(rootUri)
+            advanceUntilIdle()
+            viewModel.selectFolder(taxes)
+            viewModel.updateSearchQuery("policy")
+            viewModel.updateSortOrder(DocumentSortOrder.NAME_ASCENDING)
+            viewModel.updateDateFilter(dateFilter)
+            assertTrue(viewModel.uiState.isLoading)
+            documentsRead.complete(Unit)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.isLoading)
+            assertEquals(taxes, viewModel.uiState.selectedFolder)
+            assertEquals(
+                DocumentSearchFilter("policy", "Taxes", dateFilter, DocumentSortOrder.NAME_ASCENDING),
+                viewModel.uiState.searchFilter
+            )
+        }
+
+    @Test
+    fun `a folder chosen while loading is dropped if it is gone`() = runTest(mainDispatcherRule.dispatcher) {
+        repository.folders = listOf(insurance, taxes)
+        val viewModel = viewModelWithDocument()
+        val documentsRead = CompletableDeferred<Unit>()
+        repository.beforeListingDocuments = { documentsRead.await() }
+        repository.folders = listOf(insurance)
+
+        viewModel.selectArchiveRoot(rootUri)
+        advanceUntilIdle()
+        viewModel.selectFolder(taxes)
+        documentsRead.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(insurance, viewModel.uiState.selectedFolder)
+        assertNull(viewModel.uiState.searchFilter.folderName)
+    }
+
+    @Test
     fun `search filter changes are stored in view model state`() =
         runTest(mainDispatcherRule.dispatcher) {
             val viewModel = viewModel()

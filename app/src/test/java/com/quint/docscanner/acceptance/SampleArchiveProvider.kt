@@ -14,6 +14,8 @@ import android.provider.DocumentsContract.Document
 import android.provider.DocumentsProvider
 import java.io.File
 import java.io.FileNotFoundException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Serves a directory on disk through Android's document storage protocol, in place of the storage
@@ -65,6 +67,10 @@ class SampleArchiveProvider : ContentProvider() {
         /** Ids of folders whose listing stops after one entry, with the extras that say why. */
         val listedInPart = mutableMapOf<String, Bundle>()
 
+        /** Every listing waits for it. Open unless a test closes it. */
+        @Volatile
+        var listingGate = CountDownLatch(0)
+
         /** Ids of folders and documents that cannot be queried one by one. */
         val unqueryable = mutableSetOf<String>()
     }
@@ -88,6 +94,7 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         projection: Array<out String>?,
         sortOrder: String?
     ): Cursor = MatrixCursor(projection ?: COLUMNS).apply {
+        SampleArchiveProvider.listingGate.await(30, TimeUnit.SECONDS)
         failIf(parentDocumentId in SampleArchiveProvider.unlistable)
         val whyInPart = SampleArchiveProvider.listedInPart[parentDocumentId]
         whyInPart?.let { extras = it }

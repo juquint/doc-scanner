@@ -7,12 +7,14 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.quint.docscanner.R
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -45,6 +47,24 @@ class ArchiveWalkthroughTest {
         app.waitForText("Folder 'Travel_ 2026' ready")
         saveScanAs("Musterfunk", "Ticket", listOf("Notiz"))
         assertEquals(setOf("Ticket.pdf"), app.archive.fileNames("Travel_ 2026"))
+    }
+
+    @Test
+    fun searchingWhileTheArchiveLoads_keepsTheSearch() {
+        app.openSampleArchive()
+        app.archive.makeSlow()
+        app.pickSampleArchive(R.string.change_archive_location)
+        app.compose.onNodeWithText("Search titles and folders").performTextInput("r")
+        app.compose.onAllNodes(hasText("Taxes") and hasClickAction()).onFirst().performScrollTo().performClick()
+        app.compose.onNodeWithText("Car policy").assertDoesNotExist()
+        app.screenshot("search-while-loading")
+
+        app.archive.makeReadable()
+        app.compose.waitUntil(10_000) { !app.isLoading() }
+        app.screenshot("search-after-loading")
+        app.compose.onNodeWithText("Tax return 2024").assertIsDisplayed()
+        app.compose.onNodeWithText("Car policy").assertDoesNotExist()
+        app.compose.onNodeWithText("r").assertIsDisplayed()
     }
 
     @Test

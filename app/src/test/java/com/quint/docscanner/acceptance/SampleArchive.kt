@@ -14,6 +14,7 @@ import org.robolectric.Robolectric
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.concurrent.CountDownLatch
 
 /** The invented archive every acceptance check starts from. */
 class SampleArchive(parent: File) {
@@ -62,7 +63,13 @@ class SampleArchive(parent: File) {
         SampleArchiveProvider.unqueryable += path
     }
 
+    /** From now on every listing waits until [makeReadable]. */
+    fun makeSlow() {
+        SampleArchiveProvider.listingGate = CountDownLatch(1)
+    }
+
     fun makeReadable() {
+        SampleArchiveProvider.listingGate.countDown()
         SampleArchiveProvider.unlistable.clear()
         SampleArchiveProvider.listedInPart.clear()
         SampleArchiveProvider.unqueryable.clear()

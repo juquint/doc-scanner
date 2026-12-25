@@ -26,6 +26,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 - Ersetzt Android in einem neuen Ordnernamen Zeichen wie den Doppelpunkt, kannst du trotzdem gleich in den Ordner scannen
 - Hast du einen Ordner außerhalb der App gelöscht, meldet sie danach nicht mehr, dass eine gelungene Änderung fehlgeschlagen ist
 - Wählst du ein anderes Archiv, verschwinden die Dokumente und Ordner des bisherigen sofort. So kannst du beim Wechsel nicht mehr versehentlich noch etwas darin ändern
+- Suchst, filterst oder sortierst du, während die App das Archiv noch lädt, oder wählst einen Ordner, bleibt das jetzt erhalten
 
 ## 1.3.0 - 2026-12-24
 

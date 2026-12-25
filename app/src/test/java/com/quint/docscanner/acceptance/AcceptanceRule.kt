@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import com.quint.docscanner.ArchiveUiState
 import com.quint.docscanner.ArchiveViewModel
 import com.quint.docscanner.MainActivity
 import com.quint.docscanner.R
@@ -111,8 +112,12 @@ class AcceptanceRule : TestRule {
     /** The file names of all documents the app has loaded. */
     fun documentNames(): List<String> = documents().map { it.name }
 
-    private fun documents(): List<ArchiveDocument> = compose.runOnUiThread<List<ArchiveDocument>> {
-        ViewModelProvider(compose.activity)[ArchiveViewModel::class.java].uiState.documents
+    fun isLoading(): Boolean = state().isLoading
+
+    private fun documents(): List<ArchiveDocument> = state().documents
+
+    private fun state(): ArchiveUiState = compose.runOnUiThread<ArchiveUiState> {
+        ViewModelProvider(compose.activity)[ArchiveViewModel::class.java].uiState
     }
 
     /** A text of the app in the language it currently has. */
