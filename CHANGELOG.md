@@ -4,6 +4,8 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+## 1.4.1 - 2026-12-25
+
 ### Behoben
 
 - Kann Android das Archiv oder einen Ordner kurzzeitig nicht lesen, gehen Dokumentdatum, Art und Absender deiner Dokumente nicht mehr verloren. Die App meldet jetzt, dass das Laden fehlgeschlagen ist, statt ein leeres Archiv oder einen leeren Ordner zu zeigen
