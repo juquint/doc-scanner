@@ -63,16 +63,22 @@ class SampleArchive(parent: File) {
         SampleArchiveProvider.unqueryable += path
     }
 
-    /** From now on every listing waits until [makeReadable]. */
-    fun makeSlow() {
+    /** From now on listing [folder] or the archive waits until [makeReadable], and fails after 30 seconds. */
+    fun makeSlow(folder: String = SampleArchiveProvider.ROOT_ID) {
+        SampleArchiveProvider.isListingWaiting = false
         SampleArchiveProvider.listingGate = CountDownLatch(1)
+        SampleArchiveProvider.slowFolder = folder
     }
 
+    /** Whether the app is waiting for the listing that [makeSlow] holds back. */
+    fun isListingWaiting() = SampleArchiveProvider.isListingWaiting
+
     fun makeReadable() {
-        SampleArchiveProvider.listingGate.countDown()
+        SampleArchiveProvider.slowFolder = null
         SampleArchiveProvider.unlistable.clear()
         SampleArchiveProvider.listedInPart.clear()
         SampleArchiveProvider.unqueryable.clear()
+        SampleArchiveProvider.listingGate.countDown()
     }
 
     fun fileNames(folder: String): Set<String> = file(folder).list().orEmpty().toSet()

@@ -736,6 +736,24 @@ class ArchiveViewModelTest {
         }
 
     @Test
+    fun `a folder chosen while a new one is being loaded stays selected`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.folders = listOf(insurance, taxes)
+            val viewModel = viewModelWithDocument()
+            val documentsRead = CompletableDeferred<Unit>()
+            repository.beforeListingDocuments = { documentsRead.await() }
+
+            viewModel.createFolder("Phone")
+            advanceUntilIdle()
+            viewModel.selectFolder(taxes)
+            documentsRead.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(taxes, viewModel.uiState.selectedFolder)
+            assertEquals("Taxes", viewModel.uiState.searchFilter.folderName)
+        }
+
+    @Test
     fun `a folder chosen while loading is dropped if it is gone`() = runTest(mainDispatcherRule.dispatcher) {
         repository.folders = listOf(insurance, taxes)
         val viewModel = viewModelWithDocument()

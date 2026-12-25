@@ -54,6 +54,7 @@ class ArchiveWalkthroughTest {
         app.openSampleArchive()
         app.archive.makeSlow()
         app.pickSampleArchive(R.string.change_archive_location)
+        app.waitForSlowListing()
         app.compose.onNodeWithText("Search titles and folders").performTextInput("r")
         app.compose.onAllNodes(hasText("Taxes") and hasClickAction()).onFirst().performScrollTo().performClick()
         app.compose.onNodeWithText("Car policy").assertDoesNotExist()
@@ -65,6 +66,23 @@ class ArchiveWalkthroughTest {
         app.compose.onNodeWithText("Tax return 2024").assertIsDisplayed()
         app.compose.onNodeWithText("Car policy").assertDoesNotExist()
         app.compose.onNodeWithText("r").assertIsDisplayed()
+    }
+
+    @Test
+    fun choosingAFolderWhileANewOneLoads_filesTheNextScanThere() {
+        app.openSampleArchive()
+        app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
+        app.archive.makeSlow("Insurance")
+        app.compose.onNodeWithText("New folder").performTextInput("Travel")
+        app.compose.onNodeWithContentDescription("Create folder").performClick()
+        app.waitForSlowListing()
+        app.compose.onNode(hasText("Taxes") and hasClickAction()).performClick()
+
+        app.archive.makeReadable()
+        app.compose.waitUntil(10_000) { !app.isLoading() }
+        saveScanAs("Musterfunk", "Ticket", listOf("Notiz"))
+        assertEquals(emptySet<String>(), app.archive.fileNames("Travel"))
+        assertEquals(true, app.archive.file("Taxes/Ticket.pdf").exists())
     }
 
     @Test

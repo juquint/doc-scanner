@@ -67,9 +67,16 @@ class SampleArchiveProvider : ContentProvider() {
         /** Ids of folders whose listing stops after one entry, with the extras that say why. */
         val listedInPart = mutableMapOf<String, Bundle>()
 
-        /** Every listing waits for it. Open unless a test closes it. */
+        /** The folder whose listing waits for [listingGate], if any. */
+        @Volatile
+        var slowFolder: String? = null
+
         @Volatile
         var listingGate = CountDownLatch(0)
+
+        /** Whether a listing has reached [listingGate]. */
+        @Volatile
+        var isListingWaiting = false
 
         /** Ids of folders and documents that cannot be queried one by one. */
         val unqueryable = mutableSetOf<String>()
@@ -94,7 +101,10 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         projection: Array<out String>?,
         sortOrder: String?
     ): Cursor = MatrixCursor(projection ?: COLUMNS).apply {
-        SampleArchiveProvider.listingGate.await(30, TimeUnit.SECONDS)
+        if (parentDocumentId == SampleArchiveProvider.slowFolder) {
+            SampleArchiveProvider.isListingWaiting = true
+            failIf(!SampleArchiveProvider.listingGate.await(30, TimeUnit.SECONDS))
+        }
         failIf(parentDocumentId in SampleArchiveProvider.unlistable)
         val whyInPart = SampleArchiveProvider.listedInPart[parentDocumentId]
         whyInPart?.let { extras = it }

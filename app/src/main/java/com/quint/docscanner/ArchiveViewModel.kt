@@ -141,12 +141,9 @@ class ArchiveViewModel(
         viewModelScope.launch {
             runOperation(R.string.failed_create_folder) {
                 val folder = repository.createFolder(rootUri, name)
-                finishAndReload(rootUri) {
-                    it.copy(
-                        selectedFolder = folder,
-                        message = UiText(R.string.folder_ready, folder.name)
-                    )
-                }
+                // Selected before the reload, so that a folder the user chooses meanwhile stays.
+                if (rootUri == uiState.rootUri) uiState = uiState.copy(selectedFolder = folder)
+                finishAndReload(rootUri) { it.copy(message = UiText(R.string.folder_ready, folder.name)) }
             }
         }
     }
@@ -459,7 +456,7 @@ class ArchiveViewModel(
     private suspend fun finishAndReload(rootUri: Uri, finish: (ArchiveUiState) -> ArchiveUiState) {
         if (rootUri != uiState.rootUri) {
             // The user has chosen another archive meanwhile, which is about to be loaded.
-            uiState = finish(uiState).copy(selectedFolder = uiState.selectedFolder)
+            uiState = finish(uiState)
             return
         }
         uiState = try {

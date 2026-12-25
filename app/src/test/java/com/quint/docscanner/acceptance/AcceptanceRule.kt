@@ -112,6 +112,13 @@ class AcceptanceRule : TestRule {
     /** The file names of all documents the app has loaded. */
     fun documentNames(): List<String> = documents().map { it.name }
 
+    /** Until the app waits for the listing that [SampleArchive.makeSlow] holds back. */
+    fun waitForSlowListing() = compose.waitUntil(TIMEOUT_MILLIS) {
+        // The load starts on the main thread, which runs only when asked to.
+        compose.waitForIdle()
+        archive.isListingWaiting()
+    }
+
     fun isLoading(): Boolean = state().isLoading
 
     private fun documents(): List<ArchiveDocument> = state().documents
