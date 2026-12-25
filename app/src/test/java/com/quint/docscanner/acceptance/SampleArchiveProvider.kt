@@ -63,7 +63,7 @@ class SampleArchiveProvider : ContentProvider() {
         /** Ids of folders whose content cannot be listed. The folders themselves can be queried. */
         val unlistable = mutableSetOf<String>()
 
-        /** Ids of folders whose listing carries an error in place of the documents. */
+        /** Ids of folders whose listing stops after one document and carries an error. */
         val listedInPart = mutableSetOf<String>()
 
         /** Ids of folders and documents that cannot be queried one by one. */
@@ -90,11 +90,13 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         sortOrder: String?
     ): Cursor = MatrixCursor(projection ?: COLUMNS).apply {
         failIf(parentDocumentId in SampleArchiveProvider.unlistable)
-        if (parentDocumentId in SampleArchiveProvider.listedInPart) {
+        val inPart = parentDocumentId in SampleArchiveProvider.listedInPart
+        if (inPart) {
             extras = Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, "Connection lost") }
-            return@apply
         }
-        existing(parentDocumentId).listFiles().orEmpty().forEach { addDocument(it) }
+        existing(parentDocumentId).listFiles().orEmpty().sortedDescending()
+            .take(if (inPart) 1 else Int.MAX_VALUE)
+            .forEach { addDocument(it) }
     }
 
     override fun openDocument(

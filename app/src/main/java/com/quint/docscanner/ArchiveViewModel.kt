@@ -129,10 +129,8 @@ class ArchiveViewModel(
         viewModelScope.launch {
             runOperation(R.string.failed_create_folder) {
                 val folder = repository.createFolder(rootUri, name)
-                val folders = repository.listFolders(rootUri)
-                finishAndReload(rootUri, folders) {
+                finishAndReload(rootUri) {
                     it.copy(
-                        folders = folders,
                         selectedFolder = folder,
                         message = UiText(R.string.folder_ready, folder.name)
                     )
@@ -158,14 +156,7 @@ class ArchiveViewModel(
         viewModelScope.launch {
             runOperation(R.string.failed_change_folder_color) {
                 repository.updateFolderColor(rootUri, folder, color)
-                val folders = repository.listFolders(rootUri)
-                uiState = uiState.copy(
-                    folders = folders,
-                    selectedFolder = uiState.selectedFolder?.let { selected ->
-                        folders.firstOrNull { it.name == selected.name }
-                    },
-                    message = UiText(R.string.folder_color_updated)
-                )
+                finishAndReload(rootUri) { it.copy(message = UiText(R.string.folder_color_updated)) }
             }
         }
     }
@@ -396,29 +387,15 @@ class ArchiveViewModel(
     }
 
     private suspend fun loadArchive(rootUri: Uri) {
-        val currentSearchFilter = uiState.searchFilter
         uiState = uiState.copy(isLoading = true, message = null, archiveLoadFailed = false)
         try {
-            val folders = repository.listFolders(rootUri)
-            val selected = uiState.selectedFolder
-                ?.let { current -> folders.find { it.name == current.name } }
-                ?: folders.firstOrNull()
-            val rootName = repository.rootName(rootUri)
-            val documents = loadAllDocuments(rootUri, folders)
+            val archive = readArchive(rootUri)
             // Read the state only now: a scan may have returned while the archive was loading.
-            uiState = uiState.copy(
+            uiState = uiState.withArchive(archive).copy(
                 rootUri = rootUri,
-                rootName = rootName,
-                folders = folders,
-                selectedFolder = selected,
-                documents = documents,
                 documentBeingRenamed = null,
                 documentBeingEdited = null,
                 documentPendingDeletion = null,
-                searchFilter = currentSearchFilter.copy(
-                    folderName = currentSearchFilter.folderName
-                        ?.takeIf { name -> folders.any { it.name == name } }
-                ),
                 isLoading = false
             )
         } catch (error: CancellationException) {
@@ -442,17 +419,13 @@ class ArchiveViewModel(
     }
 
     /**
-     * Loads the documents again after a change that has succeeded, and applies [finish] to the state.
+     * Loads the archive again after a change that has succeeded, and applies [finish] to the state.
      * If loading fails, the user learns that, and not that the change itself has failed.
      */
-    private suspend fun finishAndReload(
-        rootUri: Uri,
-        folders: List<ArchiveFolder> = uiState.folders,
-        finish: (ArchiveUiState) -> ArchiveUiState
-    ) {
+    private suspend fun finishAndReload(rootUri: Uri, finish: (ArchiveUiState) -> ArchiveUiState) {
         uiState = try {
-            val documents = loadAllDocuments(rootUri, folders)
-            finish(uiState).copy(documents = documents)
+            val archive = readArchive(rootUri)
+            finish(uiState).withArchive(archive)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -460,22 +433,43 @@ class ArchiveViewModel(
         }
     }
 
-    private fun ArchiveUiState.withLoadFailure(error: Exception) = copy(
-        archiveLoadFailed = true,
-        message = failureText(R.string.failed_open_archive, error)
+    private class LoadedArchive(
+        val rootName: String?,
+        val folders: List<ArchiveFolder>,
+        val documents: List<ArchiveDocument>
     )
 
-    /** Call it before `uiState.copy(...)`, not inside, or what changes meanwhile is overwritten. */
-    private suspend fun loadAllDocuments(
-        rootUri: Uri,
-        folders: List<ArchiveFolder>
-    ): List<ArchiveDocument> {
+    /**
+     * Always lists the folders anew: details of documents in a folder that is not listed are deleted.
+     * Call it before `uiState.copy(...)`, not inside, or what changes meanwhile is overwritten.
+     */
+    private suspend fun readArchive(rootUri: Uri): LoadedArchive {
+        val folders = repository.listFolders(rootUri)
+        val rootName = repository.rootName(rootUri)
         val documents = folders
             .flatMap { folder -> repository.listDocuments(rootUri, folder) }
             .sortedByDescending(ArchiveDocument::lastModified)
         repository.reconcileArchive(rootUri, documents.map { it.uri.toString() }.toSet())
-        return documents
+        return LoadedArchive(rootName, folders, documents)
     }
+
+    /** Keeps the selected folder and the folder filter if [archive] still has them. */
+    private fun ArchiveUiState.withArchive(archive: LoadedArchive) = copy(
+        rootName = archive.rootName,
+        folders = archive.folders,
+        selectedFolder = archive.folders.find { it.name == selectedFolder?.name }
+            ?: archive.folders.firstOrNull(),
+        documents = archive.documents,
+        searchFilter = searchFilter.copy(
+            folderName = searchFilter.folderName?.takeIf { name -> archive.folders.any { it.name == name } }
+        ),
+        archiveLoadFailed = false
+    )
+
+    private fun ArchiveUiState.withLoadFailure(error: Exception) = copy(
+        archiveLoadFailed = true,
+        message = failureText(R.string.failed_open_archive, error)
+    )
 
     private companion object {
         const val TAG = "ArchiveViewModel"

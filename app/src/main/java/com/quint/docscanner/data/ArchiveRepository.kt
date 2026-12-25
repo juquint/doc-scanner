@@ -90,7 +90,7 @@ class ArchiveRepository(
         folder: ArchiveFolder
     ): List<ArchiveDocument> = withContext(Dispatchers.IO) {
         val archiveUri = rootUri.toString()
-        listFolder(rootUri, folder)
+        listDocumentsIn(resolveFolder(rootUri, folder))
             .filter { document ->
                 !document.isDirectory &&
                     (document.mimeType == PDF_MIME_TYPE || document.name.endsWith(".pdf", true))
@@ -117,8 +117,8 @@ class ArchiveRepository(
     ): String = withContext(Dispatchers.IO) {
         val fileName = DocumentNamePolicy.normalizePdfName(requestedName)
         val archiveFolder = resolveFolder(rootUri, folder)
-        checkNameAvailable(folder, archiveFolder, fileName)
-        val destination = createPdf(archiveFolder, fileName)
+        checkNameAvailable(archiveFolder, fileName)
+        val destination = createPdf(archiveFolder.uri, fileName)
             ?: throw ArchiveException(R.string.cause_pdf_not_created)
 
         try {
@@ -162,7 +162,7 @@ class ArchiveRepository(
         val fileName = DocumentNamePolicy.normalizePdfName(requestedName)
         if (fileName == document.name) return@withContext document.name
         val archiveFolder = resolveFolder(rootUri, folder)
-        checkNameAvailable(folder, archiveFolder, fileName, document.uri)
+        checkNameAvailable(archiveFolder, fileName, document.uri)
 
         val target = DocumentFile.fromSingleUri(appContext, document.uri)
             ?: throw ArchiveException(R.string.cause_document_gone)
@@ -172,10 +172,10 @@ class ArchiveRepository(
         } else {
             // Some document providers allow create/read/delete but do not implement native rename.
             // If rename actually succeeded despite reporting failure, the refreshed folder reveals it.
-            listResolvedFolder(folder, archiveFolder)
+            listDocumentsIn(archiveFolder)
                 .firstOrNull { it.name.equals(fileName, ignoreCase = true) }
                 ?.let { DocumentFile.fromSingleUri(appContext, it.uri) }
-                ?: copyDocumentAndDeleteOriginal(archiveFolder, document.uri, target, fileName)
+                ?: copyDocumentAndDeleteOriginal(archiveFolder.uri, document.uri, target, fileName)
         }
 
         val renamedName = renamedTarget.name ?: fileName
@@ -188,7 +188,7 @@ class ArchiveRepository(
         folder: ArchiveFolder,
         document: ArchiveDocument
     ) = withContext(Dispatchers.IO) {
-        val target = listFolder(rootUri, folder)
+        val target = listDocumentsIn(resolveFolder(rootUri, folder))
             .firstOrNull { it.uri == document.uri }
             ?.let { DocumentFile.fromSingleUri(appContext, it.uri) }
             ?: throw ArchiveException(R.string.cause_document_gone)
@@ -236,11 +236,8 @@ class ArchiveRepository(
     private fun listRoot(rootUri: Uri): List<ListedDocument> =
         listOrFail(root(rootUri).uri, UiText(R.string.cause_archive_not_read))
 
-    private fun listFolder(rootUri: Uri, folder: ArchiveFolder): List<ListedDocument> =
-        listResolvedFolder(folder, resolveFolder(rootUri, folder))
-
-    private fun listResolvedFolder(folder: ArchiveFolder, folderUri: Uri): List<ListedDocument> =
-        listOrFail(folderUri, UiText(R.string.cause_folder_not_read, folder.name))
+    private fun listDocumentsIn(folder: ListedDocument): List<ListedDocument> =
+        listOrFail(folder.uri, UiText(R.string.cause_folder_not_read, folder.name))
 
     private fun listOrFail(uri: Uri, whatFailed: UiText): List<ListedDocument> = try {
         contentResolver.listDocumentsIn(uri)
@@ -248,20 +245,19 @@ class ArchiveRepository(
         throw ArchiveException(whatFailed, error)
     }
 
-    private fun resolveFolder(rootUri: Uri, folder: ArchiveFolder): Uri {
+    private fun resolveFolder(rootUri: Uri, folder: ArchiveFolder): ListedDocument {
         val result = listRoot(rootUri).firstOrNull { it.name == folder.name }
             ?: throw ArchiveException(R.string.cause_folder_gone, folder.name)
         if (!result.isDirectory) throw ArchiveException(R.string.cause_not_a_folder, folder.name)
-        return result.uri
+        return result
     }
 
     private fun checkNameAvailable(
-        folder: ArchiveFolder,
-        folderUri: Uri,
+        folder: ListedDocument,
         fileName: String,
         currentDocumentUri: Uri? = null
     ) {
-        val duplicate = listResolvedFolder(folder, folderUri).firstOrNull { candidate ->
+        val duplicate = listDocumentsIn(folder).firstOrNull { candidate ->
             candidate.name.equals(fileName, ignoreCase = true) && candidate.uri != currentDocumentUri
         }
         if (duplicate != null) throw ArchiveException(R.string.cause_name_taken, fileName)

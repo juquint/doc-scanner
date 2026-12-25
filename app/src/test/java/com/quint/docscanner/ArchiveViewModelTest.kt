@@ -424,6 +424,94 @@ class ArchiveViewModelTest {
         }
 
     @Test
+    fun `a change that succeeded is not reported as failed when the reload fails`() {
+        val changes = mapOf<String, ArchiveViewModel.(ArchiveDocument) -> Unit>(
+            "create folder" to { createFolder("Phone") },
+            "change colour" to { updateFolderColor(insurance, FolderColor.RED) },
+            "rename" to { beginRename(it); renameDocument("New") },
+            "edit details" to { beginEditDetails(it); updateDocumentDetails(DocumentDetails(kind = "Rechnung")) },
+            "delete" to { requestDelete(it); confirmDelete() }
+        )
+        changes.forEach { (name, change) ->
+            runTest(mainDispatcherRule.dispatcher) {
+                val viewModel = viewModelWithDocument()
+                repository.archiveUnreadable = true
+
+                viewModel.change(viewModel.uiState.documents.single())
+                advanceUntilIdle()
+
+                assertEquals(name, "Could not open archive: The archive could not be read", viewModel.shownMessage())
+                assertTrue(name, viewModel.uiState.archiveLoadFailed)
+                assertNull(name, viewModel.uiState.documentBeingRenamed)
+                assertNull(name, viewModel.uiState.documentBeingEdited)
+                assertNull(name, viewModel.uiState.documentPendingDeletion)
+            }
+        }
+    }
+
+    @Test
+    fun `the archive is shown again once a change could reload it`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithDocument()
+        repository.archiveUnreadable = true
+        viewModel.createFolder("Phone")
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.archiveLoadFailed)
+
+        repository.archiveUnreadable = false
+        viewModel.createFolder("Medical")
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.archiveLoadFailed)
+        assertEquals("Medical", viewModel.uiState.selectedFolder?.name)
+    }
+
+    @Test
+    fun `a folder deleted outside the app disappears with the next change`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.folders = listOf(ArchiveFolder("Medical"))
+            val viewModel = viewModelWithDocument()
+            repository.folders = listOf(insurance)
+
+            viewModel.beginEditDetails(viewModel.uiState.documents.single())
+            viewModel.updateDocumentDetails(DocumentDetails(kind = "Rechnung"))
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.archiveLoadFailed)
+            assertEquals(listOf("Insurance"), viewModel.uiState.folders.map { it.name })
+            assertEquals("Rechnung", viewModel.uiState.documents.single().kind)
+        }
+
+    @Test
+    fun `an unreadable folder of a new archive keeps its details when a scan is saved`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            repository.folders = listOf(insurance, ArchiveFolder("Medical"))
+            repository.unreadableFolders += "Medical"
+            repository.root.value = mock(Uri::class.java)
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.archiveLoadFailed)
+            val before = repository.timesReconciled
+
+            viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+            viewModel.savePendingScan("Letter", DocumentDetails(), suggestionSeen = false)
+            advanceUntilIdle()
+
+            assertEquals("Letter", repository.lastRequestedSaveName)
+            assertEquals(before, repository.timesReconciled)
+            assertTrue(viewModel.uiState.archiveLoadFailed)
+        }
+
+    /** Has loaded one document in "Insurance", besides any folders the archive already has. */
+    private fun TestScope.viewModelWithDocument(): ArchiveViewModel {
+        repository.archiveUnreadable = false
+        repository.folders = (repository.folders + insurance).distinctBy { it.name }
+        repository.documents["Insurance"] =
+            listOf(ArchiveDocument("Policy.pdf", mock(Uri::class.java), 1L, folderName = "Insurance"))
+        repository.root.value = rootUri
+        return viewModel().also { advanceUntilIdle() }
+    }
+
+    @Test
     fun `search filter changes are stored in view model state`() =
         runTest(mainDispatcherRule.dispatcher) {
             val viewModel = viewModel()
@@ -830,6 +918,9 @@ class ArchiveViewModelTest {
         override val archiveRootUri: Flow<Uri?> = root
         var folders: List<ArchiveFolder> = emptyList()
         val documents = mutableMapOf<String, List<ArchiveDocument>>()
+        var archiveUnreadable = false
+        val unreadableFolders = mutableSetOf<String>()
+        var timesReconciled = 0
         var beforeListingDocuments: suspend () -> Unit = {}
         var beforeSaving: suspend () -> Unit = {}
         var saveFailure: Exception? = null
@@ -848,7 +939,10 @@ class ArchiveViewModelTest {
 
         override suspend fun rootName(rootUri: Uri) = "My archive"
 
-        override suspend fun listFolders(rootUri: Uri) = folders
+        override suspend fun listFolders(rootUri: Uri): List<ArchiveFolder> {
+            if (archiveUnreadable) throw ArchiveException(R.string.cause_archive_not_read)
+            return folders
+        }
 
         override suspend fun createFolder(rootUri: Uri, requestedName: String): ArchiveFolder {
             val folder = ArchiveFolder(requestedName.trim())
@@ -871,6 +965,12 @@ class ArchiveViewModelTest {
             folder: ArchiveFolder
         ): List<ArchiveDocument> {
             beforeListingDocuments()
+            if (folders.none { it.name == folder.name }) {
+                throw ArchiveException(R.string.cause_folder_gone, folder.name)
+            }
+            if (folder.name in unreadableFolders) {
+                throw ArchiveException(R.string.cause_folder_not_read, folder.name)
+            }
             return documents[folder.name].orEmpty()
         }
 
@@ -936,6 +1036,8 @@ class ArchiveViewModelTest {
         override suspend fun reconcileArchive(
             rootUri: Uri,
             existingDocumentUris: Set<String>
-        ) = Unit
+        ) {
+            timesReconciled++
+        }
     }
 }

@@ -44,7 +44,7 @@ class SampleArchive(parent: File) {
         SampleArchiveProvider.unlistable += folder
     }
 
-    /** From now on the storage provider lists nothing in [folder], and says that there was an error. */
+    /** From now on the storage provider lists one document of [folder] and an error. */
     fun makeListedInPart(folder: String) {
         SampleArchiveProvider.listedInPart += folder
     }
