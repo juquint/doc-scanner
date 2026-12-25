@@ -26,6 +26,7 @@ class SampleArchive(parent: File) {
 
     init {
         SampleArchiveProvider.directory = directory
+        SampleArchiveProvider.allowsDuplicateNames = false
         makeReadable()
         SampleArchiveProvider.ignoresCase = false
         SampleArchiveProvider.pretendsCaseChanges = false
@@ -76,6 +77,16 @@ class SampleArchive(parent: File) {
 
     /** Whether the app is waiting for the listing that [makeSlow] holds back. */
     fun isListingWaiting() = SampleArchiveProvider.isListingWaiting
+
+    /** From now on a folder created with the name of an existing one becomes a second one with that name. */
+    fun allowDuplicateNames() {
+        SampleArchiveProvider.allowsDuplicateNames = true
+    }
+
+    /** Deletes the second folder called [name], as the user can outside the app. */
+    fun deleteDuplicate(name: String) {
+        check(file(name + SampleArchiveProvider.DUPLICATE_SUFFIX).delete()) { "No second $name" }
+    }
 
     /** From now on names that differ only in upper and lower case mean the same file, as on a phone. */
     fun makeCaseInsensitive() {

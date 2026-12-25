@@ -102,6 +102,15 @@ class SampleArchiveProvider : ContentProvider() {
 
         /** Whether renaming to this name fails. */
         var refusesRenameTo: (String) -> Boolean = { false }
+
+        /**
+         * Whether a new folder may be called like one that exists. Android lets a provider alter the
+         * name to avoid that, but does not require it.
+         */
+        var allowsDuplicateNames = false
+
+        /** Ends the name on disk of such a second folder, which a directory cannot hold otherwise. */
+        const val DUPLICATE_SUFFIX = "~2"
     }
 }
 
@@ -157,7 +166,14 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         mimeType: String,
         displayName: String
     ): String {
-        val created = freeFile(existing(parentDocumentId), displayName)
+        val parent = existing(parentDocumentId)
+        val requested = File(parent, allowedName(displayName))
+        val created =
+            if (SampleArchiveProvider.allowsDuplicateNames && requested.isDirectory) {
+                File(requested.path + SampleArchiveProvider.DUPLICATE_SUFFIX)
+            } else {
+                freeFile(parent, displayName)
+            }
         val success =
             if (mimeType == Document.MIME_TYPE_DIR) created.mkdir() else created.createNewFile()
         check(success) { "Could not create $displayName" }
@@ -195,6 +211,9 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         return sameFile(file) ?: throw FileNotFoundException(documentId)
     }
 
+    /** Android's own storage provider replaces such characters too. */
+    private fun allowedName(name: String) = name.replace(':', '_')
+
     /** The file on disk that [file] means, if there is one. */
     private fun sameFile(file: File): File? =
         if (file.exists()) file
@@ -202,11 +221,11 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
             .firstOrNull { SampleArchiveProvider.ignoresCase && it.name.equals(file.name, ignoreCase = true) }
 
     /**
-     * Android's own storage provider replaces characters such as the colon and numbers a name that
-     * is taken. It does so too when the name is taken only by the document that is being renamed.
+     * Android's own storage provider numbers a name that is taken. It does so too when the name is
+     * taken only by the document that is being renamed.
      */
     private fun freeFile(parent: File, name: String): File {
-        val wanted = File(parent, name.replace(':', '_'))
+        val wanted = File(parent, allowedName(name))
         val numbered = generateSequence(1) { it + 1 }.map { number ->
             val extension = wanted.extension.let { if (it.isEmpty()) "" else ".$it" }
             File(parent, "${wanted.nameWithoutExtension} ($number)$extension")
@@ -221,7 +240,7 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         val row = columnNames.map { column ->
             when (column) {
                 Document.COLUMN_DOCUMENT_ID -> id
-                Document.COLUMN_DISPLAY_NAME -> name
+                Document.COLUMN_DISPLAY_NAME -> name.removeSuffix(SampleArchiveProvider.DUPLICATE_SUFFIX)
                 Document.COLUMN_MIME_TYPE ->
                     if (file.isDirectory) Document.MIME_TYPE_DIR else "application/pdf"
                 Document.COLUMN_LAST_MODIFIED -> file.lastModified()

@@ -70,7 +70,8 @@ class ArchiveRepository(
             if (name.isEmpty()) throw ArchiveException(R.string.cause_folder_name_empty)
             if ('/' in name || '\\' in name) throw ArchiveException(R.string.cause_folder_name_slash)
 
-            val existing = listRoot(rootUri).entries.firstOrNull { it.name == name }
+            val listing = listRoot(rootUri)
+            val existing = listing.entries.firstOrNull { it.name == name }
             if (existing != null) {
                 if (!existing.isDirectory) throw ArchiveException(R.string.cause_folder_name_is_document)
                 return@withContext ArchiveFolder(name)
@@ -79,7 +80,15 @@ class ArchiveRepository(
             val created = root(rootUri).createDirectory(name)
                 ?: throw ArchiveException(R.string.cause_folder_not_created)
             // The storage provider may have replaced characters it does not allow.
-            ArchiveFolder(created.name ?: name)
+            val folder = ArchiveFolder(created.name ?: name)
+            // A folder deleted outside the app may have left its colour under this name. But if one
+            // called so was listed, or may be missing from the listing, the colour belongs to it.
+            if (listing.isComplete && listing.entries.none { it.name == folder.name }) {
+                folderMetadataDao.upsert(
+                    FolderMetadataEntity(rootUri.toString(), folder.name, folder.color.name)
+                )
+            }
+            folder
         }
 
     override suspend fun updateFolderColor(
