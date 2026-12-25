@@ -56,6 +56,9 @@ data class ArchiveUiState(
     val isLoading: Boolean = true,
     val message: UiText? = null
 ) {
+    /** The pending scan, unless there is no folder for it until the archive can be read again. */
+    val scanToName: Uri? get() = pendingScanUri?.takeUnless { archiveLoadFailed && selectedFolder == null }
+
     val kindSelection: DetailSelection by lazy { DetailSelection.ofKinds(documents) }
     val senderSelection: DetailSelection by lazy { DetailSelection.ofSenders(documents, learnedSenders) }
 
@@ -93,7 +96,7 @@ class ArchiveViewModel(
         private set
 
     private var recognition: Job? = null
-    private val archiveSelection: Job
+    private val selectionObserver: Job
 
     /**
      * Held by each load, and by each change together with its reload. A load deletes the details of
@@ -108,14 +111,11 @@ class ArchiveViewModel(
                 .catch { error -> Log.w(TAG, "Could not read the learned senders", error) }
                 .collect { uiState = uiState.copy(learnedSenders = it) }
         }
-        archiveSelection = viewModelScope.launch {
+        selectionObserver = viewModelScope.launch {
             repository.archiveRootUri.collectLatest { rootUri ->
                 if (rootUri == null) {
                     uiState = ArchiveUiState(isLoading = false, learnedSenders = uiState.learnedSenders)
                 } else {
-                    // Adopt the persisted selection before querying the provider. If the provider
-                    // later fails, the UI can show that error instead of returning to setup.
-                    uiState = uiState.withRoot(rootUri)
                     loadArchive(rootUri)
                 }
             }
@@ -126,12 +126,11 @@ class ArchiveViewModel(
         viewModelScope.launch {
             val isSameArchive = uri == uiState.rootUri
             // It ends when the stored selection could not be read.
-            val isObserved = archiveSelection.isActive
+            val isObserved = selectionObserver.isActive
             runOperation(R.string.failed_select_archive) { repository.selectArchiveRoot(uri) }
             // DataStore emits another URI, which loads it, but not the same one again. This explicit
             // reload is what makes reconnecting an expired Android folder grant work.
             if (isSameArchive || !isObserved) {
-                uiState = uiState.withRoot(uri)
                 loadArchive(uri)
             }
         }
@@ -416,7 +415,14 @@ class ArchiveViewModel(
         }
     }
 
-    private suspend fun loadArchive(rootUri: Uri) = withArchiveAccess {
+    private suspend fun loadArchive(rootUri: Uri) {
+        // Adopt the selection before querying the provider. If the provider later fails, the UI can
+        // show that error instead of returning to setup.
+        uiState = uiState.withRoot(rootUri)
+        withArchiveAccess { loadAdoptedArchive(rootUri) }
+    }
+
+    private suspend fun loadAdoptedArchive(rootUri: Uri) {
         uiState = uiState.copy(archiveLoadFailed = false)
         try {
             val archive = readArchive(rootUri)

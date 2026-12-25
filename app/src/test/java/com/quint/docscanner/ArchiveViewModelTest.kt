@@ -589,6 +589,29 @@ class ArchiveViewModelTest {
         }
 
     @Test
+    fun `a switch closes the details dialog`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithDocument()
+        viewModel.beginEditDetails(viewModel.uiState.documents.single())
+        repository.archiveUnreadable = true
+
+        viewModel.selectArchiveRoot(mock(Uri::class.java))
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.documentBeingEdited)
+    }
+
+    @Test
+    fun `a pending scan survives a switch to another archive`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithDocument()
+        viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+
+        viewModel.selectArchiveRoot(mock(Uri::class.java))
+        advanceUntilIdle()
+
+        assertSame(scanUri, viewModel.uiState.pendingScanUri)
+    }
+
+    @Test
     fun `a change that waited for a switch leaves nothing of the previous archive`() =
         runTest(mainDispatcherRule.dispatcher) {
             val viewModel = viewModelWithDocument()

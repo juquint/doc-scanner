@@ -139,6 +139,25 @@ class UnreadableArchiveWalkthroughTest {
         assertDatesKept()
     }
 
+    @Test
+    fun aScanThatFindsNoReadableArchive_canBeSavedAfterReconnecting() {
+        app.archive.makeUnlistable("Medical")
+        app.pickSampleArchive(R.string.setup_choose)
+        app.waitForText("Reconnect your archive")
+        app.returnScan()
+        app.compose.waitForIdle()
+        app.compose.onNodeWithText("PDF name").assertDoesNotExist()
+        app.screenshot("unreadable-with-scan")
+
+        app.archive.makeReadable()
+        app.pickSampleArchive(R.string.reconnect_choose)
+        app.compose.waitUntil(10_000) { app.documentNames().size == 5 }
+        app.compose.onNodeWithText("PDF name").performTextReplacement("Letter")
+        app.compose.onNodeWithText("Save").performClick()
+        app.waitForText("Document saved as Letter.pdf")
+        assertTrue(app.archive.file("Insurance/Letter.pdf").exists())
+    }
+
     /** The storage works again, and the user picks the same archive. */
     private fun reconnect() {
         app.archive.makeReadable()

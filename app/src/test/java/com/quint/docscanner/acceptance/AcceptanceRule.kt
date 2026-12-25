@@ -85,6 +85,12 @@ class AcceptanceRule : TestRule {
      * recognition, which needs a device, and returns the lines of the scanned page.
      */
     fun finishScan(readPages: suspend () -> List<String> = { emptyList() }) {
+        returnScan(readPages)
+        waitForText(text(R.string.name_scan_title))
+    }
+
+    /** Like [finishScan], but does not expect the dialog that names the scan. */
+    fun returnScan(readPages: suspend () -> List<String> = { emptyList() }) {
         val scan = File(temporaryFolder.root, "scan.pdf").apply { writeBytes(samplePdf("Scan")) }
         compose.runOnUiThread {
             val viewModel = ViewModelProvider(compose.activity)[ArchiveViewModel::class.java]
@@ -97,7 +103,6 @@ class AcceptanceRule : TestRule {
             }
             viewModel.prepareScannedPdf(Uri.fromFile(scan), listOf(Uri.fromFile(scan)))
         }
-        waitForText(text(R.string.name_scan_title))
     }
 
     /** What the app has stored about the document with this file name. */
