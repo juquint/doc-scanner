@@ -17,7 +17,7 @@
     <string name="setup_text">Choose a directory that will contain all archive folders and PDFs.</string>
     <string name="setup_choose">Choose archive directory</string>
     <string name="reconnect_title">Reconnect your archive</string>
-    <string name="reconnect_text">Android no longer allows this app to read the selected directory. Select the same directory again. Your folders and PDFs have not been deleted.</string>
+    <string name="reconnect_text">The app could not read the selected directory. Select the same directory again. Your folders and PDFs have not been deleted.</string>
     <string name="reconnect_choose">Reconnect archive</string>
 
     <!-- Buttons used in several places -->
@@ -175,6 +175,8 @@
     <string name="cause_access_lost">Android no longer grants access to this archive. Select the same directory again</string>
     <string name="cause_archive_gone">The archive location is no longer available</string>
     <string name="cause_archive_unavailable">The selected archive directory is unavailable</string>
+    <string name="cause_archive_not_read">The archive could not be read</string>
+    <string name="cause_folder_not_read">Folder \'%1$s\' could not be read</string>
     <string name="cause_rename_unsupported">This storage provider supports neither renaming nor creating a replacement PDF</string>
     <string name="cause_rename_copy_failed">Could not copy the PDF while renaming</string>
     <string name="cause_rename_original_kept">The provider cannot rename or delete the original PDF; the original was preserved</string>

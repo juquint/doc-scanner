@@ -24,6 +24,7 @@ class SampleArchive(parent: File) {
 
     init {
         SampleArchiveProvider.directory = directory
+        makeReadable()
         Robolectric.buildContentProvider(SampleArchiveProvider::class.java).create(
             ProviderInfo().apply {
                 authority = SampleArchiveProvider.AUTHORITY
@@ -37,6 +38,27 @@ class SampleArchive(parent: File) {
     }
 
     fun file(path: String) = File(directory, path)
+
+    /** From now on the storage provider fails to list the content of [folder], or of the archive. */
+    fun makeUnlistable(folder: String = SampleArchiveProvider.ROOT_ID) {
+        SampleArchiveProvider.unlistable += folder
+    }
+
+    /** From now on the storage provider lists nothing in [folder], and says that there was an error. */
+    fun makeListedInPart(folder: String) {
+        SampleArchiveProvider.listedInPart += folder
+    }
+
+    /** From now on the storage provider fails when asked about just the folder or document at [path]. */
+    fun makeUnqueryable(path: String) {
+        SampleArchiveProvider.unqueryable += path
+    }
+
+    fun makeReadable() {
+        SampleArchiveProvider.unlistable.clear()
+        SampleArchiveProvider.listedInPart.clear()
+        SampleArchiveProvider.unqueryable.clear()
+    }
 
     fun fileNames(folder: String): Set<String> = file(folder).list().orEmpty().toSet()
 

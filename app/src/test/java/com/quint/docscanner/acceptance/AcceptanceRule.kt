@@ -60,8 +60,15 @@ class AcceptanceRule : TestRule {
 
     /** Taps through first-run setup and picks the sample archive in place of the system picker. */
     fun openSampleArchive() {
-        waitForText(text(R.string.setup_choose))
-        compose.onNodeWithText(text(R.string.setup_choose)).performClick()
+        pickSampleArchive(R.string.setup_choose)
+        waitForText("Car policy")
+    }
+
+    /** Taps the [button] with this text or description, which opens the system picker, and picks the sample archive. */
+    fun pickSampleArchive(@StringRes button: Int) {
+        val matcher = hasText(text(button)) or hasContentDescription(text(button))
+        compose.waitUntil(TIMEOUT_MILLIS) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(matcher).performClick()
         val picker = shadowOf(compose.activity).nextStartedActivityForResult
         assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, picker.intent.action)
         compose.runOnUiThread {
@@ -71,7 +78,6 @@ class AcceptanceRule : TestRule {
                 Intent().setData(archive.uri)
             )
         }
-        waitForText("Car policy")
     }
 
     /**
@@ -95,8 +101,13 @@ class AcceptanceRule : TestRule {
     }
 
     /** What the app has stored about the document with this file name. */
-    fun document(name: String): ArchiveDocument = compose.runOnUiThread<ArchiveDocument> {
-        ViewModelProvider(compose.activity)[ArchiveViewModel::class.java].uiState.documents.single { it.name == name }
+    fun document(name: String): ArchiveDocument = documents().single { it.name == name }
+
+    /** The file names of all documents the app has loaded. */
+    fun documentNames(): List<String> = documents().map { it.name }
+
+    private fun documents(): List<ArchiveDocument> = compose.runOnUiThread<List<ArchiveDocument>> {
+        ViewModelProvider(compose.activity)[ArchiveViewModel::class.java].uiState.documents
     }
 
     /** A text of the app in the language it currently has. */

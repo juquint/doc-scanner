@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.DocumentsProvider
 import java.io.File
@@ -58,6 +59,15 @@ class SampleArchiveProvider : ContentProvider() {
         const val AUTHORITY = "com.quint.docscanner.samplearchive"
         const val ROOT_ID = "root"
         lateinit var directory: File
+
+        /** Ids of folders whose content cannot be listed. The folders themselves can be queried. */
+        val unlistable = mutableSetOf<String>()
+
+        /** Ids of folders whose listing carries an error in place of the documents. */
+        val listedInPart = mutableSetOf<String>()
+
+        /** Ids of folders and documents that cannot be queried one by one. */
+        val unqueryable = mutableSetOf<String>()
     }
 }
 
@@ -69,13 +79,21 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
     override fun queryRoots(projection: Array<out String>?): Cursor = MatrixCursor(emptyArray())
 
     override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor =
-        MatrixCursor(projection ?: COLUMNS).apply { addDocument(existing(documentId)) }
+        MatrixCursor(projection ?: COLUMNS).apply {
+            failIf(documentId in SampleArchiveProvider.unqueryable)
+            addDocument(existing(documentId))
+        }
 
     override fun queryChildDocuments(
         parentDocumentId: String,
         projection: Array<out String>?,
         sortOrder: String?
     ): Cursor = MatrixCursor(projection ?: COLUMNS).apply {
+        failIf(parentDocumentId in SampleArchiveProvider.unlistable)
+        if (parentDocumentId in SampleArchiveProvider.listedInPart) {
+            extras = Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, "Connection lost") }
+            return@apply
+        }
         existing(parentDocumentId).listFiles().orEmpty().forEach { addDocument(it) }
     }
 
@@ -110,6 +128,11 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
     }
 
     override fun isChildDocument(parentDocumentId: String, documentId: String) = true
+
+    /** [DocumentsProvider] turns this into a query without a result, as for any missing file. */
+    private fun failIf(unreadable: Boolean) {
+        if (unreadable) throw FileNotFoundException("Unreadable for a moment")
+    }
 
     private fun existing(documentId: String): File {
         val file =

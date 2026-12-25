@@ -130,13 +130,13 @@ class ArchiveViewModel(
             runOperation(R.string.failed_create_folder) {
                 val folder = repository.createFolder(rootUri, name)
                 val folders = repository.listFolders(rootUri)
-                val documents = loadAllDocuments(rootUri, folders)
-                uiState = uiState.copy(
-                    folders = folders,
-                    selectedFolder = folder,
-                    documents = documents,
-                    message = UiText(R.string.folder_ready, folder.name)
-                )
+                finishAndReload(rootUri, folders) {
+                    it.copy(
+                        folders = folders,
+                        selectedFolder = folder,
+                        message = UiText(R.string.folder_ready, folder.name)
+                    )
+                }
             }
         }
     }
@@ -225,16 +225,16 @@ class ArchiveViewModel(
                 if (details.sender != null && details.sender != suggestion?.sender) {
                     learnSender(details.sender, marks, replaced = suggestion?.learnedBy?.takeIf { suggestionSeen })
                 }
-                val documents = loadAllDocuments(rootUri, uiState.folders)
-                recognition?.cancel()
-                uiState = uiState.copy(
-                    documents = documents,
-                    pendingScanUri = null,
-                    suggestedDocumentName = null,
-                    recognizedDocument = RecognizedDocument(),
-                    isRecognizing = false,
-                    message = UiText(R.string.document_saved, savedName)
-                )
+                finishAndReload(rootUri) {
+                    recognition?.cancel()
+                    it.copy(
+                        pendingScanUri = null,
+                        suggestedDocumentName = null,
+                        recognizedDocument = RecognizedDocument(),
+                        isRecognizing = false,
+                        message = UiText(R.string.document_saved, savedName)
+                    )
+                }
             }
         }
     }
@@ -294,13 +294,13 @@ class ArchiveViewModel(
         viewModelScope.launch {
             runOperation(R.string.failed_rename_document) {
                 val renamedTo = repository.renameDocument(rootUri, folder, document, requestedName)
-                val documents = loadAllDocuments(rootUri, uiState.folders)
-                uiState = uiState.copy(
-                    documents = documents,
-                    documentBeingRenamed = null,
-                    suggestedDocumentName = null,
-                    message = UiText(R.string.document_renamed, renamedTo)
-                )
+                finishAndReload(rootUri) {
+                    it.copy(
+                        documentBeingRenamed = null,
+                        suggestedDocumentName = null,
+                        message = UiText(R.string.document_renamed, renamedTo)
+                    )
+                }
             }
         }
     }
@@ -328,12 +328,12 @@ class ArchiveViewModel(
         viewModelScope.launch {
             runOperation(R.string.failed_update_details) {
                 repository.updateDocumentDetails(rootUri, document, details)
-                val documents = loadAllDocuments(rootUri, uiState.folders)
-                uiState = uiState.copy(
-                    documents = documents,
-                    documentBeingEdited = null,
-                    message = UiText(R.string.details_updated)
-                )
+                finishAndReload(rootUri) {
+                    it.copy(
+                        documentBeingEdited = null,
+                        message = UiText(R.string.details_updated)
+                    )
+                }
             }
         }
     }
@@ -376,12 +376,12 @@ class ArchiveViewModel(
         viewModelScope.launch {
             runOperation(R.string.failed_delete_document) {
                 repository.deleteDocument(rootUri, folder, document)
-                val documents = loadAllDocuments(rootUri, uiState.folders)
-                uiState = uiState.copy(
-                    documents = documents,
-                    documentPendingDeletion = null,
-                    message = UiText(R.string.document_deleted)
-                )
+                finishAndReload(rootUri) {
+                    it.copy(
+                        documentPendingDeletion = null,
+                        message = UiText(R.string.document_deleted)
+                    )
+                }
             }
         }
     }
@@ -424,11 +424,7 @@ class ArchiveViewModel(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            uiState = uiState.copy(
-                isLoading = false,
-                archiveLoadFailed = true,
-                message = failureText(R.string.failed_open_archive, error)
-            )
+            uiState = uiState.copy(isLoading = false).withLoadFailure(error)
         }
     }
 
@@ -444,6 +440,30 @@ class ArchiveViewModel(
             uiState = uiState.copy(isLoading = false)
         }
     }
+
+    /**
+     * Loads the documents again after a change that has succeeded, and applies [finish] to the state.
+     * If loading fails, the user learns that, and not that the change itself has failed.
+     */
+    private suspend fun finishAndReload(
+        rootUri: Uri,
+        folders: List<ArchiveFolder> = uiState.folders,
+        finish: (ArchiveUiState) -> ArchiveUiState
+    ) {
+        uiState = try {
+            val documents = loadAllDocuments(rootUri, folders)
+            finish(uiState).copy(documents = documents)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            finish(uiState).withLoadFailure(error)
+        }
+    }
+
+    private fun ArchiveUiState.withLoadFailure(error: Exception) = copy(
+        archiveLoadFailed = true,
+        message = failureText(R.string.failed_open_archive, error)
+    )
 
     /** Call it before `uiState.copy(...)`, not inside, or what changes meanwhile is overwritten. */
     private suspend fun loadAllDocuments(

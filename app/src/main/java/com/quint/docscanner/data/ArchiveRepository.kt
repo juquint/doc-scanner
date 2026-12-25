@@ -2,6 +2,7 @@ package com.quint.docscanner.data
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -51,15 +52,10 @@ class ArchiveRepository(
     override suspend fun listFolders(rootUri: Uri): List<ArchiveFolder> = withContext(Dispatchers.IO) {
         val colors = folderMetadataDao.listForArchive(rootUri.toString())
             .associate { it.folderName to it.color.toFolderColor() }
-        root(rootUri)
-            .listFiles()
-            .asSequence()
-            .filter(DocumentFile::isDirectory)
-            .mapNotNull { folder ->
-                folder.name?.let { name -> ArchiveFolder(name, colors[name] ?: FolderColor.BLUE) }
-            }
+        listRoot(rootUri)
+            .filter(ListedDocument::isDirectory)
+            .map { ArchiveFolder(it.name, colors[it.name] ?: FolderColor.BLUE) }
             .sortedBy { folder -> folder.name.lowercase() }
-            .toList()
     }
 
     override suspend fun createFolder(rootUri: Uri, requestedName: String): ArchiveFolder =
@@ -68,14 +64,13 @@ class ArchiveRepository(
             if (name.isEmpty()) throw ArchiveException(R.string.cause_folder_name_empty)
             if ('/' in name || '\\' in name) throw ArchiveException(R.string.cause_folder_name_slash)
 
-            val archiveRoot = root(rootUri)
-            val existing = archiveRoot.findFile(name)
+            val existing = listRoot(rootUri).firstOrNull { it.name == name }
             if (existing != null) {
                 if (!existing.isDirectory) throw ArchiveException(R.string.cause_folder_name_is_document)
                 return@withContext ArchiveFolder(name)
             }
 
-            archiveRoot.createDirectory(name) ?: throw ArchiveException(R.string.cause_folder_not_created)
+            root(rootUri).createDirectory(name) ?: throw ArchiveException(R.string.cause_folder_not_created)
             ArchiveFolder(name)
         }
 
@@ -84,8 +79,7 @@ class ArchiveRepository(
         folder: ArchiveFolder,
         color: FolderColor
     ) = withContext(Dispatchers.IO) {
-        root(rootUri).findFile(folder.name)
-            ?: throw ArchiveException(R.string.cause_folder_gone, folder.name)
+        resolveFolder(rootUri, folder)
         folderMetadataDao.upsert(
             FolderMetadataEntity(rootUri.toString(), folder.name, color.name)
         )
@@ -96,26 +90,22 @@ class ArchiveRepository(
         folder: ArchiveFolder
     ): List<ArchiveDocument> = withContext(Dispatchers.IO) {
         val archiveUri = rootUri.toString()
-        resolveFolder(rootUri, folder)
-            .listFiles()
+        listFolder(rootUri, folder)
             .filter { document ->
-                document.isFile &&
-                    (document.type == PDF_MIME_TYPE || document.name?.endsWith(".pdf", true) == true)
+                !document.isDirectory &&
+                    (document.mimeType == PDF_MIME_TYPE || document.name.endsWith(".pdf", true))
             }
-            .mapNotNull { document ->
-                val name = document.name ?: return@mapNotNull null
-                val lastModified = document.lastModified().takeIf { it > 0L }
+            .map { document ->
                 val metadata = metadataFor(
                     archiveUri = archiveUri,
                     documentUri = document.uri.toString(),
-                    name = name,
+                    name = document.name,
                     folderName = folder.name,
-                    fileLastModifiedAt = lastModified
+                    fileLastModifiedAt = document.lastModified
                 )
-                metadata.toArchiveDocument(document.uri, lastModified ?: 0L)
+                metadata.toArchiveDocument(document.uri, document.lastModified ?: 0L)
             }
             .sortedByDescending(ArchiveDocument::lastModified)
-            .toList()
     }
 
     override suspend fun savePdf(
@@ -127,8 +117,8 @@ class ArchiveRepository(
     ): String = withContext(Dispatchers.IO) {
         val fileName = DocumentNamePolicy.normalizePdfName(requestedName)
         val archiveFolder = resolveFolder(rootUri, folder)
-        checkNameAvailable(archiveFolder, fileName)
-        val destination = archiveFolder.createFile(PDF_MIME_TYPE, fileName)
+        checkNameAvailable(folder, archiveFolder, fileName)
+        val destination = createPdf(archiveFolder, fileName)
             ?: throw ArchiveException(R.string.cause_pdf_not_created)
 
         try {
@@ -172,7 +162,7 @@ class ArchiveRepository(
         val fileName = DocumentNamePolicy.normalizePdfName(requestedName)
         if (fileName == document.name) return@withContext document.name
         val archiveFolder = resolveFolder(rootUri, folder)
-        checkNameAvailable(archiveFolder, fileName, document.uri)
+        checkNameAvailable(folder, archiveFolder, fileName, document.uri)
 
         val target = DocumentFile.fromSingleUri(appContext, document.uri)
             ?: throw ArchiveException(R.string.cause_document_gone)
@@ -182,8 +172,9 @@ class ArchiveRepository(
         } else {
             // Some document providers allow create/read/delete but do not implement native rename.
             // If rename actually succeeded despite reporting failure, the refreshed folder reveals it.
-            archiveFolder.listFiles()
+            listResolvedFolder(folder, archiveFolder)
                 .firstOrNull { it.name.equals(fileName, ignoreCase = true) }
+                ?.let { DocumentFile.fromSingleUri(appContext, it.uri) }
                 ?: copyDocumentAndDeleteOriginal(archiveFolder, document.uri, target, fileName)
         }
 
@@ -197,8 +188,9 @@ class ArchiveRepository(
         folder: ArchiveFolder,
         document: ArchiveDocument
     ) = withContext(Dispatchers.IO) {
-        val archiveFolder = resolveFolder(rootUri, folder)
-        val target = archiveFolder.listFiles().firstOrNull { it.uri == document.uri }
+        val target = listFolder(rootUri, folder)
+            .firstOrNull { it.uri == document.uri }
+            ?.let { DocumentFile.fromSingleUri(appContext, it.uri) }
             ?: throw ArchiveException(R.string.cause_document_gone)
         if (!target.delete()) throw ArchiveException(R.string.cause_document_not_deleted)
         metadataDao.deleteByUri(rootUri.toString(), document.uri.toString())
@@ -241,31 +233,53 @@ class ArchiveRepository(
         return root
     }
 
-    private fun resolveFolder(rootUri: Uri, folder: ArchiveFolder): DocumentFile {
-        val result = root(rootUri).findFile(folder.name)
+    private fun listRoot(rootUri: Uri): List<ListedDocument> =
+        listOrFail(root(rootUri).uri, UiText(R.string.cause_archive_not_read))
+
+    private fun listFolder(rootUri: Uri, folder: ArchiveFolder): List<ListedDocument> =
+        listResolvedFolder(folder, resolveFolder(rootUri, folder))
+
+    private fun listResolvedFolder(folder: ArchiveFolder, folderUri: Uri): List<ListedDocument> =
+        listOrFail(folderUri, UiText(R.string.cause_folder_not_read, folder.name))
+
+    private fun listOrFail(uri: Uri, whatFailed: UiText): List<ListedDocument> = try {
+        contentResolver.listDocumentsIn(uri)
+    } catch (error: Exception) {
+        throw ArchiveException(whatFailed, error)
+    }
+
+    private fun resolveFolder(rootUri: Uri, folder: ArchiveFolder): Uri {
+        val result = listRoot(rootUri).firstOrNull { it.name == folder.name }
             ?: throw ArchiveException(R.string.cause_folder_gone, folder.name)
         if (!result.isDirectory) throw ArchiveException(R.string.cause_not_a_folder, folder.name)
-        return result
+        return result.uri
     }
 
     private fun checkNameAvailable(
-        folder: DocumentFile,
+        folder: ArchiveFolder,
+        folderUri: Uri,
         fileName: String,
         currentDocumentUri: Uri? = null
     ) {
-        val duplicate = folder.listFiles().firstOrNull { candidate ->
+        val duplicate = listResolvedFolder(folder, folderUri).firstOrNull { candidate ->
             candidate.name.equals(fileName, ignoreCase = true) && candidate.uri != currentDocumentUri
         }
         if (duplicate != null) throw ArchiveException(R.string.cause_name_taken, fileName)
     }
 
+    /** Null if the storage provider cannot create it. */
+    private fun createPdf(folderUri: Uri, fileName: String): DocumentFile? =
+        runCatching { DocumentsContract.createDocument(contentResolver, folderUri, PDF_MIME_TYPE, fileName) }
+            .getOrNull()
+            ?.let { DocumentFile.fromSingleUri(appContext, it) }
+
     private fun copyDocumentAndDeleteOriginal(
-        folder: DocumentFile,
+        folderUri: Uri,
         sourceUri: Uri,
         source: DocumentFile,
         fileName: String
     ): DocumentFile {
-        val destination = folder.createFile(PDF_MIME_TYPE, fileName)
+        val destination = createPdf(folderUri, fileName)
             ?: throw ArchiveException(R.string.cause_rename_unsupported)
 
         try {
