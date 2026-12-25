@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import com.quint.docscanner.ArchiveUiState
 import com.quint.docscanner.ArchiveViewModel
 import com.quint.docscanner.MainActivity
 import com.quint.docscanner.R
@@ -111,8 +112,23 @@ class AcceptanceRule : TestRule {
     /** The file names of all documents the app has loaded. */
     fun documentNames(): List<String> = documents().map { it.name }
 
-    private fun documents(): List<ArchiveDocument> = compose.runOnUiThread<List<ArchiveDocument>> {
-        ViewModelProvider(compose.activity)[ArchiveViewModel::class.java].uiState.documents
+    /** Until the app waits for the listing that [SampleArchive.makeSlow] holds back. */
+    fun waitForSlowListing() = compose.waitUntil(TIMEOUT_MILLIS) {
+        // The load starts on the main thread, which runs only when asked to.
+        compose.waitForIdle()
+        archive.isListingWaiting()
+    }
+
+    /** Lets that listing through and waits until the app has loaded. */
+    fun finishSlowListing() {
+        archive.makeReadable()
+        compose.waitUntil(TIMEOUT_MILLIS) { !state().isLoading }
+    }
+
+    private fun documents(): List<ArchiveDocument> = state().documents
+
+    private fun state(): ArchiveUiState = compose.runOnUiThread<ArchiveUiState> {
+        ViewModelProvider(compose.activity)[ArchiveViewModel::class.java].uiState
     }
 
     /** A text of the app in the language it currently has. */

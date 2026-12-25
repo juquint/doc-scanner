@@ -98,6 +98,9 @@ class ArchiveViewModel(
     private var recognition: Job? = null
     private val selectionObserver: Job
 
+    /** How often the user has chosen a folder, which may have been the selected one again. */
+    private var folderChoices = 0
+
     /**
      * Held by each load, and by each change together with its reload. A load deletes the details of
      * every document it has not listed, so nothing may be saved or renamed while it runs.
@@ -138,20 +141,21 @@ class ArchiveViewModel(
 
     fun createFolder(name: String) {
         val rootUri = uiState.rootUri ?: return
+        val choicesBefore = folderChoices
         viewModelScope.launch {
             runOperation(R.string.failed_create_folder) {
                 val folder = repository.createFolder(rootUri, name)
-                finishAndReload(rootUri) {
-                    it.copy(
-                        selectedFolder = folder,
-                        message = UiText(R.string.folder_ready, folder.name)
-                    )
+                // Before the reload and only if the user has not chosen another folder meanwhile.
+                if (rootUri == uiState.rootUri && folderChoices == choicesBefore) {
+                    uiState = uiState.copy(selectedFolder = folder)
                 }
+                finishAndReload(rootUri) { it.copy(message = UiText(R.string.folder_ready, folder.name)) }
             }
         }
     }
 
     fun selectFolder(folder: ArchiveFolder) {
+        folderChoices++
         uiState = uiState.copy(
             selectedFolder = folder,
             searchFilter = uiState.searchFilter.copy(folderName = folder.name)
@@ -459,7 +463,7 @@ class ArchiveViewModel(
     private suspend fun finishAndReload(rootUri: Uri, finish: (ArchiveUiState) -> ArchiveUiState) {
         if (rootUri != uiState.rootUri) {
             // The user has chosen another archive meanwhile, which is about to be loaded.
-            uiState = finish(uiState).copy(selectedFolder = uiState.selectedFolder)
+            uiState = finish(uiState)
             return
         }
         uiState = try {

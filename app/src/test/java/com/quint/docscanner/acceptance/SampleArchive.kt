@@ -14,6 +14,7 @@ import org.robolectric.Robolectric
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.concurrent.CountDownLatch
 
 /** The invented archive every acceptance check starts from. */
 class SampleArchive(parent: File) {
@@ -62,10 +63,23 @@ class SampleArchive(parent: File) {
         SampleArchiveProvider.unqueryable += path
     }
 
+    /** From now on listing [folder] or the archive waits until [makeReadable], and fails after 30 seconds. */
+    fun makeSlow(folder: String = SampleArchiveProvider.ROOT_ID) {
+        SampleArchiveProvider.isListingWaiting = false
+        SampleArchiveProvider.listingGate = CountDownLatch(1)
+        SampleArchiveProvider.slowFolder = folder
+    }
+
+    /** Whether the app is waiting for the listing that [makeSlow] holds back. */
+    fun isListingWaiting() = SampleArchiveProvider.isListingWaiting
+
     fun makeReadable() {
+        SampleArchiveProvider.slowFolder = null
+        SampleArchiveProvider.isListingWaiting = false
         SampleArchiveProvider.unlistable.clear()
         SampleArchiveProvider.listedInPart.clear()
         SampleArchiveProvider.unqueryable.clear()
+        SampleArchiveProvider.listingGate.countDown()
     }
 
     fun fileNames(folder: String): Set<String> = file(folder).list().orEmpty().toSet()

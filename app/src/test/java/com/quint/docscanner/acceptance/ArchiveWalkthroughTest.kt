@@ -7,12 +7,14 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.quint.docscanner.R
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -45,6 +47,64 @@ class ArchiveWalkthroughTest {
         app.waitForText("Folder 'Travel_ 2026' ready")
         saveScanAs("Musterfunk", "Ticket", listOf("Notiz"))
         assertEquals(setOf("Ticket.pdf"), app.archive.fileNames("Travel_ 2026"))
+    }
+
+    @Test
+    fun searchingWhileTheArchiveLoads_keepsTheSearch() {
+        app.openSampleArchive()
+        app.archive.makeSlow()
+        app.pickSampleArchive(R.string.change_archive_location)
+        app.waitForSlowListing()
+        app.compose.onNodeWithText("Search titles and folders").performTextInput("r")
+        app.compose.onAllNodes(hasText("Taxes") and hasClickAction()).onFirst().performScrollTo().performClick()
+        app.compose.onNodeWithText("File: newest").performClick()
+        app.compose.onNodeWithText("Name A–Z").performClick()
+        app.compose.onNodeWithText("Date").performClick()
+        app.compose.onNodeWithText("Month").performClick()
+        repeat(LocalDate.now().year - 2025) { app.compose.onNodeWithText("Previous").performClick() }
+        app.compose.onNodeWithText("May").performClick()
+        app.compose.onNodeWithText("Apply").performClick()
+        assertOnlyTheTaxReturnIsFound()
+        app.screenshot("search-while-loading")
+
+        app.finishSlowListing()
+        app.screenshot("search-after-loading")
+        assertOnlyTheTaxReturnIsFound()
+        app.compose.onNodeWithText("r").assertIsDisplayed()
+        app.compose.onNodeWithText("Name A–Z").assertIsDisplayed()
+        app.compose.onNodeWithText("Clear date").assertIsDisplayed()
+    }
+
+    /** "Car policy" is in another folder, the assessment from another month. */
+    private fun assertOnlyTheTaxReturnIsFound() {
+        app.compose.onNodeWithText("Tax return 2024").assertIsDisplayed()
+        app.compose.onNodeWithText("Car policy").assertDoesNotExist()
+        app.compose.onNodeWithText("Assessment", substring = true).assertDoesNotExist()
+    }
+
+    /** Creating a folder begins with listing the archive. */
+    @Test
+    fun choosingAFolderWhileANewOneIsCreated_filesTheNextScanThere() =
+        chooseTaxesWhileTravelIsCreated { app.archive.makeSlow() }
+
+    /** After creating a folder, the app lists the others again. */
+    @Test
+    fun choosingAFolderWhileANewOneLoads_filesTheNextScanThere() =
+        chooseTaxesWhileTravelIsCreated { app.archive.makeSlow("Insurance") }
+
+    private fun chooseTaxesWhileTravelIsCreated(makeSlow: () -> Unit) {
+        app.openSampleArchive()
+        app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
+        makeSlow()
+        app.compose.onNodeWithText("New folder").performTextInput("Travel")
+        app.compose.onNodeWithContentDescription("Create folder").performClick()
+        app.waitForSlowListing()
+        app.compose.onNode(hasText("Taxes") and hasClickAction()).performClick()
+
+        app.finishSlowListing()
+        saveScanAs("Musterfunk", "Ticket", listOf("Notiz"))
+        assertEquals(emptySet<String>(), app.archive.fileNames("Travel"))
+        assertEquals(true, app.archive.file("Taxes/Ticket.pdf").exists())
     }
 
     @Test
