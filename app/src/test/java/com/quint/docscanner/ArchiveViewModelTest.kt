@@ -21,6 +21,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -520,21 +521,114 @@ class ArchiveViewModelTest {
     }
 
     @Test
-    fun `choosing an archive loads it once, also when it is the same again`() =
+    fun `choosing another archive loads it only once`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithDocument()
+        var loads = 0
+        repository.beforeReconciling = { loads++ }
+
+        val other = mock(Uri::class.java)
+        viewModel.selectArchiveRoot(other)
+        advanceUntilIdle()
+
+        assertEquals(1, loads)
+        assertSame(other, viewModel.uiState.rootUri)
+    }
+
+    @Test
+    fun `choosing the same archive again loads it once it can be read`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.archiveUnreadable = true
+            repository.folders = listOf(insurance)
+            repository.root.value = rootUri
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.archiveLoadFailed)
+
+            repository.archiveUnreadable = false
+            viewModel.selectArchiveRoot(rootUri)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.archiveLoadFailed)
+            assertEquals(listOf("Insurance"), viewModel.uiState.folders.map { it.name })
+        }
+
+    @Test
+    fun `an archive can be chosen after the settings could not be read`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // What the repository does then: it reports no archive, and nothing more after that.
+            repository.archiveRootUri = flowOf(null)
+            repository.folders = listOf(insurance)
+            val viewModel = viewModel()
+            advanceUntilIdle()
+
+            viewModel.selectArchiveRoot(rootUri)
+            advanceUntilIdle()
+
+            assertSame(rootUri, viewModel.uiState.rootUri)
+            assertEquals(listOf("Insurance"), viewModel.uiState.folders.map { it.name })
+        }
+
+    @Test
+    fun `nothing of the previous archive can be changed after a failed switch`() =
         runTest(mainDispatcherRule.dispatcher) {
             val viewModel = viewModelWithDocument()
-            var loads = 0
-            repository.beforeReconciling = { loads++ }
+            val document = viewModel.uiState.documents.single()
+            viewModel.beginRename(document)
+            viewModel.requestDelete(document)
+            repository.archiveUnreadable = true
 
-            val other = mock(Uri::class.java)
-            viewModel.selectArchiveRoot(other)
+            viewModel.selectArchiveRoot(mock(Uri::class.java))
             advanceUntilIdle()
-            assertEquals(1, loads)
-            assertSame(other, viewModel.uiState.rootUri)
 
-            viewModel.selectArchiveRoot(other)
+            assertTrue(viewModel.uiState.archiveLoadFailed)
+            assertNull(viewModel.uiState.documentBeingRenamed)
+            assertNull(viewModel.uiState.documentPendingDeletion)
+            assertEquals(emptyList<ArchiveDocument>(), viewModel.uiState.documents)
+            assertEquals(emptyList<ArchiveFolder>(), viewModel.uiState.folders)
+            assertNull(viewModel.uiState.rootName)
+        }
+
+    @Test
+    fun `a change that waited for a switch leaves nothing of the previous archive`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            val reloaded = CompletableDeferred<Unit>()
+            repository.beforeReconciling = { reloaded.await() }
+            viewModel.updateFolderColor(insurance, FolderColor.RED)
             advanceUntilIdle()
-            assertEquals(2, loads)
+
+            viewModel.selectArchiveRoot(mock(Uri::class.java))
+            viewModel.createFolder("Phone")
+            advanceUntilIdle()
+            repository.archiveUnreadable = true
+            reloaded.complete(Unit)
+            advanceUntilIdle()
+
+            assertTrue(repository.folders.any { it.name == "Phone" })
+            assertTrue(viewModel.uiState.archiveLoadFailed)
+            assertNull(viewModel.uiState.selectedFolder)
+        }
+
+    @Test
+    fun `a waiting change leaves the error of the one before it on screen`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            val saving = CompletableDeferred<Unit>()
+            repository.beforeSaving = { saving.await() }
+            repository.saveFailure = IllegalStateException("Disk full")
+            viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+            viewModel.savePendingScan("Letter", DocumentDetails(), suggestionSeen = false)
+            advanceUntilIdle()
+            val reloaded = CompletableDeferred<Unit>()
+            repository.beforeReconciling = { reloaded.await() }
+
+            viewModel.updateFolderColor(insurance, FolderColor.RED)
+            saving.complete(Unit)
+            advanceUntilIdle()
+
+            assertTrue(viewModel.uiState.isLoading)
+            assertEquals("Could not save document: Disk full", viewModel.shownMessage())
+            reloaded.complete(Unit)
         }
 
     @Test
@@ -991,7 +1085,7 @@ class ArchiveViewModelTest {
 
     private class FakeArchiveDataSource : ArchiveDataSource {
         val root = MutableStateFlow<Uri?>(null)
-        override val archiveRootUri: Flow<Uri?> = root
+        override var archiveRootUri: Flow<Uri?> = root
         var folders: List<ArchiveFolder> = emptyList()
         val documents = mutableMapOf<String, List<ArchiveDocument>>()
         var archiveUnreadable = false

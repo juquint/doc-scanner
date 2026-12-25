@@ -93,6 +93,7 @@ class ArchiveViewModel(
         private set
 
     private var recognition: Job? = null
+    private val archiveSelection: Job
 
     /**
      * Held by each load, and by each change together with its reload. A load deletes the details of
@@ -107,7 +108,7 @@ class ArchiveViewModel(
                 .catch { error -> Log.w(TAG, "Could not read the learned senders", error) }
                 .collect { uiState = uiState.copy(learnedSenders = it) }
         }
-        viewModelScope.launch {
+        archiveSelection = viewModelScope.launch {
             repository.archiveRootUri.collectLatest { rootUri ->
                 if (rootUri == null) {
                     uiState = ArchiveUiState(isLoading = false, learnedSenders = uiState.learnedSenders)
@@ -124,10 +125,15 @@ class ArchiveViewModel(
     fun selectArchiveRoot(uri: Uri) {
         viewModelScope.launch {
             val isSameArchive = uri == uiState.rootUri
+            // It ends when the stored selection could not be read.
+            val isObserved = archiveSelection.isActive
             runOperation(R.string.failed_select_archive) { repository.selectArchiveRoot(uri) }
             // DataStore emits another URI, which loads it, but not the same one again. This explicit
             // reload is what makes reconnecting an expired Android folder grant work.
-            if (isSameArchive) loadArchive(uri)
+            if (isSameArchive || !isObserved) {
+                uiState = uiState.withRoot(uri)
+                loadArchive(uri)
+            }
         }
     }
 
@@ -245,7 +251,7 @@ class ArchiveViewModel(
 
     fun deleteLearnedSender(id: Long) {
         viewModelScope.launch {
-            // Not with runOperation: it would end the loading state of an operation that is still running.
+            // Not with runOperation: it would wait for the archive, which this does not touch.
             try {
                 learnedSenders.delete(id)
             } catch (error: CancellationException) {
@@ -388,15 +394,30 @@ class ArchiveViewModel(
         uiState = uiState.copy(message = null)
     }
 
-    /** The selected folder and the folder filter belong to one archive, so another starts without them. */
+    /** Another archive starts without anything that belongs to the previous one. A pending scan stays. */
     private fun ArchiveUiState.withRoot(uri: Uri) = if (uri == rootUri) this else copy(
         rootUri = uri,
+        rootName = null,
+        folders = emptyList(),
         selectedFolder = null,
+        documents = emptyList(),
+        documentBeingRenamed = null,
+        documentBeingEdited = null,
+        documentPendingDeletion = null,
         searchFilter = searchFilter.copy(folderName = null)
     )
 
-    private suspend fun loadArchive(rootUri: Uri) = archiveAccess.withLock {
-        uiState = uiState.copy(isLoading = true, message = null, archiveLoadFailed = false)
+    /** Clears the message before it waits, or it would erase the one of the operation it waits for. */
+    private suspend fun withArchiveAccess(block: suspend () -> Unit) {
+        uiState = uiState.copy(message = null)
+        archiveAccess.withLock {
+            uiState = uiState.copy(isLoading = true)
+            block()
+        }
+    }
+
+    private suspend fun loadArchive(rootUri: Uri) = withArchiveAccess {
+        uiState = uiState.copy(archiveLoadFailed = false)
         try {
             val archive = readArchive(rootUri)
             // Read the state only now: a scan may have returned while the archive was loading.
@@ -413,8 +434,7 @@ class ArchiveViewModel(
         }
     }
 
-    private suspend fun runOperation(@StringRes whatFailed: Int, block: suspend () -> Unit) = archiveAccess.withLock {
-        uiState = uiState.copy(isLoading = true, message = null)
+    private suspend fun runOperation(@StringRes whatFailed: Int, block: suspend () -> Unit) = withArchiveAccess {
         try {
             block()
         } catch (error: CancellationException) {
@@ -431,6 +451,11 @@ class ArchiveViewModel(
      * If loading fails, the user learns that, and not that the change itself has failed.
      */
     private suspend fun finishAndReload(rootUri: Uri, finish: (ArchiveUiState) -> ArchiveUiState) {
+        if (rootUri != uiState.rootUri) {
+            // The user has chosen another archive meanwhile, which is about to be loaded.
+            uiState = finish(uiState).copy(selectedFolder = uiState.selectedFolder)
+            return
+        }
         uiState = try {
             val archive = readArchive(rootUri)
             finish(uiState).withArchive(archive)
