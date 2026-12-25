@@ -8,13 +8,19 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [DocumentMetadataEntity::class, FolderMetadataEntity::class],
-    version = 3,
+    entities = [
+        DocumentMetadataEntity::class,
+        FolderMetadataEntity::class,
+        LearnedSenderEntity::class,
+        LearnedSenderMarkEntity::class
+    ],
+    version = 5,
     exportSchema = true
 )
 abstract class ArchiveDatabase : RoomDatabase() {
     abstract fun documentMetadataDao(): DocumentMetadataDao
     abstract fun folderMetadataDao(): FolderMetadataDao
+    abstract fun learnedSenderDao(): LearnedSenderDao
 
     companion object {
         @Volatile
@@ -25,7 +31,7 @@ abstract class ArchiveDatabase : RoomDatabase() {
                 context.applicationContext,
                 ArchiveDatabase::class.java,
                 "archive_metadata.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
                 .also { instance = it }
         }
@@ -52,6 +58,36 @@ abstract class ArchiveDatabase : RoomDatabase() {
                         "folderName TEXT NOT NULL, " +
                         "color TEXT NOT NULL, " +
                         "PRIMARY KEY(archiveUri, folderName))"
+                )
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE document_metadata ADD COLUMN kind TEXT")
+                db.execSQL("ALTER TABLE document_metadata ADD COLUMN sender TEXT")
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS learned_sender (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "name TEXT NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_learned_sender_name " +
+                        "ON learned_sender (name)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS learned_sender_mark (" +
+                        "senderId INTEGER NOT NULL, " +
+                        "type TEXT NOT NULL, " +
+                        "value TEXT NOT NULL, " +
+                        "PRIMARY KEY(senderId, type, value), " +
+                        "FOREIGN KEY(senderId) REFERENCES learned_sender(id) " +
+                        "ON UPDATE NO ACTION ON DELETE CASCADE)"
                 )
             }
         }

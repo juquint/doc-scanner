@@ -6,15 +6,25 @@ import com.quint.docscanner.data.ArchiveDataSource
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveException
 import com.quint.docscanner.data.ArchiveFolder
+import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.data.LearnedSender
+import com.quint.docscanner.data.LearnedSenders
+import com.quint.docscanner.data.SenderSuggestion
 import com.quint.docscanner.recognition.DocumentRecognizer
+import com.quint.docscanner.recognition.RecognizedDocument
+import com.quint.docscanner.recognition.SenderMark
+import com.quint.docscanner.recognition.SenderMarkType
 import com.quint.docscanner.recognition.TextLine
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -25,6 +35,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
+import org.robolectric.shadows.ShadowLog
 import java.io.IOException
 import java.time.LocalDateTime
 import java.time.LocalDate
@@ -42,6 +53,9 @@ class ArchiveViewModelTest {
     private val pageUri: Uri = mock(Uri::class.java)
     private val pageText = CompletableDeferred<String>()
     private var readPage: suspend (Uri) -> String = { pageText.await() }
+    private val taught = FakeLearnedSenders()
+    private var learnedSenders: LearnedSenders = taught
+    private val domain = SenderMark(SenderMarkType.DOMAIN, "musterfunk.de")
     private val insurance = ArchiveFolder("Insurance")
     private val taxes = ArchiveFolder("Taxes")
 
@@ -102,7 +116,7 @@ class ArchiveViewModelTest {
             assertFalse(viewModel.uiState.isLoading)
             assertEquals(insurance, viewModel.uiState.selectedFolder)
             assertSame(scanUri, viewModel.uiState.pendingScanUri)
-            assertEquals("Rechnung", viewModel.uiState.suggestedScanName(null))
+            assertEquals("Rechnung", viewModel.uiState.recognizedDocument.kind)
         }
 
     @Test
@@ -130,14 +144,14 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
             advanceUntilIdle()
-            assertEquals("Rechnung", viewModel.uiState.suggestedScanName(null))
+            assertEquals("Rechnung", viewModel.uiState.recognizedDocument.kind)
 
             viewModel.cancelPendingScan()
             readPage = { pageText.await() }
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
             advanceUntilIdle()
 
-            assertEquals("2026-08-30_123456_document.pdf", viewModel.uiState.suggestedScanName(null))
+            assertEquals(RecognizedDocument(), viewModel.uiState.recognizedDocument)
         }
 
     @Test
@@ -188,12 +202,12 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
 
-            viewModel.savePendingScan("Letter", null)
+            viewModel.savePendingScan("Letter", DocumentDetails(), suggestionSeen = true)
             advanceUntilIdle()
             pageText.complete("Datum: 20.08.2026")
             advanceUntilIdle()
 
-            assertNull(repository.lastSavedDocumentDate)
+            assertEquals(DocumentDetails(), repository.lastSavedDetails)
             assertNull(viewModel.uiState.pendingScanUri)
             assertNull(viewModel.uiState.recognizedDocument.date)
             assertFalse(viewModel.uiState.isRecognizing)
@@ -208,12 +222,13 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
 
-            viewModel.savePendingScan("Car policy", LocalDate.of(2026, 8, 20))
+            val details = DocumentDetails(LocalDate.of(2026, 8, 20), "Vertrag", "Musterversicherung")
+            viewModel.savePendingScan("Car policy", details, suggestionSeen = true)
             advanceUntilIdle()
 
             assertEquals("Car policy", repository.lastRequestedSaveName)
             assertSame(scanUri, repository.lastSavedSource)
-            assertEquals(LocalDate.of(2026, 8, 20), repository.lastSavedDocumentDate)
+            assertEquals(details, repository.lastSavedDetails)
             assertNull(viewModel.uiState.pendingScanUri)
             assertEquals("Document saved as Car policy.pdf", viewModel.shownMessage())
             assertEquals("Car policy.pdf", viewModel.uiState.documents.single().name)
@@ -229,7 +244,7 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
 
-            viewModel.savePendingScan("Duplicate", null)
+            viewModel.savePendingScan("Duplicate", DocumentDetails(), suggestionSeen = true)
             advanceUntilIdle()
 
             assertSame(scanUri, viewModel.uiState.pendingScanUri)
@@ -376,7 +391,7 @@ class ArchiveViewModelTest {
     }
 
     @Test
-    fun `editing document date refreshes metadata and closes details dialog`() =
+    fun `editing details refreshes metadata and closes details dialog`() =
         runTest(mainDispatcherRule.dispatcher) {
             val document = ArchiveDocument(
                 "Letter.pdf",
@@ -391,13 +406,19 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
 
             viewModel.beginEditDetails(document)
-            viewModel.updateDocumentDate(LocalDate.of(2025, 6, 12))
+            viewModel.updateDocumentDetails(
+                DocumentDetails(LocalDate.of(2025, 6, 12), "Vertrag", "Musterversicherung")
+            )
             advanceUntilIdle()
 
             assertNull(viewModel.uiState.documentBeingEdited)
             assertEquals(
-                LocalDate.of(2025, 6, 12),
-                viewModel.uiState.documents.single().documentDate
+                document.copy(
+                    documentDate = LocalDate.of(2025, 6, 12),
+                    kind = "Vertrag",
+                    sender = "Musterversicherung"
+                ),
+                viewModel.uiState.documents.single()
             )
             assertEquals("Document details updated", viewModel.shownMessage())
         }
@@ -481,13 +502,295 @@ class ArchiveViewModelTest {
             val viewModel = viewModel()
             advanceUntilIdle()
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
-            viewModel.savePendingScan("Letter", null)
+            viewModel.savePendingScan("Letter", DocumentDetails(), suggestionSeen = true)
             advanceUntilIdle()
 
             viewModel.cancelPendingScan()
 
             assertNull(viewModel.uiState.message)
         }
+
+    @Test
+    fun `saving a sender the user entered teaches its marks, not the name of the document`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithScan("www.musterfunk.de")
+
+            viewModel.savePendingScan("Phone bill", DocumentDetails(sender = "Musterfunk"), suggestionSeen = false)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Musterfunk" to listOf(domain)), taught.lessons)
+            assertEquals("Phone bill.pdf", viewModel.uiState.documents.single().name)
+        }
+
+    @Test
+    fun `correcting only the case of a recognised sender teaches it`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithScan("MUSTERFUNK MOBIL GMBH")
+            assertEquals(SenderSuggestion("MUSTERFUNK MOBIL"), viewModel.uiState.senderSuggestion)
+
+            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk Mobil"), suggestionSeen = true)
+            advanceUntilIdle()
+
+            val recognizedName = SenderMark(SenderMarkType.RECOGNIZED_SENDER, "MUSTERFUNK MOBIL")
+            assertEquals(listOf("Musterfunk Mobil" to listOf(recognizedName)), taught.lessons)
+        }
+
+    @Test
+    fun `replacing a learned suggestion tells which mark was misleading`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            taught.all.value = listOf(LearnedSender(1, "Musterfunk", listOf(domain)))
+            val viewModel = viewModelWithScan("www.musterfunk.de")
+
+            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Muster Shop"), suggestionSeen = true)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Muster Shop" to listOf(domain)), taught.lessons)
+            assertEquals(domain, taught.replaced)
+        }
+
+    @Test
+    fun `a sender entered before the learned suggestion was there replaces nothing`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            taught.all.value = listOf(LearnedSender(1, "Musterfunk", listOf(domain)))
+            val viewModel = viewModelWithScan("www.musterfunk.de")
+
+            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Muster Shop"), suggestionSeen = false)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Muster Shop" to listOf(domain)), taught.lessons)
+            assertNull(taught.replaced)
+        }
+
+    @Test
+    fun `replacing what the app recognised by itself replaces no learned sender`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            taught.all.value = listOf(LearnedSender(1, "Muster Shop", listOf(domain)))
+            val viewModel = viewModelWithScan("MUSTERFUNK MOBIL GMBH")
+
+            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk"), suggestionSeen = true)
+            advanceUntilIdle()
+
+            assertEquals("Musterfunk", taught.lessons.single().first)
+            assertNull(taught.replaced)
+        }
+
+    @Test
+    fun `an unchanged suggestion in the spelling of an entry teaches nothing`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.documents[insurance.name] =
+                listOf(ArchiveDocument("Bill.pdf", documentUri, 1L, sender = "Musterfunk Mobil"))
+            val viewModel = viewModelWithScan("MUSTERFUNK MOBIL GMBH")
+            assertEquals(SenderSuggestion("Musterfunk Mobil"), viewModel.uiState.senderSuggestion)
+
+            viewModel.savePendingScan("Bill 2", DocumentDetails(sender = "Musterfunk Mobil"), suggestionSeen = true)
+            advanceUntilIdle()
+
+            assertEquals(emptyList<Any>(), taught.lessons)
+            assertNull(viewModel.uiState.pendingScanUri)
+        }
+
+    @Test
+    fun `an unchanged suggestion or an empty field teaches nothing`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            taught.all.value = listOf(LearnedSender(1, "Musterfunk Mobil", listOf(domain)))
+            listOf("Musterfunk Mobil", null).forEach { sender ->
+                val viewModel = viewModelWithScan("www.musterfunk.de")
+                assertEquals(SenderSuggestion("Musterfunk Mobil", domain), viewModel.uiState.senderSuggestion)
+
+                viewModel.savePendingScan("Named after Someone", DocumentDetails(sender = sender), suggestionSeen = true)
+                advanceUntilIdle()
+                assertNull(viewModel.uiState.pendingScanUri)
+            }
+
+            assertEquals(emptyList<Any>(), taught.lessons)
+        }
+
+    @Test
+    fun `a cancelled scan and one that cannot be saved teach nothing`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithScan("www.musterfunk.de")
+            repository.saveFailure = IOException("provider refused")
+            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk"), suggestionSeen = false)
+            advanceUntilIdle()
+            viewModel.cancelPendingScan()
+            advanceUntilIdle()
+
+            assertEquals(emptyList<Any>(), taught.lessons)
+        }
+
+    @Test
+    fun `a scan saved before recognition is done teaches nothing`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.beforeSaving = {
+                pageText.complete("www.musterfunk.de")
+                yield()
+            }
+            repository.folders = listOf(insurance)
+            repository.root.value = rootUri
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+            advanceUntilIdle()
+
+            viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk"), suggestionSeen = false)
+            advanceUntilIdle()
+
+            assertEquals("Bill", repository.lastRequestedSaveName)
+            assertEquals(emptyList<Any>(), taught.lessons)
+        }
+
+    @Test
+    fun `the document is saved even if learning fails`() = runTest(mainDispatcherRule.dispatcher) {
+        taught.failure = IOException("disk full at musterfunk.de")
+        val viewModel = viewModelWithScan("www.musterfunk.de")
+
+        viewModel.savePendingScan("Bill", DocumentDetails(sender = "Musterfunk"), suggestionSeen = false)
+        advanceUntilIdle()
+
+        assertEquals("Document saved as Bill.pdf", viewModel.shownMessage())
+        assertNull(viewModel.uiState.pendingScanUri)
+        // Marks are never logged, not even by way of an error.
+        val logged = ShadowLog.getLogs().map { "${it.msg} ${it.throwable}" }
+        assertTrue(logged.any { "Could not learn the sender" in it })
+        assertTrue(logged.none { "musterfunk" in it })
+    }
+
+    @Test
+    fun `learned senders apply to every archive`() = runTest(mainDispatcherRule.dispatcher) {
+        taught.all.value = listOf(LearnedSender(1, "Musterfunk", listOf(domain)))
+        readPage = { "www.musterfunk.de" }
+        val viewModel = viewModel()
+        advanceUntilIdle()
+
+        // No archive at first, then one after the other.
+        listOf(rootUri, mock(Uri::class.java)).forEach { archive ->
+            repository.root.value = archive
+            advanceUntilIdle()
+            viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+            advanceUntilIdle()
+            assertEquals(SenderSuggestion("Musterfunk", domain), viewModel.uiState.senderSuggestion)
+            assertEquals(listOf("Musterfunk"), viewModel.uiState.senderSelection.entries)
+        }
+    }
+
+    @Test
+    fun `a deleted sender stays in the selection only while a document has it`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            taught.all.value = listOf(
+                LearnedSender(1, "Musterfunk", listOf(domain)),
+                LearnedSender(2, "Muster Shop", listOf(SenderMark(SenderMarkType.DOMAIN, "shop.example")))
+            )
+            val document = ArchiveDocument("Bill.pdf", documentUri, 1L, insurance.name, sender = "Musterfunk")
+            repository.documents[insurance.name] = listOf(document)
+            val viewModel = viewModelWithScan("www.musterfunk.de")
+
+            viewModel.deleteLearnedSender(1)
+            viewModel.deleteLearnedSender(2)
+            advanceUntilIdle()
+
+            assertEquals(emptyList<LearnedSender>(), viewModel.uiState.learnedSenders)
+            assertNull(viewModel.uiState.senderSuggestion)
+            assertEquals(listOf("Musterfunk"), viewModel.uiState.senderSelection.entries)
+            assertEquals(listOf(document), viewModel.uiState.documents)
+        }
+
+    @Test
+    fun `a sender deleted while a new folder is being loaded stays deleted`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.folders = listOf(insurance)
+            repository.root.value = rootUri
+            taught.all.value = listOf(LearnedSender(1, "Musterfunk", listOf(domain)))
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            val documentsRead = CompletableDeferred<Unit>()
+            repository.beforeListingDocuments = { documentsRead.await() }
+
+            viewModel.createFolder("Phone")
+            advanceUntilIdle()
+            viewModel.deleteLearnedSender(1)
+            advanceUntilIdle()
+            documentsRead.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals("Phone", viewModel.uiState.selectedFolder?.name)
+            assertEquals(emptyList<LearnedSender>(), viewModel.uiState.learnedSenders)
+        }
+
+    @Test
+    fun `deleting a learned sender does not end the loading of the archive`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val documentsRead = CompletableDeferred<Unit>()
+            repository.folders = listOf(insurance)
+            repository.beforeListingDocuments = { documentsRead.await() }
+            repository.root.value = rootUri
+            taught.all.value = listOf(LearnedSender(1, "Musterfunk", listOf(domain)))
+            val viewModel = viewModel()
+            advanceUntilIdle()
+
+            viewModel.deleteLearnedSender(1)
+            advanceUntilIdle()
+
+            assertEquals(emptyList<LearnedSender>(), viewModel.uiState.learnedSenders)
+            assertTrue(viewModel.uiState.isLoading)
+            documentsRead.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.isLoading)
+        }
+
+    @Test
+    fun `a learned sender that cannot be deleted stays, with a message`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            taught.all.value = listOf(LearnedSender(1, "Musterfunk", listOf(domain)))
+            taught.failure = IOException("disk full")
+            val viewModel = viewModel()
+            advanceUntilIdle()
+
+            viewModel.deleteLearnedSender(1)
+            advanceUntilIdle()
+
+            assertEquals("Could not delete learned sender: disk full", viewModel.shownMessage())
+            assertEquals(listOf("Musterfunk"), viewModel.uiState.learnedSenders.map { it.name })
+        }
+
+    @Test
+    fun `editing details teaches nothing`() = runTest(mainDispatcherRule.dispatcher) {
+        val document = ArchiveDocument("Bill.pdf", documentUri, 1L, insurance.name)
+        repository.documents[insurance.name] = listOf(document)
+        repository.folders = listOf(insurance)
+        repository.root.value = rootUri
+        val viewModel = viewModel()
+        advanceUntilIdle()
+
+        viewModel.beginEditDetails(document)
+        viewModel.updateDocumentDetails(DocumentDetails(sender = "Musterfunk"))
+        advanceUntilIdle()
+
+        assertEquals("Musterfunk", viewModel.uiState.documents.single().sender)
+        assertEquals(emptyList<Any>(), taught.lessons)
+    }
+
+    @Test
+    fun `scanning works when the learned senders cannot be read`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            learnedSenders = object : LearnedSenders by FakeLearnedSenders() {
+                override val all = flow<List<LearnedSender>> { throw IOException("disk error") }
+            }
+            val viewModel = viewModelWithScan("Musterfunk GmbH")
+
+            assertEquals(SenderSuggestion("Musterfunk"), viewModel.uiState.senderSuggestion)
+        }
+
+    /** The page of the scan says [text], and recognition is done. */
+    private fun TestScope.viewModelWithScan(text: String): ArchiveViewModel {
+        readPage = { text }
+        repository.folders = listOf(insurance)
+        repository.root.value = rootUri
+        val viewModel = viewModel()
+        advanceUntilIdle()
+        viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+        advanceUntilIdle()
+        return viewModel
+    }
 
     private fun ArchiveViewModel.shownMessage(phoneLanguages: String = "en-US") =
         uiState.message?.resolve(contextFor(phoneLanguages).resources)
@@ -498,8 +801,29 @@ class ArchiveViewModelTest {
             reader = { page -> listOf(TextLine(readPage(page), 0, 0, 100, 20)) },
             today = { LocalDate.of(2026, 8, 30) }
         ),
+        learnedSenders = learnedSenders,
         currentTime = { LocalDateTime.of(2026, 8, 30, 12, 34, 56) }
     )
+
+    private class FakeLearnedSenders : LearnedSenders {
+        override val all = MutableStateFlow(emptyList<LearnedSender>())
+        val lessons = mutableListOf<Pair<String, List<SenderMark>>>()
+
+        /** What the last lesson corrected. */
+        var replaced: SenderMark? = null
+        var failure: Exception? = null
+
+        override suspend fun learn(name: String, marks: List<SenderMark>, replaced: SenderMark?) {
+            failure?.let { throw it }
+            if (marks.isNotEmpty()) lessons += name to marks
+            this.replaced = replaced
+        }
+
+        override suspend fun delete(id: Long) {
+            failure?.let { throw it }
+            all.value = all.value.filterNot { it.id == id }
+        }
+    }
 
     private class FakeArchiveDataSource : ArchiveDataSource {
         val root = MutableStateFlow<Uri?>(null)
@@ -507,13 +831,14 @@ class ArchiveViewModelTest {
         var folders: List<ArchiveFolder> = emptyList()
         val documents = mutableMapOf<String, List<ArchiveDocument>>()
         var beforeListingDocuments: suspend () -> Unit = {}
+        var beforeSaving: suspend () -> Unit = {}
         var saveFailure: Exception? = null
         var renameFailure: Exception? = null
         var deleteFailure: Exception? = null
         var lastRequestedSaveName: String? = null
         var lastRequestedRenameName: String? = null
         var lastSavedSource: Uri? = null
-        var lastSavedDocumentDate: LocalDate? = null
+        var lastSavedDetails: DocumentDetails? = null
         var lastRenamedDocument: ArchiveDocument? = null
         var lastDeletedDocument: ArchiveDocument? = null
 
@@ -554,12 +879,13 @@ class ArchiveViewModelTest {
             rootUri: Uri,
             folder: ArchiveFolder,
             requestedName: String,
-            documentDate: LocalDate?
+            details: DocumentDetails
         ): String {
+            beforeSaving()
             saveFailure?.let { throw it }
             lastSavedSource = sourceUri
             lastRequestedSaveName = requestedName
-            lastSavedDocumentDate = documentDate
+            lastSavedDetails = details
             val savedName = "$requestedName.pdf"
             documents[folder.name] = listOf(
                 ArchiveDocument(savedName, mock(Uri::class.java), 2L)
@@ -592,14 +918,18 @@ class ArchiveViewModelTest {
                 .filterNot { it.uri == document.uri }
         }
 
-        override suspend fun updateDocumentDate(
+        override suspend fun updateDocumentDetails(
             rootUri: Uri,
             document: ArchiveDocument,
-            documentDate: LocalDate?
+            details: DocumentDetails
         ) {
             val folderName = requireNotNull(document.folderName)
             documents[folderName] = documents[folderName].orEmpty().map {
-                if (it.uri == document.uri) it.copy(documentDate = documentDate) else it
+                if (it.uri == document.uri) {
+                    it.copy(documentDate = details.date, kind = details.kind, sender = details.sender)
+                } else {
+                    it
+                }
             }
         }
 

@@ -9,6 +9,6 @@ The app has two users. We hand them a signed APK from a GitHub Release and regis
 
 ## Consequences
 
-- The package name `com.quint.docscanner` and the release key are fixed. Changing either means uninstalling the app, which loses folder colours and document dates. Losing the key has the same effect.
+- The package name `com.quint.docscanner` and the release key are fixed. Changing either means uninstalling the app, which loses folder colours, the documents' date, kind and sender, and the learned senders. Losing the key has the same effect.
 - Every phone has to be authorised once in the Android Developer Console, up to 50 in total.
 - Updates are not automatic: the APK is passed on by hand.

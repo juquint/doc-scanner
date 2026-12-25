@@ -13,16 +13,22 @@ import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveDataSource
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
+import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.data.LearnedSender
+import com.quint.docscanner.data.LearnedSenders
+import com.quint.docscanner.data.SenderSuggestion
 import com.quint.docscanner.data.suggestName
+import com.quint.docscanner.data.suggestSender
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.RecognizedDocument
+import com.quint.docscanner.recognition.SenderMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
-import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 data class ArchiveUiState(
@@ -40,16 +46,34 @@ data class ArchiveUiState(
     /** What was recognised on the pending scan. Empty while recognising. */
     val recognizedDocument: RecognizedDocument = RecognizedDocument(),
     val isRecognizing: Boolean = false,
+    /** What the app has learned in any archive. */
+    val learnedSenders: List<LearnedSender> = emptyList(),
     val searchFilter: DocumentSearchFilter = DocumentSearchFilter(),
     val archiveLoadFailed: Boolean = false,
     val isLoading: Boolean = true,
     val message: UiText? = null
 ) {
-    /** The name for the pending scan, given the [documentDate] that is now set in the dialog. */
-    fun suggestedScanName(documentDate: LocalDate?): String = suggestName(
-        documentDate = documentDate,
-        kind = recognizedDocument.kind,
-        sender = recognizedDocument.sender,
+    val kindSelection: DetailSelection by lazy { DetailSelection.ofKinds(documents) }
+    val senderSelection: DetailSelection by lazy { DetailSelection.ofSenders(documents, learnedSenders) }
+
+    /** What the sender field of the pending scan starts with, in the spelling of an existing entry. */
+    val senderSuggestion: SenderSuggestion? by lazy {
+        suggestSender(recognizedDocument, learnedSenders)
+            ?.let { it.copy(sender = senderSelection.spellingOf(it.sender)) }
+    }
+
+    /**
+     * What to store when the user has edited [document] and its fields now say [entered]. What they
+     * left alone stays as it is.
+     */
+    fun editedDetails(document: ArchiveDocument, entered: DocumentDetails) = entered.copy(
+        kind = entered.kind?.let { kindSelection.spellingAfterChange(from = document.kind.orEmpty(), to = it) },
+        sender = entered.sender?.let { senderSelection.spellingAfterChange(from = document.sender.orEmpty(), to = it) }
+    )
+
+    /** The name for the pending scan, made from the [details] that are now in the dialog. */
+    fun suggestedScanName(details: DocumentDetails): String = suggestName(
+        details = details,
         fallback = suggestedDocumentName.orEmpty(),
         takenNames = documents.filter { it.folderName == selectedFolder?.name }.map { it.name }
     )
@@ -58,6 +82,7 @@ data class ArchiveUiState(
 class ArchiveViewModel(
     private val repository: ArchiveDataSource,
     private val documentRecognizer: DocumentRecognizer,
+    private val learnedSenders: LearnedSenders,
     private val currentTime: () -> LocalDateTime = LocalDateTime::now
 ) : ViewModel() {
 
@@ -68,9 +93,15 @@ class ArchiveViewModel(
 
     init {
         viewModelScope.launch {
+            // Scanning works without them, so a failure is not worth a message.
+            learnedSenders.all
+                .catch { error -> Log.w(TAG, "Could not read the learned senders", error) }
+                .collect { uiState = uiState.copy(learnedSenders = it) }
+        }
+        viewModelScope.launch {
             repository.archiveRootUri.collectLatest { rootUri ->
                 if (rootUri == null) {
-                    uiState = ArchiveUiState(isLoading = false)
+                    uiState = ArchiveUiState(isLoading = false, learnedSenders = uiState.learnedSenders)
                 } else {
                     // Adopt the persisted selection before querying the provider. If the provider
                     // later fails, the UI can show that error instead of returning to setup.
@@ -99,10 +130,11 @@ class ArchiveViewModel(
             runOperation(R.string.failed_create_folder) {
                 val folder = repository.createFolder(rootUri, name)
                 val folders = repository.listFolders(rootUri)
+                val documents = loadAllDocuments(rootUri, folders)
                 uiState = uiState.copy(
                     folders = folders,
                     selectedFolder = folder,
-                    documents = loadAllDocuments(rootUri, folders),
+                    documents = documents,
                     message = UiText(R.string.folder_ready, folder.name)
                 )
             }
@@ -164,7 +196,11 @@ class ArchiveViewModel(
         }
     }
 
-    fun savePendingScan(requestedName: String, documentDate: LocalDate?) {
+    /**
+     * [suggestionSeen] says whether the sender field ever showed the suggestion. If the user entered
+     * a sender before it was there, they have not replaced it.
+     */
+    fun savePendingScan(requestedName: String, details: DocumentDetails, suggestionSeen: Boolean) {
         val rootUri = uiState.rootUri
         val folder = uiState.selectedFolder
         val sourceUri = uiState.pendingScanUri
@@ -173,6 +209,10 @@ class ArchiveViewModel(
             return
         }
 
+        // Taken now, because the recognition may still finish while the document is being saved.
+        val marks = uiState.recognizedDocument.senderMarks
+        val suggestion = uiState.senderSuggestion
+
         viewModelScope.launch {
             runOperation(R.string.failed_save_document) {
                 val savedName = repository.savePdf(
@@ -180,8 +220,11 @@ class ArchiveViewModel(
                     rootUri,
                     folder,
                     requestedName,
-                    documentDate
+                    details
                 )
+                if (details.sender != null && details.sender != suggestion?.sender) {
+                    learnSender(details.sender, marks, replaced = suggestion?.learnedBy?.takeIf { suggestionSeen })
+                }
                 val documents = loadAllDocuments(rootUri, uiState.folders)
                 recognition?.cancel()
                 uiState = uiState.copy(
@@ -192,6 +235,30 @@ class ArchiveViewModel(
                     isRecognizing = false,
                     message = UiText(R.string.document_saved, savedName)
                 )
+            }
+        }
+    }
+
+    private suspend fun learnSender(name: String, marks: List<SenderMark>, replaced: SenderMark?) {
+        try {
+            learnedSenders.learn(name, marks, replaced)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            // The document itself is saved. Only the type is logged, never what was to be learned.
+            Log.w(TAG, "Could not learn the sender: ${error.javaClass.simpleName}")
+        }
+    }
+
+    fun deleteLearnedSender(id: Long) {
+        viewModelScope.launch {
+            // Not with runOperation: it would end the loading state of an operation that is still running.
+            try {
+                learnedSenders.delete(id)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                uiState = uiState.copy(message = failureText(R.string.failed_delete_learned_sender, error))
             }
         }
     }
@@ -227,8 +294,9 @@ class ArchiveViewModel(
         viewModelScope.launch {
             runOperation(R.string.failed_rename_document) {
                 val renamedTo = repository.renameDocument(rootUri, folder, document, requestedName)
+                val documents = loadAllDocuments(rootUri, uiState.folders)
                 uiState = uiState.copy(
-                    documents = loadAllDocuments(rootUri, uiState.folders),
+                    documents = documents,
                     documentBeingRenamed = null,
                     suggestedDocumentName = null,
                     message = UiText(R.string.document_renamed, renamedTo)
@@ -254,14 +322,15 @@ class ArchiveViewModel(
         )
     }
 
-    fun updateDocumentDate(documentDate: LocalDate?) {
+    fun updateDocumentDetails(details: DocumentDetails) {
         val rootUri = uiState.rootUri ?: return
         val document = uiState.documentBeingEdited ?: return
         viewModelScope.launch {
             runOperation(R.string.failed_update_details) {
-                repository.updateDocumentDate(rootUri, document, documentDate)
+                repository.updateDocumentDetails(rootUri, document, details)
+                val documents = loadAllDocuments(rootUri, uiState.folders)
                 uiState = uiState.copy(
-                    documents = loadAllDocuments(rootUri, uiState.folders),
+                    documents = documents,
                     documentBeingEdited = null,
                     message = UiText(R.string.details_updated)
                 )
@@ -307,8 +376,9 @@ class ArchiveViewModel(
         viewModelScope.launch {
             runOperation(R.string.failed_delete_document) {
                 repository.deleteDocument(rootUri, folder, document)
+                val documents = loadAllDocuments(rootUri, uiState.folders)
                 uiState = uiState.copy(
-                    documents = loadAllDocuments(rootUri, uiState.folders),
+                    documents = documents,
                     documentPendingDeletion = null,
                     message = UiText(R.string.document_deleted)
                 )
@@ -375,6 +445,7 @@ class ArchiveViewModel(
         }
     }
 
+    /** Call it before `uiState.copy(...)`, not inside, or what changes meanwhile is overwritten. */
     private suspend fun loadAllDocuments(
         rootUri: Uri,
         folders: List<ArchiveFolder>
@@ -393,14 +464,15 @@ class ArchiveViewModel(
 
     class Factory(
         private val repository: ArchiveDataSource,
-        private val documentRecognizer: DocumentRecognizer
+        private val documentRecognizer: DocumentRecognizer,
+        private val learnedSenders: LearnedSenders
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             require(modelClass.isAssignableFrom(ArchiveViewModel::class.java)) {
                 "Unknown ViewModel class: ${modelClass.name}"
             }
-            return ArchiveViewModel(repository, documentRecognizer) as T
+            return ArchiveViewModel(repository, documentRecognizer, learnedSenders) as T
         }
     }
 }

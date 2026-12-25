@@ -20,8 +20,16 @@ interface DocumentMetadataDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(entity: DocumentMetadataEntity): Long
 
+    /** For a new document. A row with its URI is left over from one that was deleted outside the app. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertReplacing(entity: DocumentMetadataEntity)
+
     @Update
     suspend fun update(entity: DocumentMetadataEntity)
+
+    /** For a document whose URI may be new. Another row with it is left over, as in [insertReplacing]. */
+    @Update(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun updateReplacing(entity: DocumentMetadataEntity)
 
     @Query("DELETE FROM document_metadata WHERE id = :id")
     suspend fun deleteById(id: Long)

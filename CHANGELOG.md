@@ -6,11 +6,19 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ### Neu
 
+- Nach dem Scannen gibt es eigene Felder für Dokumentdatum, Art und Absender. Die App füllt sie mit dem, was sie erkennt, und du kannst jedes einzeln ändern oder leeren. Der Name setzt sich daraus zusammen. Gibst du einen eigenen Namen ein, bleibt er, bis du ihn zurücksetzt
+- Die Felder für Art und Absender bieten eine Auswahl an, die beim Tippen kürzer wird: die üblichen Arten und alles, was du schon verwendet hast. Du kannst auch etwas anderes eingeben
+- Datum, Art und Absender werden mit dem Dokument gespeichert. Unter „Details bearbeiten“ kannst du sie ändern und bei älteren Dokumenten Art und Absender ergänzen. Der Dateiname bleibt dabei gleich
+- Die App lernt Absender: Trägst du nach dem Scannen einen Absender ein oder korrigierst ihn, schlägt sie ihn beim nächsten Dokument von dort selbst vor. Sie erkennt ihn zum Beispiel an USt-IdNr., IBAN oder Webadresse. Unter dem Feld steht, woran sie ihn erkannt hat oder dass du den Vorschlag prüfen solltest
+- Lag die App mit einem gelernten Absender falsch, korrigiere ihn einfach nach dem Scannen: Sie benennt ihn um oder merkt sich beide. Auch deine eigene IBAN auf einer Lastschrift führt sie dann nicht mehr in die Irre
+- In den Einstellungen siehst du unter „Gelernte Absender“, was die App gelernt hat, und kannst Falsches löschen. Deine Dokumente bleiben dabei unverändert. Alles Gelernte bleibt auf dem Handy und außerhalb von Cloud-Backups
 - In den Einstellungen kannst du unter „Darstellung“ wählen, ob die App hell oder dunkel ist. Ohne Auswahl richtet sie sich weiter nach deinem Handy
 
 ### Behoben
 
 - Ist dein Handy dunkel eingestellt, blitzt die App beim Start nicht mehr hell auf
+- Beendet Android die App im Hintergrund, während du gerade ein Dokument benennst oder seine Details bearbeitest, taucht deine Eingabe nicht mehr beim nächsten Dokument auf
+- Hast du ein Dokument außerhalb der App gelöscht und speicherst danach einen Scan unter demselben Namen, übernimmt er nicht mehr das Dokumentdatum des gelöschten. Gibst du stattdessen einem anderen Dokument diesen Namen, meldet die App keinen Fehler mehr, und es behält sein eigenes Datum
 
 ## 1.3.0 - 2026-12-24
 

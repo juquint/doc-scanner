@@ -2,12 +2,24 @@ package com.quint.docscanner
 
 import android.net.Uri
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -19,12 +31,17 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.quint.docscanner.acceptance.option
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
+import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.recognition.RecognizedDocument
+import com.quint.docscanner.recognition.SenderMark
+import com.quint.docscanner.recognition.SenderMarkType
 import com.quint.docscanner.ui.theme.DocScannerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -67,7 +84,7 @@ class ArchiveScreenTest {
             DocScannerTheme {
                 TestArchiveScreen(
                     state = state,
-                    onSavePendingScan = { name, _ -> submittedName = name }
+                    onSavePendingScan = { name, _, _ -> submittedName = name }
                 )
             }
         }
@@ -170,7 +187,7 @@ class ArchiveScreenTest {
         val dialog = openScanDialog()
         dialog.recognise(LocalDate.of(2026, 8, 20), "Rechnung")
         composeRule.onNodeWithText("No date").performClick()
-        composeRule.onNodeWithText("Rechnung").assertIsDisplayed()
+        composeRule.onNodeWithText("PDF name").assertTextContains("Rechnung")
 
         composeRule.onNodeWithText("Set document date").performClick()
         composeRule.onNodeWithText("OK").performClick()
@@ -189,22 +206,563 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText("Scan.pdf").assertIsDisplayed()
     }
 
+    @Test
+    fun recognisedKindAndSender_fillTheirFieldsAndAreSaved() {
+        val dialog = openScanDialog()
+        composeRule.onNodeWithText("Recognizing kind…").assertIsDisplayed()
+        composeRule.onNodeWithText("Recognizing sender…").assertIsDisplayed()
+
+        dialog.recognise(LocalDate.of(2026, 8, 20), "Rechnung", "Stadtwerke Berlin")
+        composeRule.onNodeWithText("Kind").assertTextContains("Rechnung")
+        composeRule.onNodeWithText("Sender").assertTextContains("Stadtwerke Berlin")
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(
+            listOf(DocumentDetails(LocalDate.of(2026, 8, 20), "Rechnung", "Stadtwerke Berlin")),
+            dialog.savedDetails
+        )
+    }
+
+    @Test
+    fun changedOrClearedFields_areNotOverwrittenByTheRecognisedOnes() {
+        val dialog = openScanDialog()
+        composeRule.onNodeWithText("Recognizing kind…").performTextInput("x")
+        composeRule.onNodeWithText("Kind").performTextClearance()
+        composeRule.onNodeWithText("Recognizing sender…").performTextInput("Vodafone")
+
+        dialog.recognise(LocalDate.of(2026, 8, 20), "Rechnung", "Stadtwerke Berlin")
+        composeRule.onNodeWithText("Kind").assertTextEquals("Kind", "")
+        composeRule.onNodeWithText("Sender").assertTextContains("Vodafone")
+        composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Vodafone")
+    }
+
+    @Test
+    fun suggestedName_followsKindAndSender() {
+        val dialog = openScanDialog()
+        dialog.recognise(LocalDate.of(2026, 8, 20), "Rechnung", "Stadtwerke Berlin")
+
+        composeRule.onNodeWithText("Kind").performTextReplacement("Zahlung / Mahnung")
+        composeRule.onNodeWithText("Sender").performTextReplacement("Müller: Partner ")
+        composeRule.onNodeWithText("PDF name")
+            .assertTextContains("2026-08-20 Zahlung-Mahnung Müller-Partner")
+        composeRule.onNodeWithText("Save").performClick()
+        // The fields are stored as entered, only the name leaves characters out.
+        assertEquals(
+            listOf(DocumentDetails(LocalDate.of(2026, 8, 20), "Zahlung / Mahnung", "Müller: Partner")),
+            dialog.savedDetails
+        )
+
+        composeRule.onNodeWithText("Kind").performTextClearance()
+        composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Müller-Partner")
+        composeRule.onNodeWithText("Sender").performTextReplacement(" ")
+        composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Dokument")
+        composeRule.onNodeWithText("Save").performClick()
+        assertEquals(DocumentDetails(LocalDate.of(2026, 8, 20)), dialog.savedDetails.last())
+    }
+
+    @Test
+    fun ownName_staysWhenAFieldChangesUntilItIsReset() {
+        val dialog = openScanDialog()
+        dialog.recognise(LocalDate.of(2026, 8, 20), "Rechnung", "Stadtwerke Berlin")
+        composeRule.onNodeWithText("Reset name").assertDoesNotExist()
+
+        composeRule.onNodeWithText("PDF name").performTextReplacement("Mine")
+        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        composeRule.onNodeWithText("PDF name").assertTextContains("Mine")
+        composeRule.onNodeWithText("Save").performClick()
+        assertEquals(listOf("Mine"), dialog.savedNames)
+        assertEquals("Vodafone", dialog.savedDetails.single().sender)
+
+        composeRule.onNodeWithText("Reset name").performScrollTo().performClick()
+        composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Rechnung Vodafone")
+        composeRule.onNodeWithText("Reset name").assertDoesNotExist()
+        composeRule.onNodeWithText("Kind").performTextClearance()
+        composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Vodafone")
+    }
+
+    @Test
+    fun renamingADocument_offersOnlyTheName() {
+        val document = ArchiveDocument("Policy.pdf", Uri.parse("content://archive/policy"), 1L)
+        composeRule.setContent {
+            DocScannerTheme {
+                TestArchiveScreen(
+                    populatedState().copy(documentBeingRenamed = document, suggestedDocumentName = document.name)
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("PDF name").performTextReplacement("Mine")
+        listOf("Kind", "Sender", "Reset name", "Set document date").forEach {
+            composeRule.onNodeWithText(it).assertDoesNotExist()
+        }
+    }
+
     private class ScanDialog(initial: ArchiveUiState) {
         var state by mutableStateOf(initial)
+        var cancelled = 0
         val savedNames = mutableListOf<String>()
-        val savedDates = mutableListOf<LocalDate?>()
+        val savedDetails = mutableListOf<DocumentDetails>()
+        val savedDates get() = savedDetails.map { it.date }
 
-        fun recognise(date: LocalDate?, kind: String? = null, sender: String? = null) {
+        fun recognise(
+            date: LocalDate?,
+            kind: String? = null,
+            sender: String? = null,
+            marks: List<SenderMark> = emptyList()
+        ) {
             state = state.copy(
-                recognizedDocument = RecognizedDocument(date, kind, sender),
+                recognizedDocument = RecognizedDocument(date, kind, sender, marks),
                 isRecognizing = false
             )
         }
     }
 
-    private fun openScanDialog(): ScanDialog {
+    @Test
+    fun kindField_offersTheFixedListAndTheKindsInTheArchive() {
+        openScanDialog(filed("a", kind = "Übergabeprotokoll"), filed("b", kind = "Rechnung"), filed("c", kind = null))
+
+        composeRule.onNodeWithText("Recognizing kind…").performClick()
+
+        val kinds = offered()
+        assertEquals(listOf("Abrechnung", "Angebot", "Arbeitsunfähigkeitsbescheinigung"), kinds.take(3))
+        // As in a dictionary, so not after Z.
+        assertEquals(listOf("Steuerbescheid", "Übergabeprotokoll", "Verbrauchsabrechnung"), kinds.slice(24..26))
+        assertEquals(29, kinds.size)
+        assertEquals(kinds.distinct(), kinds)
+    }
+
+    @Test
+    fun senderField_offersTheSendersInTheArchiveAlphabetically() {
+        openScanDialog(
+            filed("a", sender = "Vodafone"), filed("b", sender = "apotheke am Markt"),
+            filed("c", sender = "Ärztehaus Nord"), filed("d", sender = "Vodafone"),
+            filed("e", sender = "vodafone"), filed("f", sender = "Bauamt"), filed("g", sender = null)
+        )
+
+        composeRule.onNodeWithText("Recognizing sender…").performClick()
+
+        assertEquals(listOf("apotheke am Markt", "Ärztehaus Nord", "Bauamt", "Vodafone"), offered())
+    }
+
+    @Test
+    fun selection_narrowsDownWhileTypingAndFillsTheField() {
+        val dialog = openScanDialog(
+            filed("a", sender = "Stadtwerke Berlin"), filed("b", sender = "Vodafone"), filed("c", sender = "Stadt Bonn")
+        )
+        dialog.recognise(LocalDate.of(2026, 8, 20), sender = "Vodafone")
+
+        // Opened on a filled field, it still shows what else there is.
+        composeRule.onNodeWithText("Sender").performClick()
+        assertEquals(listOf("Stadt Bonn", "Stadtwerke Berlin", "Vodafone"), offered())
+        composeRule.onNodeWithText("Sender").performTextReplacement(" STADT")
+        assertEquals(listOf("Stadt Bonn", "Stadtwerke Berlin"), offered())
+        composeRule.onNodeWithText("Sender").performTextReplacement("berlin")
+        assertEquals(listOf("Stadtwerke Berlin"), offered())
+
+        // Nothing left to choose, so the list does not cover the fields below.
+        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        assertEquals(emptyList<String>(), offered())
+
+        composeRule.onNodeWithText("Sender").performTextReplacement("berlin")
+        composeRule.onNodeWithText("Stadtwerke Berlin").performClick()
+        assertEquals(emptyList<String>(), offered())
+        composeRule.onNodeWithText("Sender").assertTextContains("Stadtwerke Berlin")
+        composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Stadtwerke Berlin")
+        composeRule.onNodeWithText("Save").performClick()
+        assertEquals("Stadtwerke Berlin", dialog.savedDetails.single().sender)
+    }
+
+    @Test
+    fun selection_closesWhenAnotherFieldGetsTheFocus() {
+        openScanDialog(filed("a", sender = "Vodafone"))
+        composeRule.onNodeWithText("Recognizing sender…").performClick()
+        assertEquals(listOf("Vodafone"), offered())
+
+        composeRule.onNodeWithText("PDF name").performTextReplacement("Mine")
+
+        assertEquals(emptyList<String>(), offered())
+    }
+
+    @Test
+    fun back_closesTheSelectionBeforeTheDialog() {
+        val dialog = openScanDialog(filed("a", sender = "Vodafone"))
+        composeRule.onNodeWithText("Recognizing sender…").performClick()
+        assertEquals(listOf("Vodafone"), offered())
+
+        Espresso.pressBack()
+        assertEquals(emptyList<String>(), offered())
+        assertEquals(0, dialog.cancelled)
+
+        Espresso.pressBack()
+        assertEquals(1, dialog.cancelled)
+    }
+
+    @Test
+    fun input_takesTheSpellingOfAnEntry() {
+        val dialog = openScanDialog(filed("a", kind = "Spendenbrief", sender = "Vodafone"))
+
+        // The same for what was recognised, or both spellings would end up in the archive.
+        dialog.recognise(LocalDate.of(2026, 8, 20), "Rechnung", "VODAFONE")
+        composeRule.onNodeWithText("Sender").assertTextContains("Vodafone")
+
+        dialog.recognise(LocalDate.of(2026, 8, 20), "Mahnung", "Shop")
+        composeRule.onNodeWithText("Kind").performTextReplacement(" spendenBRIEF ")
+        composeRule.onNodeWithText("Sender").performTextReplacement(" vodafone")
+        composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Spendenbrief Vodafone")
+        composeRule.onNodeWithText("Save").performClick()
+        composeRule.onNodeWithText("Kind").performTextReplacement("rechnung")
+        composeRule.onNodeWithText("Sender").performTextReplacement("vodafone Shop")
+        composeRule.onNodeWithText("Save").performClick()
+
+        val date = LocalDate.of(2026, 8, 20)
+        assertEquals(
+            listOf(
+                DocumentDetails(date, "Spendenbrief", "Vodafone"),
+                DocumentDetails(date, "Rechnung", "vodafone Shop")
+            ),
+            dialog.savedDetails
+        )
+    }
+
+    @Test
+    fun changingOnlyTheCaseOfWhatTheFieldShowed_counts() {
+        val dialog = openScanDialog(
+            filed("a", kind = "spendenbrief", sender = "vodafone"), filed("b", kind = "spendenbrief", sender = "vodafone")
+        )
+        dialog.recognise(LocalDate.of(2026, 8, 20), "SPENDENBRIEF", "VODAFONE")
+        composeRule.onNodeWithText("Kind").assertTextContains("spendenbrief")
+        composeRule.onNodeWithText("Sender").assertTextContains("vodafone")
+
+        // What was typed in between does not matter.
+        listOf("", "Vod", "Vodafone").forEach { composeRule.onNodeWithText("Sender").performTextReplacement(it) }
+        listOf("", "Spenden", "Spendenbrief").forEach { composeRule.onNodeWithText("Kind").performTextReplacement(it) }
+        composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Spendenbrief Vodafone")
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(
+            DocumentDetails(LocalDate.of(2026, 8, 20), "Spendenbrief", "Vodafone"),
+            dialog.savedDetails.single()
+        )
+    }
+
+    @Test
+    fun aNewScan_startsWithoutWhatWasTypedForTheLastOne() {
+        val dialog = openScanDialog(filed("a", kind = "Spendenbrief", sender = "Vodafone"))
+        dialog.recognise(null, "Spendenbrief", "Vodafone")
+        composeRule.onNodeWithText("Kind").performTextReplacement("SPENDENBRIEF")
+        composeRule.onNodeWithText("Sender").performTextReplacement("VODAFONE")
+
+        dialog.state = dialog.state.copy(pendingScanUri = Uri.parse("content://scanner/next-document"))
+        composeRule.onNodeWithText("Kind").assertTextContains("Spendenbrief")
+        composeRule.onNodeWithText("Sender").assertTextContains("Vodafone")
+
+        // Typed into fields that show nothing yet, so it corrects nothing.
+        dialog.recognise(null)
+        composeRule.onNodeWithText("Kind").performTextReplacement("SPENDENBRIEF")
+        composeRule.onNodeWithText("Sender").performTextReplacement("VODAFONE")
+        composeRule.onNodeWithText("Save").performClick()
+        assertEquals(DocumentDetails(null, "Spendenbrief", "Vodafone"), dialog.savedDetails.single())
+    }
+
+    @Test
+    fun afterAndroidEndedTheApp_theNextScanShowsNothingTypedForTheLastOne() {
+        val app = restorableScreen(scan("first", RecognizedDocument(LocalDate.of(2026, 7, 14), "Rechnung", "Musterfunk")))
+        composeRule.onNodeWithText("No date").performClick()
+        composeRule.onNodeWithText("Kind").performTextReplacement("Mahnung")
+        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        composeRule.onNodeWithText("PDF name").performTextReplacement("My own name")
+
+        app.endAndRestart()
+        app.state = scan("next", RecognizedDocument(LocalDate.of(2026, 3, 12), "Vertrag", "Stadtwerke"))
+
+        composeRule.onNodeWithText("12 Mar 2026").assertIsDisplayed()
+        composeRule.onNodeWithText("Kind").assertTextContains("Vertrag")
+        composeRule.onNodeWithText("Sender").assertTextContains("Stadtwerke")
+        composeRule.onNodeWithText("PDF name").assertTextContains("2026-03-12 Vertrag Stadtwerke")
+    }
+
+    @Test
+    fun afterAndroidEndedTheApp_theLastSuggestionDoesNotCountAsSeenForTheNextScan() {
+        val app = restorableScreen(scan("first", RecognizedDocument(sender = "Musterfunk")))
+        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+
+        app.endAndRestart()
+        app.state = scan("next").copy(isRecognizing = true)
+        composeRule.onNode(hasSetTextAction() and hasText("sender", substring = true, ignoreCase = true))
+            .performTextReplacement("Stadtwerke")
+        app.state = scan("next", RecognizedDocument(sender = "STADTWERKE"))
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf(false), app.suggestionsSeen)
+    }
+
+    @Test
+    fun afterAndroidEndedTheApp_theDatePickerOfTheLastScanIsGone() {
+        val app = restorableScreen(scan("first", RecognizedDocument(LocalDate.of(2026, 7, 14))))
+        composeRule.onNodeWithText("14 Jul 2026").performClick()
+        composeRule.onNodeWithText("July 20, 2026", substring = true).performClick()
+
+        app.endAndRestart()
+        app.state = scan("next", RecognizedDocument(LocalDate.of(2026, 3, 12)))
+
+        composeRule.onNodeWithText("OK").assertDoesNotExist()
+        composeRule.onNodeWithText("12 Mar 2026").performClick()
+        composeRule.onNodeWithText("March 2026").assertIsDisplayed()
+    }
+
+    @Test
+    fun afterAndroidEndedTheApp_renamingAnotherDocumentStartsWithItsName() {
+        val app = restorableScreen(renaming("first"))
+        composeRule.onNodeWithText("PDF name").performTextReplacement("My own name")
+
+        app.endAndRestart()
+        app.state = renaming("next")
+
+        composeRule.onNodeWithText("PDF name").assertTextContains("next.pdf")
+    }
+
+    @Test
+    fun afterAndroidEndedTheApp_editingAnotherDocumentShowsWhatIsStoredForIt() {
+        val app = restorableScreen(
+            editing(filed("first", "Rechnung", "Musterfunk").copy(documentDate = LocalDate.of(2026, 7, 14)))
+        )
+        composeRule.onNodeWithText("Kind").performTextReplacement("Mahnung")
+        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        composeRule.onNodeWithText("14 Jul 2026").performClick()
+
+        app.endAndRestart()
+        app.state = editing(filed("next", "Vertrag", "Stadtwerke").copy(documentDate = LocalDate.of(2026, 3, 12)))
+
+        composeRule.onNodeWithText("OK").assertDoesNotExist()
+        composeRule.onNodeWithText("Save").performClick()
+        assertEquals(
+            listOf(DocumentDetails(LocalDate.of(2026, 3, 12), "Vertrag", "Stadtwerke")),
+            app.editedDetails
+        )
+    }
+
+    @Test
+    fun rotating_keepsWhatWasTypedForAScan() {
+        val app = restorableScreen(scan("first", RecognizedDocument(LocalDate.of(2026, 7, 14), "Rechnung", "Musterfunk")))
+        composeRule.onNodeWithText("No date").performClick()
+        composeRule.onNodeWithText("Kind").performTextReplacement("Mahnung")
+        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        composeRule.onNodeWithText("PDF name").performTextReplacement("My own name")
+        composeRule.onNodeWithText("Set document date").performClick()
+
+        app.rotate()
+
+        composeRule.onNodeWithText("OK").assertIsDisplayed()
+        composeRule.onNode(hasText("Cancel") and hasAnyAncestor(isDialog()) and hasAnySibling(hasText("OK")))
+            .performClick()
+        composeRule.onNodeWithText("Set document date").assertIsDisplayed()
+        composeRule.onNodeWithText("Kind").assertTextContains("Mahnung")
+        composeRule.onNodeWithText("Sender").assertTextContains("Vodafone")
+        composeRule.onNodeWithText("PDF name").assertTextContains("My own name")
+        composeRule.onNodeWithText("Save").performClick()
+        assertEquals(listOf(true), app.suggestionsSeen)
+    }
+
+    @Test
+    fun rotating_keepsWhatWasTypedWhileRenamingAndEditing() {
+        val app = restorableScreen(renaming("first"))
+        composeRule.onNodeWithText("PDF name").performTextReplacement("My own name")
+        app.rotate()
+        composeRule.onNodeWithText("PDF name").assertTextContains("My own name")
+
+        app.state = editing(filed("first", "Rechnung", "Musterfunk").copy(documentDate = LocalDate.of(2026, 7, 14)))
+        composeRule.onNodeWithText("Clear document date").performClick()
+        composeRule.onNodeWithText("Kind").performTextReplacement("Mahnung")
+        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        app.rotate()
+        composeRule.onNodeWithText("Save").performClick()
+        assertEquals(listOf(DocumentDetails(null, "Mahnung", "Vodafone")), app.editedDetails)
+    }
+
+    private fun scan(name: String, recognized: RecognizedDocument = RecognizedDocument()) = populatedState().copy(
+        pendingScanUri = Uri.parse("content://scanner/$name"),
+        suggestedDocumentName = "2026-08-30_123456_document.pdf",
+        recognizedDocument = recognized
+    )
+
+    private fun renaming(name: String) =
+        populatedState().copy(documentBeingRenamed = filed(name), suggestedDocumentName = "$name.pdf")
+
+    private fun editing(document: ArchiveDocument) = populatedState().copy(documentBeingEdited = document)
+
+    private fun restorableScreen(initialState: ArchiveUiState) = RestorableScreen().apply { show(initialState) }
+
+    /** The screen with what Android saves of it. The view model, and so [state], is not part of that. */
+    private inner class RestorableScreen {
+        private val tester = StateRestorationTester(composeRule)
+        private var stateAtStart = ArchiveUiState()
+        private lateinit var shown: MutableState<ArchiveUiState>
+        val suggestionsSeen = mutableListOf<Boolean>()
+        val editedDetails = mutableListOf<DocumentDetails>()
+
+        var state: ArchiveUiState
+            get() = shown.value
+            set(value) {
+                shown.value = value
+            }
+
+        fun show(initialState: ArchiveUiState) {
+            stateAtStart = initialState
+            tester.setContent {
+                shown = remember { mutableStateOf(stateAtStart) }
+                DocScannerTheme {
+                    TestArchiveScreen(
+                        state = shown.value,
+                        onSavePendingScan = { _, _, seen -> suggestionsSeen += seen },
+                        onUpdateDocumentDetails = { editedDetails += it }
+                    )
+                }
+            }
+        }
+
+        /** Android ends the process in the background. The view model starts anew, without any dialog. */
+        fun endAndRestart() = restore(populatedState())
+
+        fun rotate() = restore(state)
+
+        private fun restore(newState: ArchiveUiState) {
+            stateAtStart = newState
+            tester.emulateSavedInstanceStateRestore()
+        }
+    }
+
+    @Test
+    fun whatWasTypedBeforeTheResult_correctsNothing() {
+        val dialog = openScanDialog(filed("a", kind = "Spendenbrief", sender = "Vodafone"))
+        composeRule.onNodeWithText("Recognizing kind…").performTextReplacement("spendenbrief")
+        composeRule.onNodeWithText("Recognizing sender…").performTextReplacement("vodafone")
+
+        dialog.recognise(null, "Spendenbrief", "VODAFONE")
+        // Changed again, now that there is a result. The fields never showed it.
+        composeRule.onNodeWithText("Kind").performTextReplacement("SPENDENBRIEF")
+        composeRule.onNodeWithText("Sender").performTextReplacement("VODAFONE")
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(DocumentDetails(null, "Spendenbrief", "Vodafone"), dialog.savedDetails.single())
+    }
+
+    @Test
+    fun senderHint_saysWhereTheSuggestionComesFromUntilTheFieldIsChanged() {
+        val dialog = openScanDialog()
+        val byDomain = "Learned, recognized by musterfunk.de"
+        val byApp = "Recognized automatically, please check"
+        dialog.state = dialog.state.copy(
+            learnedSenders = listOf(LearnedSender(1, "Musterfunk Mobil", listOf(domain, iban)))
+        )
+
+        dialog.recognise(null, sender = "Shop", marks = listOf(iban, domain))
+        composeRule.onNodeWithText("Sender").assertTextContains("Musterfunk Mobil")
+        composeRule.onNodeWithText("Learned, recognized by DE89 3704 0044 0532 0130 00").assertIsDisplayed()
+
+        dialog.recognise(null, sender = "Shop", marks = listOf(domain))
+        composeRule.onNodeWithText(byDomain).assertIsDisplayed()
+        composeRule.onNodeWithText(byApp).assertDoesNotExist()
+
+        dialog.recognise(null, kind = "Rechnung", sender = "Shop")
+        composeRule.onNodeWithText("Sender").assertTextContains("Shop")
+        composeRule.onNodeWithText(byApp).assertIsDisplayed()
+
+        dialog.recognise(null, kind = "Rechnung")
+        composeRule.onNodeWithText(byApp).assertDoesNotExist()
+
+        dialog.recognise(null, sender = "Shop")
+        composeRule.onNodeWithText("Sender").performTextReplacement("Shop 2")
+        composeRule.onNodeWithText(byApp).assertDoesNotExist()
+        composeRule.onNodeWithText("Sender").performTextClearance()
+        composeRule.onNodeWithText(byApp).assertDoesNotExist()
+    }
+
+    @Test
+    fun senderField_offersLearnedSendersNoDocumentHas() {
+        val dialog = openScanDialog(filed("a", sender = "Vodafone"))
+        dialog.state = dialog.state.copy(
+            learnedSenders = listOf(LearnedSender(1, "Musterfunk", listOf(domain)), LearnedSender(2, "VODAFONE", listOf(iban)))
+        )
+
+        composeRule.onNodeWithText("Recognizing sender…").performClick()
+
+        // Their spelling counts, not the one of the document.
+        assertEquals(listOf("Musterfunk", "VODAFONE"), offered())
+    }
+
+    @Test
+    fun editingDetails_canChangeTheSpellingOnlyThisDocumentHas() {
+        val edited = filed("a", kind = "spendenbrief", sender = "vodafone")
+        val saved = mutableListOf<DocumentDetails>()
+        composeRule.setContent {
+            DocScannerTheme {
+                TestArchiveScreen(
+                    populatedState().copy(
+                        documents = listOf(edited, filed("b", sender = "Musterfunk")),
+                        // Learned when this document was scanned.
+                        learnedSenders = listOf(LearnedSender(1, "vodafone", listOf(domain))),
+                        documentBeingEdited = edited
+                    ),
+                    onUpdateDocumentDetails = { saved += it }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Kind").performTextReplacement("Spendenbrief")
+        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        composeRule.onNodeWithText("Save").performClick()
+        composeRule.onNodeWithText("Sender").performTextReplacement("MUSTERfunk")
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf("Spendenbrief", "Spendenbrief"), saved.map { it.kind })
+        assertEquals(listOf("Vodafone", "Musterfunk"), saved.map { it.sender })
+    }
+
+    @Test
+    fun editingDetails_keepsTheSpellingOfWhatWasNotTouched() {
+        val edited = filed("a", kind = "Spendenbrief", sender = "Vodafone")
+        val saved = mutableListOf<DocumentDetails>()
+        composeRule.setContent {
+            DocScannerTheme {
+                TestArchiveScreen(
+                    populatedState().copy(
+                        documents = listOf(filed("b", kind = "spendenbrief", sender = "VODAFONE"), edited),
+                        learnedSenders = listOf(LearnedSender(1, "vodafone", listOf(domain))),
+                        documentBeingEdited = edited
+                    ),
+                    onUpdateDocumentDetails = { saved += it }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Save").performClick()
+        composeRule.onNodeWithText("Sender").performTextReplacement("Musterfunk")
+        composeRule.onNodeWithText("Save").performClick()
+        composeRule.onNodeWithText("Kind").performTextReplacement("Rechnung")
+        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf("Spendenbrief", "Spendenbrief", "Rechnung"), saved.map { it.kind })
+        assertEquals(listOf("Vodafone", "Musterfunk", "Vodafone"), saved.map { it.sender })
+    }
+
+    private val domain = SenderMark(SenderMarkType.DOMAIN, "musterfunk.de")
+    private val iban = SenderMark(SenderMarkType.IBAN, "DE89370400440532013000")
+
+    /** What the open selection lists, from top to bottom. */
+    private fun offered(): List<String> = composeRule
+        .onAllNodes(hasAnyAncestor(isPopup()) and hasClickAction())
+        .fetchSemanticsNodes()
+        .map { it.config[SemanticsProperties.Text].single().text }
+
+    private fun filed(name: String, kind: String? = null, sender: String? = null) = ArchiveDocument(
+        "$name.pdf", Uri.parse("content://archive/$name"), 1L, "Insurance", kind = kind, sender = sender
+    )
+
+    private fun openScanDialog(vararg documents: ArchiveDocument): ScanDialog {
         val dialog = ScanDialog(
             populatedState().copy(
+                documents = documents.toList(),
                 pendingScanUri = Uri.parse("content://scanner/new-document"),
                 suggestedDocumentName = "Scan.pdf",
                 isRecognizing = true
@@ -214,9 +772,10 @@ class ArchiveScreenTest {
             DocScannerTheme {
                 TestArchiveScreen(
                     state = dialog.state,
-                    onSavePendingScan = { name, date ->
+                    onCancelPendingScan = { dialog.cancelled++ },
+                    onSavePendingScan = { name, details, _ ->
                         dialog.savedNames += name
-                        dialog.savedDates += date
+                        dialog.savedDetails += details
                     }
                 )
             }
@@ -425,6 +984,19 @@ class ArchiveScreenTest {
     }
 
     @Test
+    fun settings_showAMessageThatArrivesWhileTheyAreOpen() {
+        var state by mutableStateOf(populatedState())
+        composeRule.setContent {
+            DocScannerTheme { TestArchiveScreen(state = state) }
+        }
+        composeRule.onNodeWithContentDescription("Settings").performClick()
+
+        state = state.copy(message = UiText(R.string.failed_delete_learned_sender))
+
+        composeRule.onNodeWithText("Could not delete learned sender").assertIsDisplayed()
+    }
+
+    @Test
     @Config(qualifiers = "+de-rDE")
     fun inGerman_documentsAndDatesAreGerman() {
         composeRule.setContent {
@@ -531,7 +1103,9 @@ private fun TestArchiveScreen(
     onUpdateFolderColor: (ArchiveFolder, FolderColor) -> Unit = { _, _ -> },
     onRequestDelete: (ArchiveDocument) -> Unit = {},
     onConfirmDelete: () -> Unit = {},
-    onSavePendingScan: (String, java.time.LocalDate?) -> Unit = { _, _ -> }
+    onSavePendingScan: (name: String, details: DocumentDetails, suggestionSeen: Boolean) -> Unit = { _, _, _ -> },
+    onCancelPendingScan: () -> Unit = {},
+    onUpdateDocumentDetails: (DocumentDetails) -> Unit = {}
 ) {
     var screenState by androidx.compose.runtime.remember(state) {
         androidx.compose.runtime.mutableStateOf(state)
@@ -552,10 +1126,10 @@ private fun TestArchiveScreen(
         onBeginEditDetails = onBeginEditDetails,
         onRequestDelete = onRequestDelete,
         onSavePendingScan = onSavePendingScan,
-        onCancelPendingScan = {},
+        onCancelPendingScan = onCancelPendingScan,
         onRenameDocument = {},
         onCancelRename = {},
-        onUpdateDocumentDate = {},
+        onUpdateDocumentDetails = onUpdateDocumentDetails,
         onCancelEditDetails = {},
         onConfirmDelete = onConfirmDelete,
         onCancelDelete = {},
@@ -583,6 +1157,7 @@ private fun TestArchiveScreen(
         onLanguageChange = { language = it },
         appearance = Appearance.SYSTEM,
         onAppearanceChange = {},
+        onDeleteLearnedSender = {},
         onMessageShown = { screenState = screenState.copy(message = null) }
     )
 }

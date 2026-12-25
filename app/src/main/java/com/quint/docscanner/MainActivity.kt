@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -59,6 +61,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -79,6 +85,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
@@ -88,6 +95,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.platform.LocalResources
@@ -104,10 +112,13 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.RESULT_
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.SCANNER_MODE_FULL
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
+import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.data.RoomLearnedSenders
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.MlKitPageTextReader
 import com.quint.docscanner.ui.theme.DocScannerTheme
@@ -180,7 +191,8 @@ class MainActivity : ComponentActivity() {
             this,
             ArchiveViewModel.Factory(
                 ArchiveRepository(applicationContext),
-                DocumentRecognizer(MlKitPageTextReader(applicationContext))
+                DocumentRecognizer(MlKitPageTextReader(applicationContext)),
+                RoomLearnedSenders(ArchiveDatabase.getInstance(applicationContext).learnedSenderDao())
             )
         )[ArchiveViewModel::class.java]
         appearance = Appearance.current(this)
@@ -206,7 +218,7 @@ class MainActivity : ComponentActivity() {
                     onCancelPendingScan = archiveViewModel::cancelPendingScan,
                     onRenameDocument = archiveViewModel::renameDocument,
                     onCancelRename = archiveViewModel::cancelRename,
-                    onUpdateDocumentDate = archiveViewModel::updateDocumentDate,
+                    onUpdateDocumentDetails = archiveViewModel::updateDocumentDetails,
                     onCancelEditDetails = archiveViewModel::cancelEditDetails,
                     onConfirmDelete = archiveViewModel::confirmDelete,
                     onCancelDelete = archiveViewModel::cancelDelete,
@@ -224,6 +236,7 @@ class MainActivity : ComponentActivity() {
                         it.save(this)
                         appearance = it
                     },
+                    onDeleteLearnedSender = archiveViewModel::deleteLearnedSender,
                     onMessageShown = archiveViewModel::messageShown
                 )
             }
@@ -294,11 +307,11 @@ fun ArchiveScreen(
     onBeginRename: (ArchiveDocument) -> Unit,
     onBeginEditDetails: (ArchiveDocument) -> Unit,
     onRequestDelete: (ArchiveDocument) -> Unit,
-    onSavePendingScan: (String, LocalDate?) -> Unit,
+    onSavePendingScan: (name: String, details: DocumentDetails, suggestionSeen: Boolean) -> Unit,
     onCancelPendingScan: () -> Unit,
     onRenameDocument: (String) -> Unit,
     onCancelRename: () -> Unit,
-    onUpdateDocumentDate: (LocalDate?) -> Unit,
+    onUpdateDocumentDetails: (DocumentDetails) -> Unit,
     onCancelEditDetails: () -> Unit,
     onConfirmDelete: () -> Unit,
     onCancelDelete: () -> Unit,
@@ -310,6 +323,7 @@ fun ArchiveScreen(
     onLanguageChange: (AppLanguage) -> Unit,
     appearance: Appearance,
     onAppearanceChange: (Appearance) -> Unit,
+    onDeleteLearnedSender: (Long) -> Unit,
     onMessageShown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -334,6 +348,9 @@ fun ArchiveScreen(
             onLanguageChange = onLanguageChange,
             appearance = appearance,
             onAppearanceChange = onAppearanceChange,
+            learnedSenders = state.learnedSenders,
+            onDeleteLearnedSender = onDeleteLearnedSender,
+            snackbarHostState = snackbarHostState,
             onClose = { settingsOpen = false },
             modifier = modifier
         )
@@ -445,20 +462,27 @@ fun ArchiveScreen(
         }
     }
 
-    DocumentNameDialog(
-        state = state,
-        busy = busy,
-        onSavePendingScan = onSavePendingScan,
-        onCancelPendingScan = onCancelPendingScan,
-        onRenameDocument = onRenameDocument,
-        onCancelRename = onCancelRename
-    )
-    DocumentDetailsDialog(
-        document = state.documentBeingEdited,
-        busy = busy,
-        onSave = onUpdateDocumentDate,
-        onCancel = onCancelEditDetails
-    )
+    // What the user enters in a dialog belongs to one scan or document. With the key, rememberSaveable finds
+    // it again only for that one. Inputs of rememberSaveable are not enough: after Android has ended the
+    // process, it restores the values without comparing them.
+    key(state.pendingScanUri ?: state.documentBeingRenamed?.uri) {
+        DocumentNameDialog(
+            state = state,
+            busy = busy,
+            onSavePendingScan = onSavePendingScan,
+            onCancelPendingScan = onCancelPendingScan,
+            onRenameDocument = onRenameDocument,
+            onCancelRename = onCancelRename
+        )
+    }
+    key(state.documentBeingEdited?.uri) {
+        DocumentDetailsDialog(
+            state = state,
+            busy = busy,
+            onSave = onUpdateDocumentDetails,
+            onCancel = onCancelEditDetails
+        )
+    }
     DeleteDocumentDialog(
         document = state.documentPendingDeletion,
         busy = busy,
@@ -1205,11 +1229,12 @@ private fun folderAccentColor(folderColor: FolderColor): Color {
     }
 }
 
+/** Call it inside a `key` for the scan or document it shows. */
 @Composable
 private fun DocumentNameDialog(
     state: ArchiveUiState,
     busy: Boolean,
-    onSavePendingScan: (String, LocalDate?) -> Unit,
+    onSavePendingScan: (name: String, details: DocumentDetails, suggestionSeen: Boolean) -> Unit,
     onCancelPendingScan: () -> Unit,
     onRenameDocument: (String) -> Unit,
     onCancelRename: () -> Unit
@@ -1219,22 +1244,31 @@ private fun DocumentNameDialog(
     val isRenaming = state.documentBeingRenamed != null
     if (!isNamingScan && !isRenaming) return
 
-    // Date and name are recognised while the dialog is open. Once the user has picked or cleared the
-    // date, or changed the name, theirs counts.
-    var chosenDate by rememberSaveable(state.pendingScanUri) { mutableStateOf<LocalDate?>(null) }
-    var hasChosenDate by rememberSaveable(state.pendingScanUri) { mutableStateOf(false) }
+    // Date, kind and sender are recognised while the dialog is open. Once the user has changed or
+    // cleared one of them, theirs counts. The same goes for the name, until it is reset.
+    var chosenDate by rememberSaveable { mutableStateOf<LocalDate?>(null) }
+    var hasChosenDate by rememberSaveable { mutableStateOf(false) }
     val documentDate = if (hasChosenDate) chosenDate else state.recognizedDocument.date
     val isRecognizingDate = state.isRecognizing && !hasChosenDate
     fun chooseDate(date: LocalDate?) {
         chosenDate = date
         hasChosenDate = true
     }
-    var typedName by rememberSaveable(
-        state.pendingScanUri,
-        state.documentBeingRenamed?.uri
-    ) { mutableStateOf<String?>(null) }
+    var typedName by rememberSaveable { mutableStateOf<String?>(null) }
+    val kindInput = rememberSaveable(saver = DetailInput.Saver) { DetailInput() }
+    val senderInput = rememberSaveable(saver = DetailInput.Saver) { DetailInput() }
+    val suggestionSeen = senderInput.typed == null || senderInput.shownBefore.isNotEmpty()
+    val kinds = state.kindSelection
+    val senders = state.senderSelection
+    val kind = kindInput.typed ?: kinds.spellingOf(state.recognizedDocument.kind.orEmpty())
+    val sender = senderInput.typed ?: state.senderSuggestion?.sender.orEmpty()
+    val details = DocumentDetails.fromFields(
+        documentDate,
+        kinds.spellingAfterChange(from = kindInput.shownBefore, to = kind),
+        senders.spellingAfterChange(from = senderInput.shownBefore, to = sender)
+    )
     val documentName = typedName
-        ?: if (isNamingScan) state.suggestedScanName(documentDate) else state.suggestedDocumentName.orEmpty()
+        ?: if (isNamingScan) state.suggestedScanName(details) else state.suggestedDocumentName.orEmpty()
     val isRecognizingName = isNamingScan && state.isRecognizing && typedName == null
     var datePickerOpen by rememberSaveable { mutableStateOf(false) }
 
@@ -1247,40 +1281,73 @@ private fun DocumentNameDialog(
         title = { Text(stringResource(if (isNamingScan) R.string.name_scan_title else R.string.rename_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = documentName,
-                    onValueChange = { typedName = it },
-                    label = { Text(stringResource(R.string.pdf_name)) },
-                    singleLine = true,
-                    enabled = !busy,
-                    supportingText = {
-                        Text(
-                            stringResource(
-                                if (isRecognizingName) R.string.recognizing_name else R.string.pdf_name_hint
-                            )
+                // With the keyboard open, not everything fits. An error stays in view below.
+                Column(
+                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (isNamingScan) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(onClick = { datePickerOpen = true }, enabled = !busy) {
+                                Icon(Icons.Default.CalendarMonth, null)
+                                Text(
+                                    documentDate?.let(dates::format) ?: stringResource(
+                                        if (isRecognizingDate) R.string.recognizing_date
+                                        else R.string.set_document_date
+                                    ),
+                                    modifier = Modifier.padding(start = 6.dp)
+                                )
+                            }
+                            if (documentDate != null) {
+                                TextButton(
+                                    onClick = { chooseDate(null) },
+                                    enabled = !busy
+                                ) { Text(stringResource(R.string.no_date)) }
+                            }
+                        }
+                        DetailField(
+                            value = kind,
+                            onValueChange = { kindInput.change(from = kind, to = it) },
+                            selection = kinds,
+                            label = if (state.isRecognizing && kindInput.typed == null) R.string.recognizing_kind
+                            else R.string.kind,
+                            enabled = !busy
+                        )
+                        DetailField(
+                            value = sender,
+                            onValueChange = { senderInput.change(from = sender, to = it) },
+                            selection = senders,
+                            label = if (state.isRecognizing && senderInput.typed == null) R.string.recognizing_sender
+                            else R.string.sender,
+                            enabled = !busy,
+                            hint = state.senderSuggestion?.takeIf { senderInput.typed == null }?.let { suggestion ->
+                                suggestion.learnedBy
+                                    ?.let { stringResource(R.string.sender_learned, it.displayText()) }
+                                    ?: stringResource(R.string.sender_recognized)
+                            }
                         )
                     }
-                )
-                if (isNamingScan) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(onClick = { datePickerOpen = true }, enabled = !busy) {
-                            Icon(Icons.Default.CalendarMonth, null)
+                    OutlinedTextField(
+                        value = documentName,
+                        onValueChange = { typedName = it },
+                        label = { Text(stringResource(R.string.pdf_name)) },
+                        singleLine = true,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                        supportingText = {
                             Text(
-                                documentDate?.let(dates::format) ?: stringResource(
-                                    if (isRecognizingDate) R.string.recognizing_date
-                                    else R.string.set_document_date
-                                ),
-                                modifier = Modifier.padding(start = 6.dp)
+                                stringResource(
+                                    if (isRecognizingName) R.string.recognizing_name else R.string.pdf_name_hint
+                                )
                             )
                         }
-                        if (documentDate != null) {
-                            TextButton(
-                                onClick = { chooseDate(null) },
-                                enabled = !busy
-                            ) { Text(stringResource(R.string.no_date)) }
+                    )
+                    if (isNamingScan && typedName != null) {
+                        TextButton(onClick = { typedName = null }, enabled = !busy) {
+                            Text(stringResource(R.string.reset_name))
                         }
                     }
                 }
@@ -1292,7 +1359,7 @@ private fun DocumentNameDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (isNamingScan) onSavePendingScan(documentName, documentDate)
+                    if (isNamingScan) onSavePendingScan(documentName, details, suggestionSeen)
                     else onRenameDocument(documentName)
                 },
                 enabled = documentName.isNotBlank() && !busy
@@ -1318,23 +1385,112 @@ private fun DocumentNameDialog(
     }
 }
 
+/** What the user has entered in the field for the kind or the sender of a scan. */
+private class DetailInput(typed: String? = null, shownBefore: String = "") {
+    /** Null until the user changes the field. */
+    var typed by mutableStateOf(typed)
+        private set
+
+    /** What the field showed when the user first changed it. A result that arrives later is never shown. */
+    var shownBefore by mutableStateOf(shownBefore)
+        private set
+
+    fun change(from: String, to: String) {
+        if (typed == null) shownBefore = from
+        typed = to
+    }
+
+    companion object {
+        val Saver = listSaver<DetailInput, String?>(
+            save = { listOf(it.typed, it.shownBefore) },
+            restore = { (typed, shownBefore) -> DetailInput(typed, shownBefore.orEmpty()) }
+        )
+    }
+}
+
+/** Takes any text and offers what is in the [selection]. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DetailField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    selection: DetailSelection,
+    @StringRes label: Int,
+    enabled: Boolean,
+    hint: String? = null
+) {
+    var open by remember { mutableStateOf(false) }
+    // A field that is already filled still shows every entry when it is opened.
+    var narrowed by remember { mutableStateOf(false) }
+    val entries = remember(selection, value, narrowed) {
+        if (narrowed) selection.narrowedTo(value) else selection.entries
+    }
+    // With nothing else to choose, the list would only cover the fields below.
+    val isOpen = open && enabled && entries.any { it != value }
+
+    ExposedDropdownMenuBox(
+        expanded = isOpen,
+        onExpandedChange = {
+            open = it
+            narrowed = false
+        }
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = {
+                onValueChange(it)
+                open = true
+                narrowed = true
+            },
+            label = { Text(stringResource(label)) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = isOpen) },
+            supportingText = hint?.let { { Text(it) } },
+            singleLine = true,
+            enabled = enabled,
+            modifier = Modifier
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable, enabled)
+                .onFocusChanged { if (!it.isFocused) open = false }
+                .fillMaxWidth()
+        )
+        ExposedDropdownMenu(expanded = isOpen, onDismissRequest = { open = false }) {
+            entries.forEach { entry ->
+                DropdownMenuItem(
+                    text = { Text(entry) },
+                    onClick = {
+                        onValueChange(entry)
+                        open = false
+                    },
+                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                )
+            }
+        }
+    }
+}
+
+/** Call it inside a `key` for the scan or document it shows. */
 @Composable
 private fun DocumentDetailsDialog(
-    document: ArchiveDocument?,
+    state: ArchiveUiState,
     busy: Boolean,
-    onSave: (LocalDate?) -> Unit,
+    onSave: (DocumentDetails) -> Unit,
     onCancel: () -> Unit
 ) {
-    if (document == null) return
+    val document = state.documentBeingEdited ?: return
     val dates = dateFormats()
-    var documentDate by rememberSaveable(document.uri) { mutableStateOf(document.documentDate) }
+    var documentDate by rememberSaveable { mutableStateOf(document.documentDate) }
+    var kind by rememberSaveable { mutableStateOf(document.kind.orEmpty()) }
+    var sender by rememberSaveable { mutableStateOf(document.sender.orEmpty()) }
     var datePickerOpen by rememberSaveable { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = { if (!busy) onCancel() },
         title = { Text(stringResource(R.string.details_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // With the keyboard open, not everything fits.
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text(document.name, fontWeight = FontWeight.Medium)
                 document.createdAt?.let {
                     Text(
@@ -1373,10 +1529,19 @@ private fun DocumentDetailsDialog(
                         )
                     }
                 }
+                DetailField(kind, { kind = it }, state.kindSelection, label = R.string.kind, enabled = !busy)
+                DetailField(sender, { sender = it }, state.senderSelection, label = R.string.sender, enabled = !busy)
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(documentDate) }, enabled = !busy) {
+            Button(
+                onClick = {
+                    onSave(
+                        state.editedDetails(document, DocumentDetails.fromFields(documentDate, kind, sender))
+                    )
+                },
+                enabled = !busy
+            ) {
                 Text(stringResource(R.string.save))
             }
         },

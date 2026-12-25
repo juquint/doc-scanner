@@ -21,6 +21,19 @@ enum class FolderColor(@param:StringRes val label: Int) {
     PINK(R.string.color_pink)
 }
 
+/** What the user says about a document. Null stands for parts that are empty. */
+data class DocumentDetails(
+    val date: LocalDate? = null,
+    val kind: String? = null,
+    val sender: String? = null
+) {
+    companion object {
+        /** From the text in the fields, which is kept as entered except for spaces around it. */
+        fun fromFields(date: LocalDate?, kind: String, sender: String) =
+            DocumentDetails(date, kind.trim().ifEmpty { null }, sender.trim().ifEmpty { null })
+    }
+}
+
 data class ArchiveDocument(
     val name: String,
     val uri: Uri,
@@ -28,6 +41,8 @@ data class ArchiveDocument(
     val folderName: String? = null,
     val metadataId: Long? = null,
     val documentDate: LocalDate? = null,
+    val kind: String? = null,
+    val sender: String? = null,
     val createdAt: Long? = null,
     val updatedAt: Long? = null
 )

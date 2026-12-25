@@ -6,6 +6,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_1_2
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_2_3
+import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_3_4
+import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_4_5
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -53,10 +55,57 @@ class ArchiveMigrationTest {
     }
 
     @Test
-    fun from1To3_keepsDocuments() {
+    fun from3To4_keepsDocumentsAndStartsWithoutKindAndSender() {
+        helper.createDatabase(database, 3).use { db ->
+            db.execSQL(
+                "INSERT INTO document_metadata VALUES " +
+                    "(7, 'archive', 'scan', '2026-03-02 Rechnung Stadtwerke.pdf', 'Letters', " +
+                    "20000, 300, 0, 400, 50), " +
+                    "(8, 'archive', 'undated', 'Letter.pdf', 'Letters', NULL, 100, 1, 200, NULL)"
+            )
+            db.execSQL("INSERT INTO folder_metadata VALUES ('archive', 'Letters', 'PURPLE')")
+        }
+
+        helper.runMigrationsAndValidate(database, 4, true, MIGRATION_3_4).use { db ->
+            assertEquals(
+                listOf(
+                    "7|archive|scan|2026-03-02 Rechnung Stadtwerke.pdf|Letters|20000|300|0|400|50",
+                    "8|archive|undated|Letter.pdf|Letters|null|100|1|200|null"
+                ),
+                documents(db)
+            )
+            assertEquals(listOf("null|null", "null|null"), rows(db, "SELECT kind, sender FROM document_metadata"))
+            assertEquals(listOf("archive|Letters|PURPLE"), rows(db, "SELECT * FROM folder_metadata"))
+        }
+    }
+
+    @Test
+    fun from4To5_keepsDocumentsAndStartsWithoutLearnedSenders() {
+        helper.createDatabase(database, 4).use { db ->
+            db.execSQL(
+                "INSERT INTO document_metadata VALUES " +
+                    "(7, 'archive', 'scan', 'Scan.pdf', 'Letters', 20000, 300, 0, 400, 50, " +
+                    "'Rechnung', 'Musterfunk')"
+            )
+            db.execSQL("INSERT INTO folder_metadata VALUES ('archive', 'Letters', 'PURPLE')")
+        }
+
+        helper.runMigrationsAndValidate(database, 5, true, MIGRATION_4_5).use { db ->
+            assertEquals(listOf("7|archive|scan|Scan.pdf|Letters|20000|300|0|400|50"), documents(db))
+            assertEquals(listOf("Rechnung|Musterfunk"), rows(db, "SELECT kind, sender FROM document_metadata"))
+            assertEquals(listOf("archive|Letters|PURPLE"), rows(db, "SELECT * FROM folder_metadata"))
+            assertEquals(emptyList<String>(), rows(db, "SELECT * FROM learned_sender"))
+            assertEquals(emptyList<String>(), rows(db, "SELECT * FROM learned_sender_mark"))
+        }
+    }
+
+    @Test
+    fun from1To5_keepsDocuments() {
         helper.createDatabase(database, 1).use(::insertVersion1Documents)
 
-        helper.runMigrationsAndValidate(database, 3, true, MIGRATION_1_2, MIGRATION_2_3).use { db ->
+        helper.runMigrationsAndValidate(
+            database, 5, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5
+        ).use { db ->
             assertVersion1DocumentsSurvived(db)
         }
     }
@@ -77,11 +126,14 @@ class ArchiveMigrationTest {
         documents(db)
     )
 
-    private fun documents(db: SupportSQLiteDatabase): List<String> = db.query(
+    private fun documents(db: SupportSQLiteDatabase): List<String> = rows(
+        db,
         "SELECT id, archiveUri, documentUri, name, folderName, documentDateEpochDay, " +
             "createdAt, createdAtFromFile, updatedAt, fileLastModifiedAt " +
             "FROM document_metadata ORDER BY id"
-    ).use { cursor ->
+    )
+
+    private fun rows(db: SupportSQLiteDatabase, query: String): List<String> = db.query(query).use { cursor ->
         buildList {
             while (cursor.moveToNext()) {
                 add((0 until cursor.columnCount).joinToString("|") { "${cursor.getString(it)}" })

@@ -27,8 +27,16 @@ class SuggestedNameTest {
     @Test
     fun `characters that file names cannot hold are replaced`() {
         assertEquals("Müller-Schmidt Partner", suggest(null, null, "Müller / Schmidt \"Partner\""))
+        assertEquals("Ratenplan-Mahnung Strom", suggest(null, "Ratenplan / Mahnung \"Strom\"", null))
+    }
+
+    @Test
+    fun `an empty kind or sender is left out`() {
+        assertEquals("2026-12-03 Stadtwerke Berlin", suggest(date, " ", "Stadtwerke Berlin"))
+        assertEquals("2026-12-03 Dokument", suggest(date, "", "?"))
+        assertEquals("scan.pdf", suggest(null, "/", ""))
     }
 
     private fun suggest(date: LocalDate?, kind: String?, sender: String?, vararg taken: String) =
-        suggestName(date, kind, sender, "scan.pdf", taken.toList())
+        suggestName(DocumentDetails(date, kind, sender), "scan.pdf", taken.toList())
 }

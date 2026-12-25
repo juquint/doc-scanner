@@ -21,6 +21,7 @@ import com.quint.docscanner.ArchiveViewModel
 import com.quint.docscanner.MainActivity
 import com.quint.docscanner.R
 import com.quint.docscanner.data.ArchiveDatabase
+import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.TextLine
 import org.junit.Assert.assertEquals
@@ -91,6 +92,11 @@ class AcceptanceRule : TestRule {
             viewModel.prepareScannedPdf(Uri.fromFile(scan), listOf(Uri.fromFile(scan)))
         }
         waitForText(text(R.string.name_scan_title))
+    }
+
+    /** What the app has stored about the document with this file name. */
+    fun document(name: String): ArchiveDocument = compose.runOnUiThread<ArchiveDocument> {
+        ViewModelProvider(compose.activity)[ArchiveViewModel::class.java].uiState.documents.single { it.name == name }
     }
 
     /** A text of the app in the language it currently has. */

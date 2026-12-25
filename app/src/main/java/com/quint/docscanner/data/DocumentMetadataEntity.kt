@@ -27,5 +27,7 @@ data class DocumentMetadataEntity(
     @ColumnInfo(defaultValue = "1")
     val createdAtFromFile: Boolean,
     val updatedAt: Long,
-    val fileLastModifiedAt: Long?
+    val fileLastModifiedAt: Long?,
+    val kind: String? = null,
+    val sender: String? = null
 )

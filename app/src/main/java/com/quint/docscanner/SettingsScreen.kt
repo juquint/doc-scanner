@@ -13,16 +13,27 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -30,6 +41,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.quint.docscanner.data.LearnedSender
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -38,6 +50,9 @@ fun SettingsScreen(
     onLanguageChange: (AppLanguage) -> Unit,
     appearance: Appearance,
     onAppearanceChange: (Appearance) -> Unit,
+    learnedSenders: List<LearnedSender>,
+    onDeleteLearnedSender: (Long) -> Unit,
+    snackbarHostState: SnackbarHostState,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -53,7 +68,8 @@ fun SettingsScreen(
                     }
                 }
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -75,6 +91,7 @@ fun SettingsScreen(
                 optionName = { it.displayName() },
                 onSelect = onAppearanceChange
             )
+            LearnedSendersSection(learnedSenders, onDelete = onDeleteLearnedSender)
             Text(
                 stringResource(R.string.version, BuildConfig.VERSION_NAME),
                 style = MaterialTheme.typography.bodySmall,
@@ -93,12 +110,7 @@ private fun <T> SettingsChoice(
     optionName: @Composable (T) -> String,
     onSelect: (T) -> Unit
 ) {
-    Text(
-        title,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 4.dp)
-    )
+    SectionTitle(title)
     // Named for screen readers, because several settings have an option "System".
     Column(modifier = Modifier.selectableGroup().semantics { contentDescription = title }) {
         options.forEach { option ->
@@ -119,6 +131,72 @@ private fun <T> SettingsChoice(
             }
         }
     }
+}
+
+/** What the app has learned. Entries can only be deleted, because the app learns by itself. */
+@Composable
+private fun LearnedSendersSection(senders: List<LearnedSender>, onDelete: (Long) -> Unit) {
+    var idToDelete by rememberSaveable { mutableStateOf<Long?>(null) }
+    val sorted = remember(senders) { senders.sortedWith(compareBy(ALPHABETICAL, LearnedSender::name)) }
+
+    SectionTitle(stringResource(R.string.learned_senders))
+    if (sorted.isEmpty()) {
+        Text(
+            stringResource(R.string.no_learned_senders),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+        )
+    }
+    sorted.forEach { sender ->
+        Row(modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp)) {
+            Column(modifier = Modifier.weight(1f).padding(vertical = 12.dp)) {
+                Text(sender.name)
+                sender.marks.forEach { mark ->
+                    Text(
+                        mark.displayText(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            IconButton(onClick = { idToDelete = sender.id }) {
+                Icon(
+                    Icons.Default.Delete,
+                    stringResource(R.string.learned_sender_delete, sender.name),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+
+    senders.firstOrNull { it.id == idToDelete }?.let { sender ->
+        AlertDialog(
+            onDismissRequest = { idToDelete = null },
+            title = { Text(stringResource(R.string.learned_sender_delete_title)) },
+            text = { Text(stringResource(R.string.learned_sender_delete_text, sender.name)) },
+            confirmButton = {
+                Button(onClick = {
+                    idToDelete = null
+                    onDelete(sender.id)
+                }) {
+                    Text(stringResource(R.string.delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { idToDelete = null }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SectionTitle(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 4.dp)
+    )
 }
 
 /** Each language in its own words, so that it can be found whatever the app is set to. */

@@ -123,7 +123,7 @@ class ArchiveRepository(
         rootUri: Uri,
         folder: ArchiveFolder,
         requestedName: String,
-        documentDate: LocalDate?
+        details: DocumentDetails
     ): String = withContext(Dispatchers.IO) {
         val fileName = DocumentNamePolicy.normalizePdfName(requestedName)
         val archiveFolder = resolveFolder(rootUri, folder)
@@ -145,17 +145,19 @@ class ArchiveRepository(
         }
         val savedName = destination.name ?: fileName
         val now = currentTimeMillis()
-        metadataDao.insert(
+        metadataDao.insertReplacing(
             DocumentMetadataEntity(
                 archiveUri = rootUri.toString(),
                 documentUri = destination.uri.toString(),
                 name = savedName,
                 folderName = folder.name,
-                documentDateEpochDay = documentDate?.toEpochDay(),
+                documentDateEpochDay = details.date?.toEpochDay(),
                 createdAt = now,
                 createdAtFromFile = false,
                 updatedAt = now,
-                fileLastModifiedAt = destination.lastModified().takeIf { it > 0L }
+                fileLastModifiedAt = destination.lastModified().takeIf { it > 0L },
+                kind = details.kind,
+                sender = details.sender
             )
         )
         savedName
@@ -202,16 +204,18 @@ class ArchiveRepository(
         metadataDao.deleteByUri(rootUri.toString(), document.uri.toString())
     }
 
-    override suspend fun updateDocumentDate(
+    override suspend fun updateDocumentDetails(
         rootUri: Uri,
         document: ArchiveDocument,
-        documentDate: LocalDate?
+        details: DocumentDetails
     ) = withContext(Dispatchers.IO) {
         val existing = metadataDao.findByUri(rootUri.toString(), document.uri.toString())
             ?: throw ArchiveException(R.string.cause_metadata_missing)
         metadataDao.update(
             existing.copy(
-                documentDateEpochDay = documentDate?.toEpochDay(),
+                documentDateEpochDay = details.date?.toEpochDay(),
+                kind = details.kind,
+                sender = details.sender,
                 updatedAt = currentTimeMillis()
             )
         )
@@ -346,26 +350,15 @@ class ArchiveRepository(
             return
         }
 
-        if (renamedTarget.uri != original.uri) {
-            metadataDao.update(
-                existing.copy(
-                    documentUri = renamedTarget.uri.toString(),
-                    name = renamedName,
-                    folderName = folder.name,
-                    updatedAt = now,
-                    fileLastModifiedAt = renamedTarget.lastModified().takeIf { it > 0L }
-                )
+        metadataDao.updateReplacing(
+            existing.copy(
+                documentUri = renamedTarget.uri.toString(),
+                name = renamedName,
+                folderName = folder.name,
+                updatedAt = now,
+                fileLastModifiedAt = renamedTarget.lastModified().takeIf { it > 0L }
             )
-        } else {
-            metadataDao.update(
-                existing.copy(
-                    name = renamedName,
-                    folderName = folder.name,
-                    updatedAt = now,
-                    fileLastModifiedAt = renamedTarget.lastModified().takeIf { it > 0L }
-                )
-            )
-        }
+        )
     }
 
     private fun DocumentMetadataEntity.toArchiveDocument(uri: Uri, lastModified: Long) =
@@ -376,6 +369,8 @@ class ArchiveRepository(
             folderName = folderName,
             metadataId = id,
             documentDate = documentDateEpochDay?.let(LocalDate::ofEpochDay),
+            kind = kind,
+            sender = sender,
             createdAt = createdAt,
             updatedAt = updatedAt
         )

@@ -170,6 +170,7 @@ class WholePageTest {
 
     private fun check(expected: RecognizedDocument, vararg page: TextLine) = runTest {
         val recognizer = DocumentRecognizer({ page.toList() }, { LocalDate.of(2026, 12, 23) })
-        assertEquals(expected, recognizer.recognize(listOf(mock())))
+        val recognized = recognizer.recognize(listOf(mock()))
+        assertEquals(expected, recognized.copy(senderMarks = emptyList()))
     }
 }
