@@ -101,6 +101,11 @@ class SampleArchiveProvider : ContentProvider() {
         var keepsIds = false
         val keptIds = mutableMapOf<String, String>()
 
+        fun keepId(id: String, newPath: String) {
+            keptIds.values -= id
+            keptIds[newPath] = id
+        }
+
         /** What happens when a document is about to be renamed. */
         var beforeRenaming: () -> Unit = {}
 
@@ -196,7 +201,7 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
             else freeFile(source.parentFile!!, displayName)
         if (sameFile(renamed) == source) return idOf(renamed)
         check(source.renameTo(renamed)) { "Could not rename $documentId" }
-        if (SampleArchiveProvider.keepsIds) SampleArchiveProvider.keptIds[pathOf(renamed)] = documentId
+        if (SampleArchiveProvider.keepsIds) SampleArchiveProvider.keepId(documentId, pathOf(renamed))
         check(!SampleArchiveProvider.failsAfterRenaming) { "Failed after renaming $documentId" }
         return idOf(renamed)
     }

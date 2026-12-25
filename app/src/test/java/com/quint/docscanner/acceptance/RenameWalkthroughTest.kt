@@ -172,6 +172,38 @@ class RenameWalkthroughTest {
         assertLetterIsNow("No_ tice")
     }
 
+    @Test
+    fun changingOnlyTheCase_renamesTheFileWhereTheUriStays() {
+        openArchiveWithLetter()
+        app.archive.makeCaseInsensitive()
+        app.archive.keepUrisWhenRenaming()
+        app.renameDocument("letter", "Letter")
+        app.waitForText("Document renamed to Letter.pdf")
+        assertLetterIsNow("Letter")
+    }
+
+    /** The app still shows the old name. */
+    @Test
+    fun theNameTheFileAlreadyGotOutsideTheApp_isTakenOver() {
+        openArchiveWithLetter()
+        app.archive.renameOutsideTheApp("Insurance/letter.pdf", "Notice.pdf")
+        app.archive.refuseRenaming()
+        app.renameDocument("letter", "Notice")
+        app.waitForText("Document renamed to Notice.pdf")
+        assertLetterIsNow("Notice")
+    }
+
+    @Test
+    fun theNameTheFileAlreadyGotOutsideTheAppInOtherCase_isApplied() {
+        openArchiveWithLetter()
+        app.archive.makeCaseInsensitive()
+        app.archive.keepUrisWhenRenaming()
+        app.archive.renameOutsideTheApp("Insurance/letter.pdf", "Notice.pdf")
+        app.renameDocument("letter", "notice")
+        app.waitForText("Document renamed to notice.pdf")
+        assertLetterIsNow("notice")
+    }
+
     /** "Letter (1)" is confirmed, but not the step from there to "Letter". */
     @Test
     fun aCaseChangeWhoseLastStepCannotBeConfirmed_keepsTheDetails() {

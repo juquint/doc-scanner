@@ -137,7 +137,7 @@ class ArchiveRepository(
     ): String = withContext(Dispatchers.IO) {
         val fileName = DocumentNamePolicy.normalizePdfName(requestedName)
         val archiveFolder = resolveFolder(rootUri, folder)
-        checkNameAvailable(rootUri, archiveFolder, fileName)
+        settleRenamesAndCheckName(rootUri, archiveFolder, fileName)
         val destination = createPdf(archiveFolder.uri, fileName)
             ?: throw ArchiveException(R.string.cause_pdf_not_created)
 
@@ -181,19 +181,20 @@ class ArchiveRepository(
         requestedName: String
     ): String = withContext(Dispatchers.IO + NonCancellable) {
         val fileName = DocumentNamePolicy.normalizePdfName(requestedName)
-        if (fileName == document.name) return@withContext document.name
         val archiveFolder = resolveFolder(rootUri, folder)
-        val before = checkNameAvailable(rootUri, archiveFolder, fileName, document.uri)
+        val before = settleRenamesAndCheckName(rootUri, archiveFolder, fileName, document.uri)
+        // The name on screen may be outdated.
+        val nameBefore = before.entries.firstOrNull { it.uri == document.uri }?.name ?: document.name
         val rename = Rename(
             archiveUri = rootUri.toString(),
             folderName = folder.name,
             documentUri = document.uri,
-            nameBefore = before.entries.firstOrNull { it.uri == document.uri }?.name ?: document.name,
+            nameBefore = nameBefore,
             requestedName = fileName,
             otherUris = knownUris(rootUri, before) - document.uri,
             startedAt = currentTimeMillis()
         )
-        if (fileName.equals(document.name, ignoreCase = true)) {
+        if (fileName.equals(nameBefore, ignoreCase = true)) {
             return@withContext changeCase(archiveFolder, before.entries, rename)
         }
 
@@ -294,7 +295,8 @@ class ArchiveRepository(
         return result
     }
 
-    private suspend fun checkNameAvailable(
+    /** Returns what is in the folder. Fails if another document has the name. */
+    private suspend fun settleRenamesAndCheckName(
         rootUri: Uri,
         folder: ListedEntry,
         fileName: String,
@@ -369,7 +371,8 @@ class ArchiveRepository(
         runCatching { DocumentsContract.renameDocument(contentResolver, documentUri, fileName) }.getOrNull()
 
     /**
-     * Applies [requested], which changes only upper and lower case in the name of the document.
+     * Applies [requested], which changes only upper and lower case in the name of the document, or
+     * nothing if the file has the name already.
      *
      * On storage that does not tell upper from lower case, the document itself takes the new name.
      * The provider then numbers it, refuses it or changes nothing, so the document gets another name

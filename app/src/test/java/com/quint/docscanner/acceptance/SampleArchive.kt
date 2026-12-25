@@ -111,6 +111,13 @@ class SampleArchive(parent: File) {
         SampleArchiveProvider.keepsIds = true
     }
 
+    /** Renames the document at [path], as another app can. It keeps its URI. */
+    fun renameOutsideTheApp(path: String, newName: String) {
+        val renamed = File(file(path).parentFile, newName)
+        check(file(path).renameTo(renamed)) { "Could not rename $path" }
+        SampleArchiveProvider.keepId(path, renamed.relativeTo(directory).invariantSeparatorsPath)
+    }
+
     /** The storage provider fails to list the content of [folder] once it was asked to rename [times] times. */
     fun makeUnlistableOnceRenaming(folder: String, times: Int = 1) {
         var asked = 0
