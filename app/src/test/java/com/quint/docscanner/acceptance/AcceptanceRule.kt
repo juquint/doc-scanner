@@ -119,7 +119,11 @@ class AcceptanceRule : TestRule {
         archive.isListingWaiting()
     }
 
-    fun isLoading(): Boolean = state().isLoading
+    /** Lets that listing through and waits until the app has loaded. */
+    fun finishSlowListing() {
+        archive.makeReadable()
+        compose.waitUntil(TIMEOUT_MILLIS) { !state().isLoading }
+    }
 
     private fun documents(): List<ArchiveDocument> = state().documents
 

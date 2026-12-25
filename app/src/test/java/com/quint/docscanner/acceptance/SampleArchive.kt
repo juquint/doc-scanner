@@ -75,6 +75,7 @@ class SampleArchive(parent: File) {
 
     fun makeReadable() {
         SampleArchiveProvider.slowFolder = null
+        SampleArchiveProvider.isListingWaiting = false
         SampleArchiveProvider.unlistable.clear()
         SampleArchiveProvider.listedInPart.clear()
         SampleArchiveProvider.unqueryable.clear()
