@@ -112,6 +112,7 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.RESULT_
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.SCANNER_MODE_FULL
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import com.quint.docscanner.backup.ArchiveBackup
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
@@ -131,6 +132,7 @@ import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private lateinit var archiveViewModel: ArchiveViewModel
+    private lateinit var backupViewModel: BackupViewModel
     private var isScannerOpening by mutableStateOf(false)
     private var language by mutableStateOf(AppLanguage.SYSTEM)
     private var appearance by mutableStateOf(Appearance.SYSTEM)
@@ -155,6 +157,10 @@ class MainActivity : ComponentActivity() {
             )
         }
     }
+
+    private val backupLocationLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri -> if (uri != null) backupViewModel.chooseLocation(uri) }
 
     private val scannerLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -195,10 +201,20 @@ class MainActivity : ComponentActivity() {
                 RoomLearnedSenders(ArchiveDatabase.getInstance(applicationContext).learnedSenderDao())
             )
         )[ArchiveViewModel::class.java]
+        backupViewModel = ViewModelProvider(
+            this,
+            BackupViewModel.Factory(ArchiveBackup(applicationContext), archiveViewModel::showMessage)
+        )[BackupViewModel::class.java]
         appearance = Appearance.current(this)
         // On a new phone the choice has been transferred, but Android does not know it yet.
         appearance.handToAndroid(this)
         enableEdgeToEdge()
+        val backupActions = BackupActions(
+            onChooseLocation = { backupLocationLauncher.launch(null) },
+            onRemoveLocation = backupViewModel::removeLocation,
+            onAllowMobileData = backupViewModel::allowMobileData,
+            onBackUpNow = backupViewModel::backUpNow
+        )
 
         setContent {
             DocScannerTheme {
@@ -237,10 +253,17 @@ class MainActivity : ComponentActivity() {
                         appearance = it
                     },
                     onDeleteLearnedSender = archiveViewModel::deleteLearnedSender,
+                    backup = backupViewModel.uiState,
+                    backupActions = backupActions,
                     onMessageShown = archiveViewModel::messageShown
                 )
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        backupViewModel.appOpened()
     }
 
     override fun onResume() {
@@ -324,6 +347,8 @@ fun ArchiveScreen(
     appearance: Appearance,
     onAppearanceChange: (Appearance) -> Unit,
     onDeleteLearnedSender: (Long) -> Unit,
+    backup: BackupUiState,
+    backupActions: BackupActions,
     onMessageShown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -350,6 +375,8 @@ fun ArchiveScreen(
             onAppearanceChange = onAppearanceChange,
             learnedSenders = state.learnedSenders,
             onDeleteLearnedSender = onDeleteLearnedSender,
+            backup = backup.copy(canChoose = state.rootUri != null),
+            backupActions = backupActions,
             snackbarHostState = snackbarHostState,
             onClose = { settingsOpen = false },
             modifier = modifier

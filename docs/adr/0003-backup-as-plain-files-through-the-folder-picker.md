@@ -1,0 +1,17 @@
+# Back up as plain files through Android's folder picker
+
+The backup of an archive is a folder of ordinary PDFs plus one JSON file, `docscanner-backup.json`, in a directory the user picks. The app writes there through Android's folder picker, and a helper app such as CIFS Documents Provider does the networking. So our app needs no `INTERNET` permission, the copies open on any PC, and a web view (#29) or another phone can read them.
+
+## Considered Options
+
+- **SMB or WebDAV inside the app.** Would need `INTERNET`, which we removed so that the app itself cannot send documents anywhere.
+- **An archive file or an encrypted container.** One changed document would mean uploading everything again, and the files would not open on a PC.
+- **Remembering only on the phone what was copied.** A new phone could then restore neither details nor folders.
+
+## Consequences
+
+- The JSON format is read by other phones and programs. A change that older versions cannot read needs a new `format` number, and they then refuse the backup.
+- The JSON file names the phone and archive it belongs to. The phone's part is not transferred to a new phone, so a new phone never continues an old one's backup by accident.
+- We depend on how well a helper app implements Android's storage protocol. The app therefore writes each file under a temporary name, checks its size and then renames it.
+- The app deletes a file only while it still has the size the app has stored for it. A copy that someone has changed on the PC stays, and the app puts a new one beside it, such as `Car policy (2).pdf`. If the helper app reports no sizes, the app has to trust the path instead.
+- Anyone who can open the backup location can read the documents.

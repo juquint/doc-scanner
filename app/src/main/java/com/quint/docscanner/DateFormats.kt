@@ -10,6 +10,7 @@ import java.time.Month
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 
 /** How dates are shown in the language of the texts. File names do not use this. */
@@ -26,6 +27,7 @@ class DateFormats(resources: Resources) {
             ?: language
     }
     private val date = DateTimeFormatter.ofPattern(resources.getString(R.string.date_pattern), locale)
+    private val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
     private val monthAndYear = DateTimeFormatter.ofPattern("MMM yyyy", locale)
     private val month = DateTimeFormatter.ofPattern("LLL", locale)
 
@@ -33,6 +35,9 @@ class DateFormats(resources: Resources) {
 
     fun format(timestamp: Long): String =
         format(Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate())
+
+    fun formatWithTime(timestamp: Long): String =
+        "${format(timestamp)}, ${time.format(Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()))}"
 
     fun format(month: YearMonth): String = monthAndYear.format(month)
 

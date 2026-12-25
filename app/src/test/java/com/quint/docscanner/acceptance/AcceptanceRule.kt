@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.quint.docscanner.ArchiveUiState
 import com.quint.docscanner.ArchiveViewModel
 import com.quint.docscanner.MainActivity
@@ -51,11 +52,17 @@ class AcceptanceRule : TestRule {
     lateinit var archive: SampleArchive
         private set
 
+    lateinit var backupLocation: SampleBackupLocation
+        private set
+
     private val temporaryFolder = TemporaryFolder()
     private val freshInstall = object : ExternalResource() {
         override fun before() {
             forgetProcessSingletons()
             archive = SampleArchive(temporaryFolder.root)
+            backupLocation = SampleBackupLocation(temporaryFolder.root)
+            // Runs background work only once a test says that its conditions are met.
+            WorkManagerTestInitHelper.initializeTestWorkManager(RuntimeEnvironment.getApplication())
         }
     }
 
@@ -70,18 +77,17 @@ class AcceptanceRule : TestRule {
     }
 
     /** Taps the [button] with this text or description, which opens the system picker, and picks the sample archive. */
-    fun pickSampleArchive(@StringRes button: Int) {
+    fun pickSampleArchive(@StringRes button: Int) = pickDirectory(button, archive.uri)
+
+    /** Like [pickSampleArchive] for any directory. */
+    fun pickDirectory(@StringRes button: Int, uri: Uri) {
         val matcher = hasText(text(button)) or hasContentDescription(text(button))
         compose.waitUntil(TIMEOUT_MILLIS) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(matcher).performClick()
         val picker = shadowOf(compose.activity).nextStartedActivityForResult
         assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, picker.intent.action)
         compose.runOnUiThread {
-            shadowOf(compose.activity).receiveResult(
-                picker.intent,
-                Activity.RESULT_OK,
-                Intent().setData(archive.uri)
-            )
+            shadowOf(compose.activity).receiveResult(picker.intent, Activity.RESULT_OK, Intent().setData(uri))
         }
     }
 
@@ -232,26 +238,6 @@ class AcceptanceRule : TestRule {
         return InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
     }
 
-    /**
-     * Robolectric gives every test its own app storage but keeps statics, so the database and
-     * settings singletons would still point at the previous test's files.
-     */
-    private fun forgetProcessSingletons() {
-        ArchiveDatabase::class.java.getDeclaredField("instance").apply {
-            isAccessible = true
-            (get(null) as ArchiveDatabase?)?.close()
-            set(null, null)
-        }
-        val settings = Class.forName("com.quint.docscanner.data.ArchiveRepositoryKt")
-            .getDeclaredField("archiveDataStore\$delegate")
-            .apply { isAccessible = true }
-            .get(null)
-        settings.javaClass.getDeclaredField("INSTANCE").apply {
-            isAccessible = true
-            set(settings, null)
-        }
-    }
-
     private companion object {
         const val TIMEOUT_MILLIS = 10_000L
     }
@@ -261,4 +247,24 @@ class AcceptanceRule : TestRule {
 fun option(name: String, @StringRes section: Int): SemanticsMatcher {
     val title = RuntimeEnvironment.getApplication().getString(section)
     return hasText(name) and hasAnyAncestor(hasContentDescription(title))
+}
+
+/**
+ * Robolectric gives every test its own app storage but keeps statics, so the database and
+ * settings singletons would still point at the previous test's files.
+ */
+fun forgetProcessSingletons() {
+    ArchiveDatabase::class.java.getDeclaredField("instance").apply {
+        isAccessible = true
+        (get(null) as ArchiveDatabase?)?.close()
+        set(null, null)
+    }
+    val settings = Class.forName("com.quint.docscanner.data.ArchiveRepositoryKt")
+        .getDeclaredField("archiveDataStore\$delegate")
+        .apply { isAccessible = true }
+        .get(null)
+    settings.javaClass.getDeclaredField("INSTANCE").apply {
+        isAccessible = true
+        set(settings, null)
+    }
 }

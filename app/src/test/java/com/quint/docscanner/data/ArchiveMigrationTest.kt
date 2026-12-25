@@ -8,6 +8,8 @@ import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_1_2
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_2_3
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_3_4
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_4_5
+import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_5_6
+import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_6_7
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -100,11 +102,60 @@ class ArchiveMigrationTest {
     }
 
     @Test
-    fun from1To5_keepsDocuments() {
+    fun from5To6_keepsEverythingAndStartsWithoutBackup() {
+        helper.createDatabase(database, 5).use { db ->
+            db.execSQL(
+                "INSERT INTO document_metadata VALUES " +
+                    "(7, 'archive', 'scan', 'Scan.pdf', 'Letters', 20000, 300, 0, 400, 50, " +
+                    "'Rechnung', 'Musterfunk')"
+            )
+            db.execSQL("INSERT INTO folder_metadata VALUES ('archive', 'Letters', 'PURPLE')")
+            db.execSQL("INSERT INTO learned_sender VALUES (3, 'Musterfunk')")
+            db.execSQL("INSERT INTO learned_sender_mark VALUES (3, 'DOMAIN', 'musterfunk.example')")
+        }
+
+        helper.runMigrationsAndValidate(database, 6, true, MIGRATION_5_6).use { db ->
+            assertEquals(listOf("7|archive|scan|Scan.pdf|Letters|20000|300|0|400|50"), documents(db))
+            assertEquals(listOf("Rechnung|Musterfunk"), rows(db, "SELECT kind, sender FROM document_metadata"))
+            assertEquals(listOf("archive|Letters|PURPLE"), rows(db, "SELECT * FROM folder_metadata"))
+            assertEquals(listOf("3|Musterfunk"), rows(db, "SELECT * FROM learned_sender"))
+            assertEquals(listOf("3|DOMAIN|musterfunk.example"), rows(db, "SELECT * FROM learned_sender_mark"))
+            assertEquals(emptyList<String>(), rows(db, "SELECT * FROM backup_location"))
+            assertEquals(emptyList<String>(), rows(db, "SELECT * FROM backed_up_document"))
+        }
+    }
+
+    @Test
+    fun from6To7_keepsTheBackup() {
+        helper.createDatabase(database, 6).use { db ->
+            db.execSQL(
+                "INSERT INTO backup_location VALUES ('archive', 'location', 'id', 'NAS', 1, 100, 'NOT_REACHABLE', 'a/BLUE')"
+            )
+            db.execSQL(
+                "INSERT INTO backed_up_document VALUES " +
+                    "('location', 7, 'Letters', 'Scan.pdf', 50, 1, 400, 'Letters/Scan.pdf', 900, NULL, NULL)"
+            )
+        }
+
+        helper.runMigrationsAndValidate(database, 7, true, MIGRATION_6_7).use { db ->
+            assertEquals(
+                listOf("archive|location|id|NAS|1|100|NOT_REACHABLE|a/BLUE|null"),
+                rows(db, "SELECT * FROM backup_location")
+            )
+            assertEquals(
+                listOf("location|7|Letters|Scan.pdf|50|1|400|Letters/Scan.pdf|900|null|null"),
+                rows(db, "SELECT * FROM backed_up_document")
+            )
+        }
+    }
+
+    @Test
+    fun from1To7_keepsDocuments() {
         helper.createDatabase(database, 1).use(::insertVersion1Documents)
 
         helper.runMigrationsAndValidate(
-            database, 5, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5
+            database, 7, true,
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7
         ).use { db ->
             assertVersion1DocumentsSurvived(db)
         }

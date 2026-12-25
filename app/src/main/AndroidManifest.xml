@@ -5,7 +5,8 @@
     <!--
        Scanned documents can be sensitive, so the app must not be able to send anything. ML Kit
        brings this permission in to send usage metrics to Google. ACCESS_NETWORK_STATE stays: ML Kit
-       schedules those uploads with a network condition, which fails without it.
+       schedules those uploads with a network condition, which fails without it. So does our backup.
+       A backup leaves the phone only through the app behind the folder the user has picked for it.
     -->
     <uses-permission
         android:name="android.permission.INTERNET"

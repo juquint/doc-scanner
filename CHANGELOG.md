@@ -4,6 +4,13 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+### Neu
+
+- Du kannst dein Archiv jetzt an einem zweiten Ort sichern, zum Beispiel auf dem Speicher deiner FRITZ!Box. Wähle ihn in den Einstellungen unter „Backup“. Die App kopiert dann alle Dokumente mit Datum, Art, Absender und Ordnerfarben im Hintergrund dorthin, auch wenn sie geschlossen ist. Ist der Ort nicht erreichbar, holt sie das später nach
+- Richtest du einen Backup-Ort ein, verlassen deine Dokumente das Handy: Die App gibt sie an die App weiter, die diesen Ort verwaltet. Die Kopien sind nicht verschlüsselt. Ohne Backup-Ort bleibt alles wie bisher auf dem Handy
+- Das Backup läuft nur in WLANs ohne Datenlimit, solange du mobile Daten nicht erlaubst. In den Einstellungen siehst du, ob es gerade läuft, wann es zuletzt geklappt hat und wie viele Dokumente noch warten. Mit „Jetzt sichern“ startest du es selbst
+- Löschst du ein Dokument auf dem Handy, bleibt seine Kopie im Backup vorerst liegen
+
 ### Behoben
 
 - Änderst du im Namen eines Dokuments nur Groß- und Kleinschreibung, wird das jetzt übernommen. Lässt der Speicherort es nicht zu, sagt die App das, statt Erfolg zu melden

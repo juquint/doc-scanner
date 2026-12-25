@@ -1,0 +1,76 @@
+package com.quint.docscanner.data
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface BackupDao {
+    @Query("SELECT * FROM backup_location WHERE archiveUri = :archiveUri")
+    suspend fun location(archiveUri: String): BackupLocationEntity?
+
+    @Query("SELECT * FROM backup_location WHERE archiveUri = :archiveUri")
+    fun observeLocation(archiveUri: String): Flow<BackupLocationEntity?>
+
+    @Query("SELECT * FROM backup_location")
+    suspend fun allLocations(): List<BackupLocationEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putLocation(location: BackupLocationEntity)
+
+    @Query("DELETE FROM backup_location WHERE archiveUri = :archiveUri")
+    suspend fun deleteLocation(archiveUri: String)
+
+    @Query("UPDATE backup_location SET allowsMobileData = :allowed WHERE archiveUri = :archiveUri")
+    suspend fun setMobileData(archiveUri: String, allowed: Boolean)
+
+    // The updates below name the location too: the user may have chosen another one during a run.
+
+    @Query(
+        "UPDATE backup_location SET lastSuccessAt = :at, problem = NULL, problemDetail = NULL " +
+            "WHERE archiveUri = :archiveUri AND locationUri = :locationUri"
+    )
+    suspend fun setSuccess(archiveUri: String, locationUri: String, at: Long)
+
+    @Query(
+        "UPDATE backup_location SET problem = :problem, problemDetail = :detail " +
+            "WHERE archiveUri = :archiveUri AND locationUri = :locationUri"
+    )
+    suspend fun setProblem(archiveUri: String, locationUri: String, problem: String, detail: String?)
+
+    @Query(
+        "UPDATE backup_location SET savedFolderColors = :colors " +
+            "WHERE archiveUri = :archiveUri AND locationUri = :locationUri"
+    )
+    suspend fun setSavedFolderColors(archiveUri: String, locationUri: String, colors: String)
+
+    @Query("SELECT * FROM backed_up_document WHERE locationUri = :locationUri")
+    suspend fun documents(locationUri: String): List<BackedUpDocumentEntity>
+
+    @Query("SELECT * FROM backed_up_document WHERE locationUri = :locationUri")
+    fun observeDocuments(locationUri: String): Flow<List<BackedUpDocumentEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putDocument(document: BackedUpDocumentEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putDocuments(documents: List<BackedUpDocumentEntity>)
+
+    @Query("UPDATE backed_up_document SET isComplete = 0 WHERE locationUri = :locationUri")
+    suspend fun doubtDocuments(locationUri: String)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addMissingDocuments(documents: List<BackedUpDocumentEntity>)
+
+    /** Starts [location] with what may still be there from before. The next run checks each file. */
+    @Transaction
+    suspend fun startLocation(location: BackupLocationEntity, listed: List<BackedUpDocumentEntity>) {
+        doubtDocuments(location.locationUri)
+        // The rows also know the copies of an interrupted run, which the data file does not name yet.
+        addMissingDocuments(listed)
+        putLocation(location)
+    }
+}

@@ -21,7 +21,12 @@ enum class FolderColor(@param:StringRes val label: Int) {
     ORANGE(R.string.color_orange),
     RED(R.string.color_red),
     PURPLE(R.string.color_purple),
-    PINK(R.string.color_pink)
+    PINK(R.string.color_pink);
+
+    companion object {
+        /** The colour stored as [name], or the default for a folder without a known one. */
+        fun of(name: String?): FolderColor = entries.find { it.name == name } ?: BLUE
+    }
 }
 
 /** What the user says about a document. Null stands for parts that are empty. */

@@ -52,6 +52,8 @@ fun SettingsScreen(
     onAppearanceChange: (Appearance) -> Unit,
     learnedSenders: List<LearnedSender>,
     onDeleteLearnedSender: (Long) -> Unit,
+    backup: BackupUiState,
+    backupActions: BackupActions,
     snackbarHostState: SnackbarHostState,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
@@ -91,6 +93,8 @@ fun SettingsScreen(
                 optionName = { it.displayName() },
                 onSelect = onAppearanceChange
             )
+            SectionTitle(stringResource(R.string.backup))
+            BackupSection(backup, backupActions)
             LearnedSendersSection(learnedSenders, onDelete = onDeleteLearnedSender)
             Text(
                 stringResource(R.string.version, BuildConfig.VERSION_NAME),

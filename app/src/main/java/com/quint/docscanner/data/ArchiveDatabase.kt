@@ -12,15 +12,18 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DocumentMetadataEntity::class,
         FolderMetadataEntity::class,
         LearnedSenderEntity::class,
-        LearnedSenderMarkEntity::class
+        LearnedSenderMarkEntity::class,
+        BackupLocationEntity::class,
+        BackedUpDocumentEntity::class
     ],
-    version = 5,
+    version = 7,
     exportSchema = true
 )
 abstract class ArchiveDatabase : RoomDatabase() {
     abstract fun documentMetadataDao(): DocumentMetadataDao
     abstract fun folderMetadataDao(): FolderMetadataDao
     abstract fun learnedSenderDao(): LearnedSenderDao
+    abstract fun backupDao(): BackupDao
 
     companion object {
         @Volatile
@@ -31,7 +34,9 @@ abstract class ArchiveDatabase : RoomDatabase() {
                 context.applicationContext,
                 ArchiveDatabase::class.java,
                 "archive_metadata.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            ).addMigrations(
+                MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7
+            )
                 .build()
                 .also { instance = it }
         }
@@ -89,6 +94,44 @@ abstract class ArchiveDatabase : RoomDatabase() {
                         "FOREIGN KEY(senderId) REFERENCES learned_sender(id) " +
                         "ON UPDATE NO ACTION ON DELETE CASCADE)"
                 )
+            }
+        }
+
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS backup_location (" +
+                        "archiveUri TEXT NOT NULL, " +
+                        "locationUri TEXT NOT NULL, " +
+                        "backupId TEXT NOT NULL, " +
+                        "name TEXT, " +
+                        "allowsMobileData INTEGER NOT NULL, " +
+                        "lastSuccessAt INTEGER, " +
+                        "problem TEXT, " +
+                        "savedFolderColors TEXT, " +
+                        "PRIMARY KEY(archiveUri))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS backed_up_document (" +
+                        "locationUri TEXT NOT NULL, " +
+                        "documentId INTEGER NOT NULL, " +
+                        "folderName TEXT NOT NULL, " +
+                        "name TEXT NOT NULL, " +
+                        "sourceModifiedAt INTEGER, " +
+                        "isComplete INTEGER NOT NULL, " +
+                        "savedDetailsAt INTEGER, " +
+                        "path TEXT, " +
+                        "size INTEGER, " +
+                        "previous_path TEXT, " +
+                        "previous_size INTEGER, " +
+                        "PRIMARY KEY(locationUri, documentId))"
+                )
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE backup_location ADD COLUMN problemDetail TEXT")
             }
         }
     }
