@@ -54,6 +54,18 @@ class BackupViewModel(
         }
     }
 
+    fun appOpened() {
+        viewModelScope.launch {
+            try {
+                backup.retryNow()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not start the backup again", error)
+            }
+        }
+    }
+
     fun chooseLocation(uri: Uri) {
         if (uiState.isChecking) return
         uiState = uiState.copy(isChecking = true)

@@ -11,7 +11,8 @@ enum class BackupProblem(@param:StringRes val text: Int) {
     OTHER_BACKUP(R.string.backup_problem_other_backup),
     DATA_NOT_READABLE(R.string.backup_problem_data_not_readable),
     ARCHIVE_UNAVAILABLE(R.string.backup_problem_archive_unavailable),
-    DOCUMENTS_FAILED(R.string.backup_problem_documents_failed)
+    DOCUMENTS_FAILED(R.string.backup_problem_documents_failed),
+    TOOK_TOO_LONG(R.string.backup_problem_took_too_long)
 }
 
 class BackupException(val problem: BackupProblem, cause: Throwable? = null) : Exception(cause)

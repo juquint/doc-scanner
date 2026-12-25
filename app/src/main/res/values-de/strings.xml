@@ -52,7 +52,7 @@
     <string name="backup_waiting_other">%1$s Dokumente warten</string>
     <string name="backup_running">Backup läuft …</string>
     <string name="backup_running_document">Backup läuft: Dokument %1$s von %2$s</string>
-    <string name="backup_next_try">Nächster Versuch: %1$s, oder wenn du die App öffnest</string>
+    <string name="backup_next_try">Nächster Versuch ab %1$s oder wenn du die App wieder öffnest</string>
     <string name="backup_waits_for_network">Startet, sobald es eine Verbindung gibt</string>
     <string name="backup_waits_for_wifi">Startet, sobald es ein WLAN ohne Datenlimit gibt</string>
     <string name="backup_mobile_data">Auch mobile Daten nutzen</string>
@@ -66,6 +66,7 @@
     <string name="backup_problem_other_backup">Dieser Ordner enthält schon das Backup eines anderen Handys oder Archivs. Wähle einen anderen Ordner.</string>
     <string name="backup_problem_data_not_readable">Die Datei docscanner-backup.json am Backup-Ort ist nicht lesbar. Vielleicht ist sie beschädigt oder stammt von einer neueren Version der App.</string>
     <string name="backup_problem_archive_unavailable">Das Archiv ist gerade nicht lesbar. Die App versucht es weiter.</string>
+    <string name="backup_problem_took_too_long">Android hat das Backup angehalten, weil es zu lange gedauert hat. Die App macht später weiter.</string>
     <string name="backup_problem_documents_failed">Einige Dokumente konnten nicht gesichert werden. Die App versucht es weiter.</string>
     <string name="version">Version %1$s</string>
 

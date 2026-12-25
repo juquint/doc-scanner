@@ -1,5 +1,6 @@
 package com.quint.docscanner.acceptance
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -78,11 +79,17 @@ class BackupWalkthroughTest {
         connect()
         app.waitForText(app.text(R.string.backup_problem_not_reachable))
         app.compose.waitUntil(10_000) {
-            app.compose.onAllNodes(hasText("Next try: ", substring = true)).fetchSemanticsNodes().isNotEmpty()
+            app.compose.onAllNodes(hasText("Next try from ", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
+        app.compose.onAllNodes(hasText("Technical cause: ", substring = true)).assertCountEquals(1)
         app.screenshot("backup-unreachable")
         waitUntil { waitingRun().runAttemptCount == 1 }
         assertTrue(app.backupLocation.files().isEmpty())
+
+        // Leaving the app and coming back starts a fresh run at once.
+        app.compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        app.compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        waitUntil { waitingRun().runAttemptCount == 0 }
 
         app.backupLocation.storage.isUnreachable = false
         connect()
@@ -97,7 +104,8 @@ class BackupWalkthroughTest {
         app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
         app.waitForText("5 documents waiting")
         val gate = CountDownLatch(1)
-        val isUploading = CountDownLatch(2)
+        // The data file and two PDFs.
+        val isUploading = CountDownLatch(3)
         app.backupLocation.storage.onWrite = {
             isUploading.countDown()
             if (isUploading.count == 0L) gate.await(30, TimeUnit.SECONDS)

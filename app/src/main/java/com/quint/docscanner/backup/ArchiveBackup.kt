@@ -38,11 +38,11 @@ data class BackupStatus(
     val lastSuccessAt: Long?,
     val problem: BackupProblem?,
     val problemDetail: String?,
-    /** Documents whose current PDF is not in the backup location, or whose changed details are not. */
-    val waitingDocuments: Int,
     /** What the backup location does not have yet. */
     val outstanding: Set<OutstandingChange>
-)
+) {
+    val waitingDocuments: Int get() = outstanding.count { it.documentId != null }
+}
 
 /** A document, or the folders if [documentId] is null, in a [version] that is not backed up. */
 data class OutstandingChange(val documentId: Long?, val version: Any)
@@ -63,12 +63,16 @@ interface BackupControl {
 
     /** Called when something new is [BackupStatus.outstanding]. */
     suspend fun scheduleRun()
+
+    /** Called when the user opens the app. Starts a run if the last one has left something undone. */
+    suspend fun retryNow()
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ArchiveBackup(
     context: Context,
-    private val scheduler: BackupScheduler = WorkManagerBackupScheduler(context.applicationContext)
+    private val scheduler: BackupScheduler = WorkManagerBackupScheduler(context.applicationContext),
+    private val patienceMillis: Long = BackupStorage.PATIENCE_MILLIS
 ) : BackupControl {
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
@@ -101,12 +105,6 @@ class ArchiveBackup(
             lastSuccessAt = location.lastSuccessAt,
             problem = BackupProblem.entries.find { it.name == location.problem },
             problemDetail = location.problemDetail,
-            // A PDF counts as soon as it has arrived. The data file follows only after several of them.
-            waitingDocuments = documents.count { document ->
-                val copy = copyOf[document.id]
-                copy?.holdsFileOf(document) != true ||
-                    copy.savedDetailsAt != null && copy.savedDetailsAt != document.updatedAt
-            },
             outstanding = waiting.toSet() +
                 setOfNotNull(OutstandingChange(null, colors).takeIf { colors != location.savedFolderColors })
         )
@@ -132,7 +130,7 @@ class ArchiveBackup(
     }
 
     private suspend fun adopt(archive: Uri, uri: Uri) {
-        val storage = BackupStorage(resolver, uri)
+        val storage = BackupStorage(resolver, uri, patienceMillis)
         val backupId = identity.idFor(archive.toString())
         val data = storage.readData()
         if (data != null && data.backupId != backupId) throw BackupException(BackupProblem.OTHER_BACKUP)
@@ -161,7 +159,8 @@ class ArchiveBackup(
             backupDao.startLocation(location, data?.documents.orEmpty().map { it.asCopyIn(uri) })
             current?.let { releaseUnlessUsed(it.locationUri.toUri()) }
         }
-        scheduler.restart(current?.allowsMobileData ?: false)
+        // Another archive that the user has switched to meanwhile has a setting of its own.
+        if (archiveRootUri.first() == archive) scheduler.restart(current?.allowsMobileData ?: false)
     }
 
     /** Takes the folder for this phone, which also shows right away whether the app can write there. */
@@ -205,6 +204,11 @@ class ArchiveBackup(
         val location = archiveRootUri.first()?.let { backupDao.ownLocation(it.toString(), identity) }
             ?: return@withContext
         scheduler.schedule(location.allowsMobileData)
+    }
+
+    override suspend fun retryNow() = withContext(Dispatchers.IO) {
+        val status = status.first() ?: return@withContext
+        if (status.problem != null || status.outstanding.isNotEmpty()) scheduler.retry(status.allowsMobileData)
     }
 
     private suspend fun releaseUnlessUsed(uri: Uri) {

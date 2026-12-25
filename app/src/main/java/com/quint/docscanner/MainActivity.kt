@@ -260,6 +260,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        backupViewModel.appOpened()
+    }
+
     override fun onResume() {
         super.onResume()
         // It may have been changed in the Android settings meanwhile.

@@ -56,11 +56,10 @@ class ArchiveBackupTest {
     @Before
     fun openArchive() {
         forgetProcessSingletons()
-        BackupStorage.patienceMillis = 1_000
         archive = SampleArchive(temporaryFolder.root)
         location = SampleBackupLocation(temporaryFolder.root)
         repository = ArchiveRepository(app)
-        backup = ArchiveBackup(app, scheduler)
+        backup = ArchiveBackup(app, scheduler, PATIENCE)
         selectArchive(archive.uri)
     }
 
@@ -244,8 +243,8 @@ class ArchiveBackupTest {
         backUpEverything()
         repository.renameDocument(archive.uri, ArchiveFolder("Insurance"), document("Car policy"), "Car")
         saveScan("Letter")
-        // Enough for one of the two PDFs, so the old copy cannot be cleared away yet.
-        location.storage.writesLeft = 1
+        // Enough for the data file and one of the two PDFs, so the old copy cannot be cleared away yet.
+        location.storage.writesLeft = 2
         assertFalse(run())
         assertTrue("Insurance/Car.pdf" in location.files())
         location.storage.writesLeft = null
@@ -596,7 +595,7 @@ class ArchiveBackupTest {
     @Test
     fun aLocationChosenAgainAfterAnInterruptedFirstRun_getsNoSecondCopies() = runBlocking {
         backup.chooseLocation(location.uri)
-        location.storage.writesLeft = 3
+        location.storage.writesLeft = 4
         assertFalse(run())
         assertEquals(3, location.files().count { it.endsWith(".pdf") })
         location.storage.writesLeft = null
@@ -654,10 +653,9 @@ class ArchiveBackupTest {
 
     @Test
     fun aPdfThatIsStillInUseAfterClosing_isNamedLater() = runBlocking {
-        BackupStorage.patienceMillis = 10_000
         backUpEverything()
         saveScan("Letter")
-        location.storage.refusedNamings = 4
+        location.storage.refusedNamings = 2
 
         assertTrue(run())
 
@@ -692,14 +690,160 @@ class ArchiveBackupTest {
     }
 
     @Test
-    fun whatHasArrivedBeforeTheConnectionBroke_noLongerWaits() = runBlocking {
+    fun whatHasArrivedBeforeTheConnectionBroke_isNotSentAgain() = runBlocking {
         backup.chooseLocation(location.uri)
-        location.storage.writesLeft = 3
-
+        location.storage.writesLeft = 4
         assertFalse(run())
+        assertEquals(BackupProblem.NOT_REACHABLE, status().problem)
+        val writesBefore = location.storage.writes
+        location.storage.writesLeft = null
+        location.storage.isUnreachable = false
 
-        assertEquals(2, status().waitingDocuments)
-        assertTrue(status().problemDetail!!.contains("Document 4 of 5"))
+        assertTrue(run())
+
+        // The two missing PDFs, and the data file before and after them.
+        assertEquals(writesBefore + 4, location.storage.writes)
+        assertUpToDate()
+    }
+
+    @Test
+    fun detailsChangedAfterThePdfHasArrived_stillWait() = runBlocking {
+        backup.chooseLocation(location.uri)
+        location.storage.writesLeft = 4
+        assertFalse(run())
+        assertEquals(5, status().waitingDocuments)
+        repository.updateDocumentDetails(archive.uri, document("Car policy"), DocumentDetails(kind = "Police"))
+        assertEquals(5, status().waitingDocuments)
+    }
+
+    /**
+     * One access after the other fails while a run replaces, renames and adds PDFs. Whatever a run
+     * reports as done must be there, and the next ones must clean up without a second copy.
+     */
+    @Test
+    fun anInterruptionAtAnyAccess_leavesNothingWrongBehind() = runBlocking {
+        backUpEverything()
+        location.file("Insurance/mine.txt").writeText("my own")
+        var round = 0
+        for (losesOnlyAnswers in listOf(false, true)) for (length in listOf(1, 2, 4)) {
+            var failing = 1
+            do {
+                round++
+                val names = documentNames()
+                archive.file("Insurance/Home contents.pdf").writeText("%PDF " + "x".repeat(round))
+                val renamed = names.first { it.startsWith("Car") }.removeSuffix(".pdf")
+                repository.renameDocument(archive.uri, ArchiveFolder("Insurance"), document(renamed), "Car $round")
+                repository.updateDocumentDetails(
+                    archive.uri, document("Home contents"), DocumentDetails(kind = "Kind $round")
+                )
+                var access = 0
+                location.storage.losesOnlyAnswers = losesOnlyAnswers
+                location.storage.fails = { ++access in failing until failing + length }
+
+                val case = "access $failing, $length failures, only answers: $losesOnlyAnswers"
+                var runs = 0
+                while (!run()) assertTrue(case, ++runs < 5)
+                location.storage.fails = { false }
+                assertBackupIsTrue(case)
+                // What a run could not clear away is left for the next one.
+                assertTrue(case, run())
+                assertBackupIsTrue(case)
+                assertEquals(case, archivedFiles() + "Insurance/mine.txt", location.files())
+                val wasReached = access >= failing
+                failing++
+            } while (wasReached)
+        }
+        assertTrue("Only $round rounds", round > 60)
+    }
+
+    private suspend fun assertBackupIsTrue(case: String) {
+        assertEquals(case, emptySet<OutstandingChange>(), status().outstanding)
+        val data = location.data()
+        assertEquals(case, archivedFiles(), data.documents.map { "${it.folder}/${it.name}" }.toSet())
+        data.documents.forEach {
+            assertFalse(case, it.isOutdated)
+            assertEquals(
+                case, archive.file("${it.folder}/${it.name}").readText(), location.file(it.path).readText()
+            )
+        }
+    }
+
+    private fun archivedFiles(): Set<String> = archive.directory.walkTopDown().filter { it.isFile }
+        .map { it.relativeTo(archive.directory).invariantSeparatorsPath }.toSet()
+
+    private suspend fun documentNames() =
+        repository.listDocuments(archive.uri, ArchiveFolder("Insurance")).entries.map { it.name }
+
+    @Test
+    fun aShortInterruption_isNotReportedAsADamagedOrFullLocation() = runBlocking {
+        backUpEverything()
+        saveScan("Letter")
+        for (failing in 1..12) {
+            var access = 0
+            // The access fails, and the look whether the location answers does too.
+            location.storage.fails = { ++access in failing..failing + 1 }
+            if (!run()) assertEquals("access $failing", BackupProblem.NOT_REACHABLE, status().problem)
+        }
+    }
+
+    @Test
+    fun ifSeveralPdfsDoNotArrive_theRunEndsEarlyAndTheNextBeginsWithOthers() = runBlocking {
+        backup.chooseLocation(location.uri)
+        location.storage.losesPdfs = true
+
+        assertFalse(run(attempt = 0))
+
+        assertEquals(BackupProblem.NOT_WRITABLE, status().problem)
+        assertTrue(status().problemDetail!!.contains("Document 1 of 5"))
+        val tried = location.storage.writes
+        // Only the first two of this run get through.
+        location.storage.onWrite = {
+            location.storage.losesPdfs = location.storage.writes - tried > 2
+        }
+        assertFalse(run(attempt = 1))
+        assertEquals(
+            setOf("Taxes/Tax return 2024.pdf", "Taxes/Assessment with a deliberately long name to check wrapping.pdf"),
+            location.files()
+        )
+    }
+
+    @Test
+    fun aStoppedRun_saysThatItTookTooLong() = runBlocking {
+        backUpEverything()
+        BackupRunner(app, PATIENCE).reportTimeout()
+        assertEquals(BackupProblem.TOOK_TOO_LONG, status().problem)
+    }
+
+    @Test
+    fun openingTheApp_startsAFailedBackupAgain() = runBlocking {
+        backup.retryNow()
+        assertEquals(0, scheduler.retries)
+        backUpEverything()
+        backup.retryNow()
+        assertEquals(0, scheduler.retries)
+
+        location.storage.isUnreachable = true
+        assertFalse(run())
+        backup.retryNow()
+
+        assertEquals(1, scheduler.retries)
+    }
+
+    @Test
+    fun switchingTheArchiveWhileALocationIsChecked_startsNoRunWithItsSetting() = runBlocking {
+        backUpEverything()
+        backup.allowMobileData(true)
+        archive.makeSlow("Taxes")
+        val other = otherLocation("Other location")
+        val choice = async(Dispatchers.IO) { backup.chooseLocation(other) }
+        while (!archive.isListingWaiting()) delay(10)
+        scheduler.lastAllowsMobileData = null
+
+        selectArchive(archiveFolder("Insurance"))
+        archive.makeReadable()
+        choice.await()
+
+        assertNull(scheduler.lastAllowsMobileData)
     }
 
     @Test
@@ -717,7 +861,7 @@ class ArchiveBackupTest {
     fun aLargePdf_mayTakeAWhileToArrive() = runBlocking {
         backUpEverything()
         saveScan("Letter")
-        // More steps than the attempts without progress that end the wait.
+        // It takes longer than the wait without progress may.
         location.storage.arrivingBytes = 1
 
         assertTrue(run())
@@ -779,7 +923,7 @@ class ArchiveBackupTest {
         assertTrue(run())
     }
 
-    private suspend fun run() = BackupRunner(app).run()
+    private suspend fun run(attempt: Int = 0) = BackupRunner(app, PATIENCE).run(attempt)
 
     private suspend fun status(): BackupStatus = backup.status.first()!!
 
@@ -825,6 +969,12 @@ class ArchiveBackupTest {
         override val activity = flowOf(null)
 
         override suspend fun schedule(allowsMobileData: Boolean) = Unit
+        var retries = 0
+
+        override suspend fun retry(allowsMobileData: Boolean) {
+            retries++
+        }
+
         override suspend fun restart(allowsMobileData: Boolean) {
             lastAllowsMobileData = allowsMobileData
         }
@@ -833,6 +983,7 @@ class ArchiveBackupTest {
     }
 
     private companion object {
+        const val PATIENCE = 1_000L
         const val ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         val ARCHIVED_FILES = setOf(
             "Insurance/Car policy.pdf",

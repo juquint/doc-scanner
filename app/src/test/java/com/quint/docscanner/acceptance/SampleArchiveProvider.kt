@@ -110,6 +110,15 @@ class SampleStorage(val directory: File) {
     @Volatile
     var onWrite: () -> Unit = {}
 
+    /**
+     * Asked before each access whether it fails. A failing deletion pretends to succeed, as with CIFS
+     * Documents Provider.
+     */
+    var fails: () -> Boolean = { false }
+
+    /** Whether a failing access still takes effect, so that only its answer is lost. */
+    var losesOnlyAnswers = false
+
     /** How often naming a PDF still fails, because the file is in use. */
     @Volatile
     var refusedNamings = 0
@@ -201,6 +210,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
     override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor =
         MatrixCursor(projection ?: COLUMNS).apply {
             failIf(documentId in storage.unqueryable)
+            failIf(storage.fails())
             val file = existing(documentId)
             if (storage.pretendsCaseChanges) {
                 addDocument(file, name = documentId.substringAfterLast('/'))
@@ -214,6 +224,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         projection: Array<out String>?,
         sortOrder: String?
     ): Cursor = MatrixCursor(projection ?: COLUMNS).apply {
+        failIf(storage.fails())
         if (parentDocumentId == storage.slowFolder) {
             storage.isListingWaiting = true
             failIf(!storage.listingGate.await(30, TimeUnit.SECONDS))
@@ -237,6 +248,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         signal: CancellationSignal?
     ): ParcelFileDescriptor {
         val file = existing(documentId)
+        failIf(storage.fails())
         val isWrite = 'w' in mode
         if (isWrite) {
             storage.writes++
@@ -256,6 +268,8 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         mimeType: String,
         displayName: String
     ): String {
+        val fails = storage.fails()
+        failIf(fails && !storage.losesOnlyAnswers)
         val parent = existing(parentDocumentId)
         val requested = File(parent, allowedName(displayName))
         val created =
@@ -267,11 +281,14 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         val success =
             if (mimeType == Document.MIME_TYPE_DIR) created.mkdir() else created.createNewFile()
         check(success) { "Could not create $displayName" }
+        failIf(fails)
         return idOf(created)
     }
 
     override fun renameDocument(documentId: String, displayName: String): String {
         if (storage.failsWhenNamingPdf && ".pdf" in displayName) storage.isUnreachable = true
+        val fails = storage.fails()
+        failIf(fails && !storage.losesOnlyAnswers)
         storage.beforeRenaming()
         check(".pdf" !in displayName || storage.refusedNamings-- <= 0) { "In use" }
         val source = existing(documentId)
@@ -282,11 +299,13 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         if (sameFile(renamed) == source) return idOf(renamed)
         check(source.renameTo(renamed)) { "Could not rename $documentId" }
         if (storage.keepsIds) storage.keepId(documentId, pathOf(renamed))
+        failIf(fails)
         check(!storage.failsAfterRenaming) { "Failed after renaming $documentId" }
         return if (storage.answersWithOldId) documentId else idOf(renamed)
     }
 
     override fun deleteDocument(documentId: String) {
+        if (storage.fails() && !storage.losesOnlyAnswers) return
         if (storage.pretendsDeleting && documentId in storage.undeletable) return
         check(documentId !in storage.undeletable && existing(documentId).deleteRecursively()) { "Could not delete $documentId" }
     }

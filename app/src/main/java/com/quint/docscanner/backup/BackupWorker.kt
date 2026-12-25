@@ -11,16 +11,23 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
-        val isDone = BackupRunner(applicationContext).run { number, total ->
-            setProgress(workDataOf(NUMBER to number, TOTAL to total))
+        val runner = BackupRunner(applicationContext)
+        val isDone = try {
+            runner.run(runAttemptCount) { number, total -> setProgress(workDataOf(NUMBER to number, TOTAL to total)) }
+        } catch (error: CancellationException) {
+            if (stopReason == WorkInfo.STOP_REASON_TIMEOUT) withContext(NonCancellable) { runner.reportTimeout() }
+            throw error
         }
         return if (isDone) Result.success() else Result.retry()
     }
@@ -43,6 +50,9 @@ sealed interface BackupActivity {
 interface BackupScheduler {
     /** Starts a run as soon as the network allows, instead of waiting for the next try after a failure. */
     suspend fun schedule(allowsMobileData: Boolean)
+
+    /** Starts a failed run again without waiting for its next try. Leaves any other run alone. */
+    suspend fun retry(allowsMobileData: Boolean)
 
     /** Like [schedule], but also replaces a run that waits for another network or has already started. */
     suspend fun restart(allowsMobileData: Boolean)
@@ -86,6 +96,11 @@ class WorkManagerBackupScheduler(context: Context) : BackupScheduler {
         }
     }
 
+    override suspend fun retry(allowsMobileData: Boolean) {
+        val work = workManager.getWorkInfosForUniqueWorkFlow(NAME).first().filterNot { it.state.isFinished }
+        if (work.all { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount > 0 }) restart(allowsMobileData)
+    }
+
     override suspend fun restart(allowsMobileData: Boolean) = enqueue(allowsMobileData, ExistingWorkPolicy.REPLACE)
 
     override fun cancel() {
@@ -95,7 +110,7 @@ class WorkManagerBackupScheduler(context: Context) : BackupScheduler {
     private fun enqueue(allowsMobileData: Boolean, policy: ExistingWorkPolicy) {
         val request = OneTimeWorkRequestBuilder<BackupWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(networkFor(allowsMobileData)).build())
-            // Linear, because an unreachable location is often back when the user comes home.
+            // Soon after a short interruption, and still often enough when the user comes home hours later.
             .setBackoffCriteria(BackoffPolicy.LINEAR, RETRY_MINUTES, TimeUnit.MINUTES)
             .build()
         workManager.enqueueUniqueWork(NAME, policy, request)
@@ -107,6 +122,6 @@ class WorkManagerBackupScheduler(context: Context) : BackupScheduler {
 
     companion object {
         const val NAME = "backup"
-        private const val RETRY_MINUTES = 15L
+        private const val RETRY_MINUTES = 5L
     }
 }

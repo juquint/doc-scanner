@@ -4,13 +4,11 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
-import androidx.annotation.VisibleForTesting
 import com.quint.docscanner.data.CopiedFile
 import com.quint.docscanner.data.ListedEntry
 import com.quint.docscanner.data.entryAt
 import com.quint.docscanner.data.listAllEntriesIn
 import com.quint.docscanner.data.rootOf
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.json.JSONException
 import java.io.FileOutputStream
@@ -20,19 +18,31 @@ import java.time.DateTimeException
 import java.time.Instant
 import java.util.UUID
 
+/** The location answers, but a file has not arrived or got its name after waiting for it. */
+internal class NotArrivedException(message: String, cause: Throwable? = null) : IOException(message, cause)
+
 /**
  * The files in a backup location. Paths are relative to it: `folder/file`, or a bare name directly in it.
  * An instance lists each folder once, so use a new one for each run.
+ *
+ * Any access that fails ends the operation at once. The caller cannot tell then how far it got, and
+ * has to look again after [forgetListings]. Only a [NotArrivedException] comes after a wait.
  */
-internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri) {
+internal class BackupStorage(
+    private val resolver: ContentResolver,
+    treeUri: Uri,
+    /** How long a file may show no progress. A FRITZ!Box can be busy for many seconds. */
+    private val patienceMillis: Long = PATIENCE_MILLIS
+) {
     private val root = rootOf(treeUri)
     private val listings = mutableMapOf<String, MutableList<ListedEntry>>()
 
-    /** Fails if the location stays unreadable for a while, whatever was listed before. */
-    suspend fun checkReachable() = retry("The location does not answer") {
+    /** Fails if the location cannot be read right now, whatever was listed before. */
+    suspend fun checkReachable() {
         resolver.listAllEntriesIn(root)
-        true
     }
+
+    fun forgetListings() = listings.clear()
 
     fun rootName(): String? = runCatching { resolver.entryAt(root).name }.getOrNull()
 
@@ -63,8 +73,7 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
         val entries = entriesIn(ROOT)
         if (entries.any { it.name == BackupData.FILE_NAME }) return
         val unfinished = entries.find { it.name == BackupData.FILE_NAME + UNFINISHED } ?: return
-        entries += rename(root, unfinished.uri, BackupData.FILE_NAME)
-        entries -= unfinished
+        rename(unfinished.name, unfinished.uri, BackupData.FILE_NAME, unfinished.size)
     }
 
     suspend fun writeData(data: BackupData, savedAt: Instant) {
@@ -126,8 +135,7 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
         val entry = find(path) ?: return
         if (!DocumentsContract.deleteDocument(resolver, entry.uri)) throw IOException("Could not delete a file")
         // CIFS Documents Provider reports success even if the file is still there.
-        if (runCatching { resolver.entryAt(entry.uri) }.isSuccess) throw IOException("A deleted file is still there")
-        entriesIn(folderOf(path)) -= entry
+        if (listAgain(folderOf(path)).any { it.name == entry.name }) throw IOException("A deleted file is still there")
     }
 
     /**
@@ -142,8 +150,7 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
         write: suspend (OutputStream) -> Long
     ): ListedEntry {
         val folder = folderOf(path)
-        val entries = entriesIn(folder)
-        val folderUri = if (folder == ROOT) root else entriesIn(ROOT).first { it.isDirectory && it.name == folder }.uri
+        val folderUri = checkNotNull(uriOf(folder)) { "The folder is missing" }
 
         val unfinishedPath = unfinishedPath(path)
         delete(unfinishedPath)
@@ -168,9 +175,7 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
             throw error
         }
         beforeNaming(size)
-        val finished = rename(folderUri, unfinished, nameOf(path))
-        entries += finished
-        return finished
+        return rename(unfinishedPath, unfinished, nameOf(path), size)
     }
 
     /**
@@ -178,39 +183,46 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
      * file can take minutes, so this gives up only when the size has stopped changing.
      */
     private suspend fun awaitSize(file: Uri, expected: Long) {
-        var last: Long? = -1
-        do {
-            val before = last
-            val hasArrived = try {
-                retry("Only $last of $expected bytes have arrived") {
-                    last = resolver.entryAt(file).size
-                    last == null || last == expected
-                }
-                true
-            } catch (error: IOException) {
-                if (last == before) throw error
-                false
+        var size = resolver.entryAt(file).size
+        while (size != null && size != expected) {
+            val before = size
+            waitUntil({ "Only $before of $expected bytes have arrived" }) {
+                size = resolver.entryAt(file).size
+                size != before
             }
-        } while (!hasArrived)
+        }
     }
 
     /**
      * For the same reason the file can still be in use at first. The answer is not trusted: it can get
-     * lost, or name the old address. So the folder tells whether [file] is called [name] now, which no
-     * other file in [folder] was before.
+     * lost, or name the old address. Only a new listing proves that the file at [path] is called [name].
      */
-    private suspend fun rename(folder: Uri, file: Uri, name: String): ListedEntry {
+    private suspend fun rename(path: String, file: Uri, name: String, size: Long?): ListedEntry {
+        var answer: Uri? = null
+        var refusal: Exception? = null
+        var isMoved = false
         var renamed: ListedEntry? = null
-        retry("Could not name a file") {
-            val attempt = runCatching { DocumentsContract.renameDocument(resolver, file, name) }
-            renamed = attempt.getOrNull()?.let { runCatching { resolver.entryAt(it) }.getOrNull() }
-                ?.takeUnless { it.name.endsWith(UNFINISHED) }
-                ?: resolver.listAllEntriesIn(folder).find { it.name == name && !it.isDirectory }
-            if (renamed == null) attempt.getOrThrow()
+        waitUntil({ "Could not name a file" }, { refusal }) {
+            if (!isMoved) try {
+                answer = DocumentsContract.renameDocument(resolver, file, name)
+            } catch (error: Exception) {
+                refusal = error
+            }
+            val entries = listAgain(folderOf(path))
+            isMoved = entries.none { it.name == nameOf(path) }
+            if (isMoved) {
+                // The provider may have adjusted the name.
+                val found = entries.find { it.name == name } ?: entries.find { it.uri == answer }
+                    ?: throw IOException("A file is gone after naming it", refusal)
+                // The listing may still show an older size.
+                renamed = found.takeIf { it.hasSize(size) }
+            }
             renamed != null
         }
         return renamed!!
     }
+
+    private fun ListedEntry.hasSize(expected: Long?) = size == null || expected == null || size == expected
 
     private fun create(folder: Uri, mimeType: String, name: String): Uri =
         DocumentsContract.createDocument(resolver, folder, mimeType, name)
@@ -219,33 +231,34 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
     /** Empty for a folder that does not exist. */
     private suspend fun entriesIn(folder: String): MutableList<ListedEntry> {
         listings[folder]?.let { return it }
-        val uri = if (folder == ROOT) root else {
-            entriesIn(ROOT).find { it.isDirectory && it.name == folder }?.uri
-        }
-        val entries = uri?.let { resolver.listAllEntriesIn(it) }.orEmpty().toMutableList()
+        val entries = listAgain(folder)
         // Left over from interrupted uploads. The unfinished data file may still be needed. A file that
         // cannot be deleted, perhaps because it is still in use, only holds up its own document.
         if (folder != ROOT) entries.filter { it.name.endsWith(UNFINISHED) && !it.isDirectory }.forEach {
             if (runCatching { DocumentsContract.deleteDocument(resolver, it.uri) }.getOrDefault(false)) entries -= it
         }
+        return entries
+    }
+
+    private suspend fun listAgain(folder: String): MutableList<ListedEntry> {
+        val entries = uriOf(folder)?.let { resolver.listAllEntriesIn(it) }.orEmpty().toMutableList()
         listings[folder] = entries
         return entries
     }
 
-    /** Tries for [patienceMillis]. A failure in between counts as "not yet". */
-    private suspend fun retry(failure: String, isDone: suspend () -> Boolean) {
+    private suspend fun uriOf(folder: String): Uri? =
+        if (folder == ROOT) root else entriesIn(ROOT).find { it.isDirectory && it.name == folder }?.uri
+
+    /** Asks for [patienceMillis]. A failure of [isDone] ends the wait. */
+    private suspend fun waitUntil(
+        failure: () -> String,
+        cause: () -> Throwable? = { null },
+        isDone: suspend () -> Boolean
+    ) {
         val start = System.nanoTime()
         var pause = 300L
-        while (true) {
-            val cause = try {
-                if (isDone()) return
-                null
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                error
-            }
-            if ((System.nanoTime() - start) / 1_000_000 >= patienceMillis) throw IOException(failure, cause)
+        while (!isDone()) {
+            if ((System.nanoTime() - start) / 1_000_000 >= patienceMillis) throw NotArrivedException(failure(), cause())
             delay(pause)
             pause = minOf(pause * 2, 3_000L)
         }
@@ -253,10 +266,7 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
 
     companion object {
         private const val ROOT = ""
-
-        /** How long the location may take to show an effect. A FRITZ!Box can be busy for many seconds. */
-        @VisibleForTesting
-        var patienceMillis = 60_000L
+        const val PATIENCE_MILLIS = 60_000L
 
         /** Ends the name of a file that is still being written. Only this app uses it. */
         const val UNFINISHED = ".docscanner-part"
