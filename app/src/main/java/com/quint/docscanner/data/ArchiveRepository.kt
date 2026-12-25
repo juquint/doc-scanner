@@ -33,7 +33,7 @@ class ArchiveRepository(
     private val contentResolver = appContext.contentResolver
 
     /** Renames whose outcome is unknown, until the next complete listing of the folder shows it. */
-    private val unconfirmedRenames = mutableListOf<UnconfirmedRename>()
+    private val unconfirmedRenames = mutableListOf<Rename>()
 
     override val archiveRootUri: Flow<Uri?> = appContext.archiveDataStore.data
         .catch { error ->
@@ -128,7 +128,7 @@ class ArchiveRepository(
     ): String = withContext(Dispatchers.IO) {
         val fileName = DocumentNamePolicy.normalizePdfName(requestedName)
         val archiveFolder = resolveFolder(rootUri, folder)
-        checkNameAvailable(archiveFolder, fileName)
+        checkNameAvailable(rootUri, archiveFolder, fileName)
         val destination = createPdf(archiveFolder.uri, fileName)
             ?: throw ArchiveException(R.string.cause_pdf_not_created)
 
@@ -174,12 +174,17 @@ class ArchiveRepository(
         val fileName = DocumentNamePolicy.normalizePdfName(requestedName)
         if (fileName == document.name) return@withContext document.name
         val archiveFolder = resolveFolder(rootUri, folder)
-        val before = checkNameAvailable(archiveFolder, fileName, document.uri)
-        val otherUris = knownUris(rootUri, before) - document.uri
+        val before = checkNameAvailable(rootUri, archiveFolder, fileName, document.uri)
+        val rename = Rename(
+            archiveUri = rootUri.toString(),
+            folderName = folder.name,
+            documentUri = document.uri,
+            requestedName = fileName,
+            otherUris = knownUris(rootUri, before) - document.uri,
+            startedAt = currentTimeMillis()
+        )
         if (fileName.equals(document.name, ignoreCase = true)) {
-            return@withContext changeCase(
-                rootUri, folder, archiveFolder, document, fileName, before.entries, otherUris
-            )
+            return@withContext changeCase(rootUri, folder, archiveFolder, document, before.entries, rename)
         }
 
         val original = DocumentFile.fromSingleUri(appContext, document.uri)
@@ -187,12 +192,9 @@ class ArchiveRepository(
         val renamedUri = renameNatively(document.uri, fileName) ?: run {
             // If rename actually succeeded despite reporting failure, the refreshed folder reveals it.
             val listing = runCatching { listFolder(archiveFolder) }.getOrNull()
-            val entries = listing?.entries.orEmpty()
-            val renamed = entries.firstOrNull { it.name == fileName }
-                ?: if (entries.any { it.uri == document.uri }) null else entries.findRenamed(fileName, otherUris)
+            val renamed = listing?.entries?.findRenamed(rename)
             if (renamed == null && listing?.isComplete != true) {
-                unconfirmedRenames +=
-                    UnconfirmedRename(rootUri.toString(), folder.name, document.uri, fileName, otherUris)
+                unconfirmedRenames += rename
                 throw DocumentChangedException(UiText(R.string.cause_rename_unconfirmed))
             }
             renamed?.uri
@@ -278,12 +280,15 @@ class ArchiveRepository(
         return result
     }
 
-    private fun checkNameAvailable(
+    private suspend fun checkNameAvailable(
+        rootUri: Uri,
         folder: ListedEntry,
         fileName: String,
         currentDocumentUri: Uri? = null
     ): Listing<ListedEntry> {
         val listing = listFolder(folder)
+        // Before a new document can take the old name or be taken for the renamed one.
+        if (listing.isComplete) settleUnconfirmedRenames(rootUri.toString(), folder.name, listing.entries)
         val duplicate = listing.entries.firstOrNull { candidate ->
             candidate.name.equals(fileName, ignoreCase = true) && candidate.uri != currentDocumentUri
         }
@@ -301,10 +306,14 @@ class ArchiveRepository(
         return listed + metadataDao.listForArchive(rootUri.toString()).map { Uri.parse(it.documentUri) }
     }
 
-    /** The document that was renamed, if its old URI is gone. The storage provider may have adjusted the name. */
-    private fun List<ListedEntry>.findRenamed(requestedName: String, otherUris: Set<Uri>): ListedEntry? {
-        val added = filter { !it.isDirectory && it.uri !in otherUris }
-        return added.firstOrNull { it.name.equals(requestedName, ignoreCase = true) } ?: added.singleOrNull()
+    /** The document if [rename] was applied. The storage provider may have adjusted the name. */
+    private fun List<ListedEntry>.findRenamed(rename: Rename): ListedEntry? {
+        firstOrNull { it.uri == rename.documentUri }?.let { listed ->
+            return listed.takeIf { it.name == rename.requestedName }
+        }
+        val added = filter { !it.isDirectory && it.uri !in rename.otherUris }
+        return added.firstOrNull { it.name.equals(rename.requestedName, ignoreCase = true) }
+            ?: added.singleOrNull()
     }
 
     /** Moves the details of documents that turn out to be renamed to where they are now. */
@@ -314,15 +323,19 @@ class ArchiveRepository(
         entries: List<ListedEntry>
     ) {
         unconfirmedRenames.filter { it.archiveUri == archiveUri && it.folderName == folderName }.forEach { rename ->
-            val renamed =
-                if (entries.any { it.uri == rename.documentUri }) null
-                else entries.findRenamed(rename.requestedName, rename.otherUris)
-            val existing = metadataDao.findByUri(archiveUri, rename.documentUri.toString())
-            if (renamed != null && existing != null) {
-                metadataDao.updateReplacing(existing.copy(documentUri = renamed.uri.toString()))
-            }
+            val renamedUri = entries.findRenamed(rename)?.uri
+            if (renamedUri != null && renamedUri != rename.documentUri) moveMetadata(rename, renamedUri)
             unconfirmedRenames -= rename
         }
+    }
+
+    private suspend fun moveMetadata(rename: Rename, renamedUri: Uri) {
+        val existing = metadataDao.findByUri(rename.archiveUri, rename.documentUri.toString()) ?: return
+        val new = metadataDao.findByUri(rename.archiveUri, renamedUri.toString())
+        // An older row is left over from a deleted document. In a newer one the user has entered these.
+        val hasNewDetails = new != null && new.updatedAt >= rename.startedAt &&
+            (new.documentDateEpochDay != null || new.kind != null || new.sender != null)
+        if (!hasNewDetails) metadataDao.updateReplacing(existing.copy(documentUri = renamedUri.toString()))
     }
 
     /** Null if the storage provider cannot create it. */
@@ -336,7 +349,7 @@ class ArchiveRepository(
         runCatching { DocumentsContract.renameDocument(contentResolver, documentUri, fileName) }.getOrNull()
 
     /**
-     * Renames the document to [fileName], which differs only in upper and lower case.
+     * Applies [requested], which changes only upper and lower case in the name of the document.
      *
      * On storage that does not tell upper from lower case, the document itself takes the new name.
      * The provider then numbers it, refuses it or changes nothing, so the document gets another name
@@ -348,12 +361,12 @@ class ArchiveRepository(
         folder: ArchiveFolder,
         archiveFolder: ListedEntry,
         document: ArchiveDocument,
-        fileName: String,
         entriesBefore: List<ListedEntry>,
-        otherUris: Set<Uri>
+        requested: Rename
     ): String {
+        val fileName = requested.requestedName
         var entries = entriesBefore
-        var requestedName = fileName
+        var lastRename = requested
         // The document as the folder last listed it for certain.
         var confirmed = entries.firstOrNull { it.uri == document.uri }
             ?: throw ArchiveException(R.string.cause_document_gone)
@@ -363,14 +376,12 @@ class ArchiveRepository(
         var isConfirmed = true
 
         fun rename(newName: String) {
-            requestedName = newName
             uri = renameNatively(uri, newName) ?: uri
+            lastRename = requested.copy(documentUri = uri, requestedName = newName)
             val listing = runCatching { listFolder(archiveFolder) }.getOrNull()
             entries = listing?.entries.orEmpty()
-            // No other document has this name, so if the URI is not listed, that is the one.
             val listed = entries.firstOrNull { it.uri == uri }
-                ?: entries.firstOrNull { it.name.equals(newName, ignoreCase = true) }
-                ?: entries.findRenamed(newName, otherUris)
+                ?: entries.findRenamed(lastRename)
             // While the folder is loading, it may still be listed as it was before.
             isConfirmed = listed != null && (listing?.isComplete == true || listed.name == newName)
             if (listed != null && isConfirmed) {
@@ -399,8 +410,7 @@ class ArchiveRepository(
             if (uri != confirmed.uri) {
                 copyMetadata(rootUri, from = confirmed.uri, to = uri)
             } else {
-                unconfirmedRenames +=
-                    UnconfirmedRename(rootUri.toString(), folder.name, uri, requestedName, otherUris)
+                unconfirmedRenames += lastRename
             }
             throw DocumentChangedException(UiText(R.string.cause_rename_unconfirmed))
         }
@@ -537,13 +547,14 @@ class ArchiveRepository(
     private fun String.toFolderColor(): FolderColor =
         runCatching { FolderColor.valueOf(this) }.getOrDefault(FolderColor.BLUE)
 
-    private class UnconfirmedRename(
+    private data class Rename(
         val archiveUri: String,
         val folderName: String,
         val documentUri: Uri,
         val requestedName: String,
         /** The other documents that were in the folder before. */
-        val otherUris: Set<Uri>
+        val otherUris: Set<Uri>,
+        val startedAt: Long
     )
 
     private companion object {

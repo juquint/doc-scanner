@@ -1,6 +1,7 @@
 package com.quint.docscanner.acceptance
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -161,7 +162,7 @@ class RenameWalkthroughTest {
         assertLetterIsNow("No_ tice")
     }
 
-    /** Nothing was renamed, so the note about it must not move the details to the next scan. */
+    /** Nothing was renamed, so what the app remembers about it must not move the details to the next scan. */
     @Test
     fun anUnconfirmedNameThatWasNotApplied_leavesTheDetailsWithTheDocument() {
         openArchiveWithLetter()
@@ -169,6 +170,61 @@ class RenameWalkthroughTest {
         app.archive.makeUnlistableOnceRenaming("Insurance")
         app.renameDocument("letter", "Notice")
         assertUnconfirmedAndThenListedAs("letter")
+
+        app.archive.file("Insurance/letter.pdf").delete()
+        saveScanWithoutDetailsAs("Notice")
+        assertEquals(DocumentDetails(), detailsOf("Notice"))
+    }
+
+    @Test
+    fun aScanSavedAfterAnUnconfirmedRename_leavesTheDetailsWithTheRenamedDocument() {
+        openArchiveWithLetter()
+        renameWithoutAnswerOrListing("No: tice")
+        app.archive.makeReadable()
+        saveScanWithoutDetailsAs("Ticket")
+        assertEquals(LETTER_DETAILS, detailsOf("No_ tice"))
+        assertEquals(DocumentDetails(), detailsOf("Ticket"))
+    }
+
+    @Test
+    fun aScanSavedUnderTheOldNameAfterAnUnconfirmedRename_getsNoDetails() {
+        openArchiveWithLetter()
+        renameWithoutAnswerOrListing("Notice")
+        app.archive.makeReadable()
+        saveScanWithoutDetailsAs("letter")
+        assertEquals(LETTER_DETAILS, detailsOf("Notice"))
+        assertEquals(DocumentDetails(), detailsOf("letter"))
+    }
+
+    @Test
+    fun detailsEnteredWhileARenameIsUnconfirmed_areKept() {
+        openArchiveWithLetter()
+        renameWithoutAnswerOrListing("Notice")
+        app.archive.makeReadable()
+        app.archive.makeStillLoading("Insurance")
+        app.reloadDisturbedArchive()
+        assertEquals(DocumentDetails(), detailsOf("Notice"))
+        app.compose.onNodeWithContentDescription("More options for Notice.pdf").performClick()
+        app.compose.onNodeWithText("Edit details").performClick()
+        app.compose.onNodeWithText("Sender").performTextReplacement("Musterfunk")
+        app.compose.onNodeWithText("Save").performClick()
+        app.compose.waitUntil(10_000) { detailsOf("Notice").sender == "Musterfunk" }
+
+        app.reloadArchive()
+        assertEquals(DocumentDetails(sender = "Musterfunk"), detailsOf("Notice"))
+    }
+
+    /** The other document shows up only after the check whether the name is taken. */
+    @Test
+    fun aDocumentListedLate_isNotTakenForTheRenamedOne() {
+        openArchiveWithLetter()
+        val carPolicy = detailsOf("Car policy")
+        app.archive.refuseRenaming()
+        app.archive.makeStillLoadingUntilRenaming("Insurance")
+        app.renameDocument("letter", "Car policy")
+        app.waitForText("Document renamed to Car policy (1).pdf")
+        assertLetterIsNow("Car policy (1)")
+        assertEquals(carPolicy, detailsOf("Car policy"))
     }
 
     @Test
@@ -236,10 +292,30 @@ class RenameWalkthroughTest {
             app.archive.fileNames("Insurance")
         )
         assertArrayEquals(samplePdf("Scan"), app.archive.file("Insurance/$name.pdf").readBytes())
+        assertEquals(LETTER_DETAILS, detailsOf(name))
+    }
+
+    private fun detailsOf(name: String): DocumentDetails {
         val document = app.document("$name.pdf")
-        assertEquals(
-            DocumentDetails(LocalDate.of(2026, 4, 5), "Kündigung", "Musterwerke"),
-            DocumentDetails(document.documentDate, document.kind, document.sender)
-        )
+        return DocumentDetails(document.documentDate, document.kind, document.sender)
+    }
+
+    /** As when the connection is lost while the storage provider renames "letter". */
+    private fun renameWithoutAnswerOrListing(to: String) {
+        app.archive.failAfterRenaming()
+        app.archive.makeUnlistableOnceRenaming("Insurance")
+        app.renameDocument("letter", to)
+        app.waitForTextPart("did not confirm the new name")
+    }
+
+    private fun saveScanWithoutDetailsAs(name: String) {
+        app.finishScan()
+        app.compose.onNodeWithText("PDF name").performTextReplacement(name)
+        app.compose.onNodeWithText("Save").performClick()
+        app.waitForText("Document saved as $name.pdf")
+    }
+
+    private companion object {
+        val LETTER_DETAILS = DocumentDetails(LocalDate.of(2026, 4, 5), "Kündigung", "Musterwerke")
     }
 }

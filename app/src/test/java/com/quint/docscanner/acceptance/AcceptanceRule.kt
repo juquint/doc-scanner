@@ -125,8 +125,10 @@ class AcceptanceRule : TestRule {
     /** Lets that listing through and waits until the app has loaded. */
     fun finishSlowListing() {
         archive.makeReadable()
-        compose.waitUntil(TIMEOUT_MILLIS) { !state().isLoading }
+        waitUntilLoaded()
     }
+
+    private fun waitUntilLoaded() = compose.waitUntil(TIMEOUT_MILLIS) { !state().isLoading }
 
     private fun documents(): List<ArchiveDocument> = state().documents
 
@@ -187,10 +189,17 @@ class AcceptanceRule : TestRule {
 
     /** Loads the archive again, so that [document] shows what is stored. */
     fun reloadArchive() {
+        archive.makeReadable()
+        reloadDisturbedArchive()
+    }
+
+    /** Like [reloadArchive], but the storage provider keeps the disturbances set in [archive]. */
+    fun reloadDisturbedArchive() {
         archive.makeSlow()
         pickSampleArchive(R.string.change_archive_location)
         waitForSlowListing()
-        finishSlowListing()
+        archive.endSlowListing()
+        waitUntilLoaded()
     }
 
     /** Saves what is on screen, dialogs included, to `app/build/acceptance/<name>.png`. */

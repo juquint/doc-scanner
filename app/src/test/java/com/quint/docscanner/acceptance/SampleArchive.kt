@@ -95,7 +95,13 @@ class SampleArchive(parent: File) {
 
     /** The storage provider fails to list the content of [folder] as soon as it is asked to rename. */
     fun makeUnlistableOnceRenaming(folder: String) {
-        SampleArchiveProvider.unlistableOnceRenaming = folder
+        SampleArchiveProvider.beforeRenaming = { makeUnlistable(folder) }
+    }
+
+    /** The storage provider lists one document of [folder] and is still loading until it is asked to rename. */
+    fun makeStillLoadingUntilRenaming(folder: String) {
+        makeStillLoading(folder)
+        SampleArchiveProvider.beforeRenaming = { SampleArchiveProvider.listedInPart -= folder }
     }
 
     /** From now on the storage provider lists [folder] as it is now and is still loading. */
@@ -108,15 +114,20 @@ class SampleArchive(parent: File) {
         SampleArchiveProvider.refusesRenameTo = isRefused
     }
 
-    fun makeReadable() {
+    /** Lets the listing through that [makeSlow] holds back. Other disturbances stay. */
+    fun endSlowListing() {
         SampleArchiveProvider.slowFolder = null
         SampleArchiveProvider.isListingWaiting = false
+        SampleArchiveProvider.listingGate.countDown()
+    }
+
+    fun makeReadable() {
         SampleArchiveProvider.unlistable.clear()
-        SampleArchiveProvider.unlistableOnceRenaming = null
+        SampleArchiveProvider.beforeRenaming = {}
         SampleArchiveProvider.listedInPart.clear()
         SampleArchiveProvider.outdatedListings.clear()
         SampleArchiveProvider.unqueryable.clear()
-        SampleArchiveProvider.listingGate.countDown()
+        endSlowListing()
     }
 
     fun fileNames(folder: String): Set<String> = file(folder).list().orEmpty().toSet()
