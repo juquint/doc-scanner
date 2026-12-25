@@ -5,6 +5,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import kotlinx.coroutines.delay
 import java.io.IOException
 
 /** A file or folder as the storage provider lists it. */
@@ -45,6 +46,19 @@ internal fun ContentResolver.listEntriesIn(folder: Uri): Listing<ListedEntry> {
         Listing(entries, isComplete = !isLoading)
     }
 }
+
+/** Like [listEntriesIn], but waits for the rest if the storage provider is still loading. Fails without it. */
+internal suspend fun ContentResolver.listAllEntriesIn(folder: Uri): List<ListedEntry> {
+    repeat(LISTING_ATTEMPTS) { attempt ->
+        if (attempt > 0) delay(LISTING_DELAY_MILLIS)
+        val listing = listEntriesIn(folder)
+        if (listing.isComplete) return listing.entries
+    }
+    throw IOException("The storage provider is still loading")
+}
+
+private const val LISTING_ATTEMPTS = 10
+private const val LISTING_DELAY_MILLIS = 300L
 
 /** The directory itself, for a [tree] the user has picked. */
 internal fun rootOf(tree: Uri): Uri =

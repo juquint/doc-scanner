@@ -19,6 +19,9 @@ import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.hasLastingAccess
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -47,6 +50,7 @@ class ArchiveBackupTest {
     private lateinit var location: SampleBackupLocation
     private lateinit var repository: ArchiveRepository
     private lateinit var backup: ArchiveBackup
+    private val scheduler = RecordingScheduler()
 
     @Before
     fun openArchive() {
@@ -54,7 +58,7 @@ class ArchiveBackupTest {
         archive = SampleArchive(temporaryFolder.root)
         location = SampleBackupLocation(temporaryFolder.root)
         repository = ArchiveRepository(app)
-        backup = ArchiveBackup(app, NoScheduler)
+        backup = ArchiveBackup(app, scheduler)
         selectArchive(archive.uri)
     }
 
@@ -415,10 +419,39 @@ class ArchiveBackupTest {
         location.storage.losesWrites = true
 
         repeat(2) {
-            assertTrue(runCatching { backup.chooseLocation(location.uri) }.isFailure)
-            assertNull(backup.status.first())
+            assertRefused(location.uri)
         }
         assertEquals(emptySet<String>(), location.files())
+    }
+
+    @Test
+    fun whileTheArchiveCannotBeRead_noNewLocationIsAccepted() = runBlocking {
+        archive.makeUnlistable("Taxes")
+        assertRefused(location.uri)
+        archive.makeReadable()
+        archive.makeStillLoading("Taxes")
+        assertRefused(location.uri)
+        assertEquals(emptyList<String>(), location.directory.list().orEmpty().toList())
+
+        archive.makeReadable()
+        backup.chooseLocation(location.uri)
+    }
+
+    @Test
+    fun mobileDataSwitchedOffWhileALocationIsChecked_staysOff() = runBlocking {
+        backUpEverything()
+        backup.allowMobileData(true)
+        archive.makeSlow("Taxes")
+        val other = otherLocation("Other location")
+        val choice = async(Dispatchers.IO) { backup.chooseLocation(other) }
+        while (!archive.isListingWaiting()) delay(10)
+
+        backup.allowMobileData(false)
+        archive.makeReadable()
+        choice.await()
+
+        assertFalse(status().allowsMobileData)
+        assertEquals(false, scheduler.lastAllowsMobileData)
     }
 
     @Test
@@ -714,6 +747,13 @@ class ArchiveBackupTest {
         repository.selectArchiveRoot(uri)
     }
 
+    /** Another empty location, under an address of its own. */
+    private fun otherLocation(name: String): Uri {
+        val authority = "com.quint.docscanner.otherbackup"
+        SampleArchiveProvider.start(authority, SampleStorage(temporaryFolder.newFolder(name)))
+        return DocumentsContract.buildTreeDocumentUri(authority, SampleArchiveProvider.ROOT_ID)
+    }
+
     private fun archiveFolder(name: String): Uri =
         DocumentsContract.buildTreeDocumentUri(SampleArchiveProvider.AUTHORITY, name)
 
@@ -727,9 +767,14 @@ class ArchiveBackupTest {
 
     private fun metadata() = ArchiveDatabase.getInstance(app).documentMetadataDao()
 
-    private object NoScheduler : BackupScheduler {
+    private class RecordingScheduler : BackupScheduler {
+        var lastAllowsMobileData: Boolean? = null
+
         override suspend fun schedule(allowsMobileData: Boolean) = Unit
-        override suspend fun restart(allowsMobileData: Boolean) = Unit
+        override suspend fun restart(allowsMobileData: Boolean) {
+            lastAllowsMobileData = allowsMobileData
+        }
+
         override fun cancel() = Unit
     }
 

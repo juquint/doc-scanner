@@ -14,7 +14,7 @@ import com.quint.docscanner.data.DocumentMetadataEntity
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.FolderMetadataEntity
 import com.quint.docscanner.data.hasLastingAccess
-import com.quint.docscanner.data.listEntriesIn
+import com.quint.docscanner.data.listAllEntriesIn
 import com.quint.docscanner.data.rootOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -147,15 +147,16 @@ class BackupRunner(context: Context) {
             backupDao.location(location.archiveUri)?.locationUri == location.locationUri
 
         /** Listed, because the database neither knows every empty folder nor notices when one is deleted. */
-        private fun archiveFolders(colors: List<FolderMetadataEntity>): List<BackupFolder> {
+        private suspend fun archiveFolders(colors: List<FolderMetadataEntity>): List<BackupFolder> {
             val colorOf = colors.associate { it.folderName to it.color }
-            val listing = try {
-                resolver.listEntriesIn(rootOf(location.archiveUri.toUri()))
+            val entries = try {
+                resolver.listAllEntriesIn(rootOf(location.archiveUri.toUri()))
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
                 throw BackupException(BackupProblem.ARCHIVE_UNAVAILABLE, error)
             }
-            if (!listing.isComplete) throw BackupException(BackupProblem.ARCHIVE_UNAVAILABLE)
-            return listing.entries.filter { it.isDirectory }.map { it.name }.sorted().map { name ->
+            return entries.filter { it.isDirectory }.map { it.name }.sorted().map { name ->
                 BackupFolder(name, FolderColor.of(colorOf[name]))
             }
         }

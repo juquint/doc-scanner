@@ -7,7 +7,7 @@ import android.provider.DocumentsContract.Document
 import com.quint.docscanner.data.CopiedFile
 import com.quint.docscanner.data.ListedEntry
 import com.quint.docscanner.data.entryAt
-import com.quint.docscanner.data.listEntriesIn
+import com.quint.docscanner.data.listAllEntriesIn
 import com.quint.docscanner.data.rootOf
 import kotlinx.coroutines.delay
 import org.json.JSONException
@@ -28,7 +28,7 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
 
     /** Fails if the location cannot be read right now, whatever was listed before. */
     suspend fun checkReachable() {
-        listWhenLoaded(root)
+        resolver.listAllEntriesIn(root)
     }
 
     fun rootName(): String? = runCatching { resolver.entryAt(root).name }.getOrNull()
@@ -218,23 +218,13 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
         val uri = if (folder == ROOT) root else {
             entriesIn(ROOT).find { it.isDirectory && it.name == folder }?.uri
         }
-        val entries = uri?.let { listWhenLoaded(it) }.orEmpty().toMutableList()
+        val entries = uri?.let { resolver.listAllEntriesIn(it) }.orEmpty().toMutableList()
         // Left over from interrupted uploads. The unfinished data file may still be needed. A file that
         // cannot be deleted, perhaps because it is still in use, only holds up its own document.
         if (folder != ROOT) entries.filter { it.name.endsWith(UNFINISHED) && !it.isDirectory }.forEach {
             if (runCatching { DocumentsContract.deleteDocument(resolver, it.uri) }.getOrDefault(false)) entries -= it
         }
         listings[folder] = entries
-        return entries
-    }
-
-    private suspend fun listWhenLoaded(folder: Uri): List<ListedEntry> {
-        var entries = emptyList<ListedEntry>()
-        retry("The storage provider is still loading") {
-            val listing = resolver.listEntriesIn(folder)
-            entries = listing.entries
-            listing.isComplete
-        }
         return entries
     }
 

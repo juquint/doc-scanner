@@ -16,8 +16,9 @@ import com.quint.docscanner.data.BackupLocationEntity
 import com.quint.docscanner.data.CopiedFile
 import com.quint.docscanner.data.DocumentMetadataEntity
 import com.quint.docscanner.data.hasLastingAccess
-import com.quint.docscanner.data.listEntriesIn
+import com.quint.docscanner.data.listAllEntriesIn
 import com.quint.docscanner.data.rootOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -109,7 +110,11 @@ class ArchiveBackup(
             adopt(archive, uri)
         } catch (error: Exception) {
             if (!hadAccess) release(uri)
-            throw (error as? BackupException)?.let { ArchiveException(UiText(it.problem.text), it) } ?: error
+            throw when (error) {
+                is CancellationException, is ArchiveException -> error
+                is BackupException -> ArchiveException(UiText(error.problem.text), error)
+                else -> ArchiveException(UiText(R.string.cause_backup_not_usable), error)
+            }
         }
     }
 
@@ -118,12 +123,16 @@ class ArchiveBackup(
         val backupId = identity.idFor(archive.toString())
         val data = storage.readData()
         if (data != null && data.backupId != backupId) throw BackupException(BackupProblem.OTHER_BACKUP)
-        val current = backupDao.ownLocation(archive.toString(), identity)
         // The same folder can have several addresses, so comparing them is not enough.
-        if (current?.locationUri != uri.toString() && storage.withProbe { resolver.holds(archive, it) }) {
+        val isCurrent = backupDao.ownLocation(archive.toString(), identity)?.locationUri == uri.toString()
+        if (!isCurrent && storage.withProbe { resolver.holds(archive, it) }) {
             throw ArchiveException(R.string.cause_backup_overlaps_archive)
         }
         if (data == null) claim(storage, backupId)
+        val name = storage.rootName()
+
+        // Read only now: the user may have switched mobile data during the slow steps above.
+        val current = backupDao.ownLocation(archive.toString(), identity)
 
         if (current?.locationUri == uri.toString()) {
             // Chosen again to renew an expired access.
@@ -133,7 +142,7 @@ class ArchiveBackup(
                 archiveUri = archive.toString(),
                 locationUri = uri.toString(),
                 backupId = backupId,
-                name = storage.rootName(),
+                name = name,
                 allowsMobileData = current?.allowsMobileData ?: false
             )
             backupDao.startLocation(location, data?.documents.orEmpty().map { it.asCopyIn(uri) })
@@ -201,17 +210,18 @@ class ArchiveBackup(
 }
 
 /** Whether a file called [name] is anywhere in [archive]. */
-private fun ContentResolver.holds(archive: Uri, name: String): Boolean {
+private suspend fun ContentResolver.holds(archive: Uri, name: String): Boolean {
     val folders = ArrayDeque(listOf(rootOf(archive)))
     while (folders.isNotEmpty()) {
-        val listing = try {
-            listEntriesIn(folders.removeFirst())
+        val entries = try {
+            listAllEntriesIn(folders.removeFirst())
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
             throw ArchiveException(UiText(R.string.cause_archive_not_read), error)
         }
-        if (listing.entries.any { it.name == name }) return true
-        if (!listing.isComplete) throw ArchiveException(R.string.cause_archive_not_read)
-        listing.entries.filter { it.isDirectory }.mapTo(folders) { it.uri }
+        if (entries.any { it.name == name }) return true
+        entries.filter { it.isDirectory }.mapTo(folders) { it.uri }
     }
     return false
 }
