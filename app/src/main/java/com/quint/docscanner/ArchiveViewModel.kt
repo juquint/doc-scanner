@@ -13,6 +13,7 @@ import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveDataSource
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
+import com.quint.docscanner.data.DocumentChangedException
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.LearnedSender
@@ -295,12 +296,17 @@ class ArchiveViewModel(
 
         viewModelScope.launch {
             runOperation(R.string.failed_rename_document) {
-                val renamedTo = repository.renameDocument(rootUri, folder, document, requestedName)
+                val message = try {
+                    val renamedTo = repository.renameDocument(rootUri, folder, document, requestedName)
+                    UiText(R.string.document_renamed, renamedTo)
+                } catch (error: DocumentChangedException) {
+                    failureText(R.string.failed_rename_document, error)
+                }
                 finishAndReload(rootUri) {
                     it.copy(
                         documentBeingRenamed = null,
                         suggestedDocumentName = null,
-                        message = UiText(R.string.document_renamed, renamedTo)
+                        message = message
                     )
                 }
             }

@@ -1,10 +1,6 @@
 package com.quint.docscanner.acceptance
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -25,7 +21,7 @@ class RenameWalkthroughTest {
     @Test
     fun changingOnlyTheCase_renamesTheFile() {
         openArchiveWithLetter()
-        rename("letter", "Letter")
+        app.renameDocument("letter", "Letter")
         app.waitForText("Document renamed to Letter.pdf")
         assertLetterIsNow("Letter")
         app.compose.onNodeWithText("Letter").assertIsDisplayed()
@@ -36,7 +32,7 @@ class RenameWalkthroughTest {
     fun changingOnlyTheCase_renamesTheFileOnStorageThatIgnoresCase() {
         openArchiveWithLetter()
         app.archive.makeCaseInsensitive()
-        rename("letter", "Letter")
+        app.renameDocument("letter", "Letter")
         app.waitForText("Document renamed to Letter.pdf")
         assertLetterIsNow("Letter")
     }
@@ -49,8 +45,61 @@ class RenameWalkthroughTest {
         app.archive.refuseRenaming { name ->
             app.archive.fileNames("Insurance").any { it.equals(name, ignoreCase = true) }
         }
-        rename("letter", "Letter")
+        app.renameDocument("letter", "Letter")
         app.waitForText("Document renamed to Letter.pdf")
+        assertLetterIsNow("Letter")
+    }
+
+    /** The provider's answer about the single document cannot be relied on; the folder's listing can. */
+    @Test
+    fun changingOnlyTheCase_renamesTheFileWhoseNameCannotBeQueried() {
+        openArchiveWithLetter()
+        app.archive.makeCaseInsensitive()
+        app.archive.makeUnqueryable("Insurance/Letter (1).pdf")
+        app.renameDocument("letter", "Letter")
+        app.waitForText("Document renamed to Letter.pdf")
+        assertLetterIsNow("Letter")
+    }
+
+    @Test
+    fun changingOnlyTheCase_renamesTheFileWhereTheStorageOnlyPretendsTo() {
+        openArchiveWithLetter()
+        app.archive.ignoreCaseChanges()
+        app.renameDocument("letter", "Letter")
+        app.waitForText("Document renamed to Letter.pdf")
+        assertLetterIsNow("Letter")
+    }
+
+    @Test
+    fun aCaseChangeThatStopsHalfway_isReportedWithTheNameTheDocumentHasNow() {
+        openArchiveWithLetter()
+        app.archive.makeCaseInsensitive()
+        app.archive.refuseRenaming {
+            it.equals("letter.pdf", ignoreCase = true) && !app.archive.file("Insurance/letter.pdf").exists()
+        }
+        app.renameDocument("letter", "Letter")
+        app.waitForTextPart("Could not rename document")
+        app.screenshot("rename-case-halfway")
+        app.waitForTextPart("now called 'Letter (1).pdf'")
+        assertLetterIsNow("Letter (1)")
+
+        app.archive.refuseRenaming { false }
+        app.renameDocument("Letter (1)", "Letter")
+        app.waitForText("Document renamed to Letter.pdf")
+        assertLetterIsNow("Letter")
+    }
+
+    @Test
+    fun aCaseChangeThatCannotBeConfirmed_isReportedAndKeepsTheDetails() {
+        openArchiveWithLetter()
+        app.archive.refuseRenaming {
+            app.archive.makeUnlistable("Insurance")
+            false
+        }
+        app.renameDocument("letter", "Letter")
+        app.waitForTextPart("could not be read")
+        app.archive.makeReadable()
+        app.reloadArchive()
         assertLetterIsNow("Letter")
     }
 
@@ -58,10 +107,10 @@ class RenameWalkthroughTest {
     fun aCaseChangeTheStorageRefuses_isReportedAndChangesNothing() {
         openArchiveWithLetter()
         app.archive.refuseRenaming { it == "Letter.pdf" }
-        rename("letter", "Letter")
-        waitForTextPart("did not apply the new name")
+        app.renameDocument("letter", "Letter")
+        app.waitForTextPart("did not apply the new name")
         app.screenshot("rename-case-refused")
-        assertLetterIsNow("letter")
+        assertRefusedAndUnchanged("did not apply the new name")
     }
 
     @Test
@@ -69,16 +118,15 @@ class RenameWalkthroughTest {
         openArchiveWithLetter()
         app.archive.makeCaseInsensitive()
         app.archive.refuseRenaming()
-        rename("letter", "Letter")
-        waitForTextPart("did not apply the new name")
-        assertLetterIsNow("letter")
+        app.renameDocument("letter", "Letter")
+        assertRefusedAndUnchanged("did not apply the new name")
     }
 
     @Test
     fun anotherNameOnStorageThatCannotRename_isAppliedToACopy() {
         openArchiveWithLetter()
         app.archive.refuseRenaming()
-        rename("letter", "Notice")
+        app.renameDocument("letter", "Notice")
         app.waitForText("Document renamed to Notice.pdf")
         assertLetterIsNow("Notice")
     }
@@ -86,9 +134,8 @@ class RenameWalkthroughTest {
     @Test
     fun aNameThatAnotherDocumentHasInOtherCase_isRefused() {
         openArchiveWithLetter()
-        rename("letter", "CAR POLICY")
-        waitForTextPart("already exists")
-        assertLetterIsNow("letter")
+        app.renameDocument("letter", "CAR POLICY")
+        assertRefusedAndUnchanged("already exists")
     }
 
     /** Files a scan as "letter.pdf" with date, kind and sender. */
@@ -102,15 +149,11 @@ class RenameWalkthroughTest {
         app.waitForText("Document saved as letter.pdf")
     }
 
-    private fun rename(from: String, to: String) {
-        app.compose.onNodeWithContentDescription("More options for $from.pdf").performClick()
-        app.compose.onNodeWithText("Rename").performClick()
-        app.compose.onNodeWithText("PDF name").performTextReplacement(to)
-        app.compose.onNode(hasText("Rename") and hasClickAction()).performClick()
-    }
-
-    private fun waitForTextPart(text: String) = app.compose.waitUntil(10_000) {
-        app.compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+    private fun assertRefusedAndUnchanged(reason: String) {
+        app.waitForTextPart(reason)
+        app.compose.onNodeWithText("Cancel").performClick()
+        app.reloadArchive()
+        assertLetterIsNow("letter")
     }
 
     private fun assertLetterIsNow(name: String) {

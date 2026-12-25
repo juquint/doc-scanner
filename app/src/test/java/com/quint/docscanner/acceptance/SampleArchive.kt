@@ -28,6 +28,7 @@ class SampleArchive(parent: File) {
         SampleArchiveProvider.directory = directory
         makeReadable()
         SampleArchiveProvider.ignoresCase = false
+        SampleArchiveProvider.numbersTakenNames = true
         refuseRenaming { false }
         Robolectric.buildContentProvider(SampleArchiveProvider::class.java).create(
             ProviderInfo().apply {
@@ -78,6 +79,12 @@ class SampleArchive(parent: File) {
     /** From now on names that differ only in upper and lower case mean the same file, as on a phone. */
     fun makeCaseInsensitive() {
         SampleArchiveProvider.ignoresCase = true
+    }
+
+    /** From now on the storage provider reports success when only the case changes, but changes nothing. */
+    fun ignoreCaseChanges() {
+        makeCaseInsensitive()
+        SampleArchiveProvider.numbersTakenNames = false
     }
 
     /** From now on the storage provider fails to rename to a name that [isRefused], by default to any. */

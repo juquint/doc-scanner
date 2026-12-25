@@ -191,10 +191,7 @@ class ArchiveWalkthroughTest {
         app.compose.onNodeWithText("PDF name")
             .performTextReplacement("2026-03-02 Rechnung Stadtwerke Musterstadt")
         app.compose.onNodeWithText("Save").performClick()
-        app.compose.waitUntil(10_000) {
-            app.compose.onAllNodesWithText("already exists", substring = true)
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+        app.waitForTextPart("already exists")
         app.screenshot("typed-name-taken")
 
         assertEquals(
@@ -264,10 +261,7 @@ class ArchiveWalkthroughTest {
         saveScanAs("Musterwerke", "Notice", listOf("Kündigung", "Datum: 05.04.2026"))
         app.archive.file("Insurance/Letter.pdf").delete()
 
-        app.compose.onNodeWithContentDescription("More options for Notice.pdf").performClick()
-        app.compose.onNodeWithText("Rename").performClick()
-        app.compose.onNodeWithText("PDF name").performTextReplacement("Letter")
-        app.compose.onNode(hasText("Rename") and hasClickAction()).performClick()
+        app.renameDocument("Notice", "Letter")
         app.waitForText("Document renamed to Letter.pdf")
 
         val document = app.document("Letter.pdf")

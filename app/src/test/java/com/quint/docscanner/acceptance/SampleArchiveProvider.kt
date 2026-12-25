@@ -84,6 +84,12 @@ class SampleArchiveProvider : ContentProvider() {
         /** Whether names that differ only in upper and lower case mean the same file, as on a phone. */
         var ignoresCase = false
 
+        /**
+         * Whether a taken name gets a number. If not, a document that is renamed only in upper and
+         * lower case stays as it is on storage that ignores case, but the provider reports success.
+         */
+        var numbersTakenNames = true
+
         /** Whether renaming to this name fails. */
         var refusesRenameTo: (String) -> Boolean = { false }
     }
@@ -99,7 +105,10 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
     override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor =
         MatrixCursor(projection ?: COLUMNS).apply {
             failIf(documentId in SampleArchiveProvider.unqueryable)
-            addDocument(existing(documentId))
+            val file = existing(documentId)
+            if (SampleArchiveProvider.numbersTakenNames) addDocument(file)
+            // Such a provider answers with the name it was asked about, without looking at the disk.
+            else addDocument(file, name = documentId.substringAfterLast('/'))
         }
 
     override fun queryChildDocuments(
@@ -131,8 +140,7 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         mimeType: String,
         displayName: String
     ): String {
-        // Android's own storage provider replaces such characters too.
-        val created = freeFile(existing(parentDocumentId), displayName.replace(':', '_'))
+        val created = freeFile(existing(parentDocumentId), displayName)
         val success =
             if (mimeType == Document.MIME_TYPE_DIR) created.mkdir() else created.createNewFile()
         check(success) { "Could not create $displayName" }
@@ -142,7 +150,10 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
     override fun renameDocument(documentId: String, displayName: String): String {
         val source = existing(documentId)
         check(!SampleArchiveProvider.refusesRenameTo(displayName)) { "Refused $displayName" }
-        val renamed = freeFile(source.parentFile!!, displayName)
+        val renamed =
+            if (SampleArchiveProvider.numbersTakenNames) freeFile(source.parentFile!!, displayName)
+            else File(source.parentFile, displayName)
+        if (sameFile(renamed) == source) return idOf(renamed)
         check(source.renameTo(renamed)) { "Could not rename $documentId" }
         return idOf(renamed)
     }
@@ -172,11 +183,11 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
             .firstOrNull { SampleArchiveProvider.ignoresCase && it.name.equals(file.name, ignoreCase = true) }
 
     /**
-     * Android's own storage provider numbers a name that is taken. It does so too when the name is
-     * taken only by the document that is being renamed.
+     * Android's own storage provider replaces characters such as the colon and numbers a name that
+     * is taken. It does so too when the name is taken only by the document that is being renamed.
      */
     private fun freeFile(parent: File, name: String): File {
-        val wanted = File(parent, name)
+        val wanted = File(parent, name.replace(':', '_'))
         val numbered = generateSequence(1) { it + 1 }.map { number ->
             val extension = wanted.extension.let { if (it.isEmpty()) "" else ".$it" }
             File(parent, "${wanted.nameWithoutExtension} ($number)$extension")
@@ -186,12 +197,12 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
 
     private fun idOf(file: File) = file.relativeTo(directory).invariantSeparatorsPath
 
-    private fun MatrixCursor.addDocument(file: File) {
+    private fun MatrixCursor.addDocument(file: File, name: String = file.name) {
         val id = if (file == directory) SampleArchiveProvider.ROOT_ID else idOf(file)
         val row = columnNames.map { column ->
             when (column) {
                 Document.COLUMN_DOCUMENT_ID -> id
-                Document.COLUMN_DISPLAY_NAME -> file.name
+                Document.COLUMN_DISPLAY_NAME -> name
                 Document.COLUMN_MIME_TYPE ->
                     if (file.isDirectory) Document.MIME_TYPE_DIR else "application/pdf"
                 Document.COLUMN_LAST_MODIFIED -> file.lastModified()

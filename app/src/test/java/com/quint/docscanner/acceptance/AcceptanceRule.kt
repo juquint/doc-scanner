@@ -9,12 +9,15 @@ import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.quint.docscanner.ArchiveUiState
@@ -168,6 +171,26 @@ class AcceptanceRule : TestRule {
 
     fun waitForText(text: String) = compose.waitUntil(TIMEOUT_MILLIS) {
         compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    fun waitForTextPart(text: String) = compose.waitUntil(TIMEOUT_MILLIS) {
+        compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    /** Renames through the menu of the document; both names are without ".pdf". */
+    fun renameDocument(from: String, to: String) {
+        compose.onNodeWithContentDescription("More options for $from.pdf").performClick()
+        compose.onNodeWithText("Rename").performClick()
+        compose.onNodeWithText("PDF name").performTextReplacement(to)
+        compose.onNode(hasText("Rename") and hasClickAction()).performClick()
+    }
+
+    /** Loads the archive again, so that [document] shows what is stored. */
+    fun reloadArchive() {
+        archive.makeSlow()
+        pickSampleArchive(R.string.change_archive_location)
+        waitForSlowListing()
+        finishSlowListing()
     }
 
     /** Saves what is on screen, dialogs included, to `app/build/acceptance/<name>.png`. */
