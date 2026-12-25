@@ -80,6 +80,12 @@ class SampleArchiveProvider : ContentProvider() {
 
         /** Ids of folders and documents that cannot be queried one by one. */
         val unqueryable = mutableSetOf<String>()
+
+        /** Whether names that differ only in upper and lower case mean the same file, as on a phone. */
+        var ignoresCase = false
+
+        /** Whether renaming to this name fails. */
+        var refusesRenameTo: (String) -> Boolean = { false }
     }
 }
 
@@ -126,7 +132,7 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         displayName: String
     ): String {
         // Android's own storage provider replaces such characters too.
-        val created = File(existing(parentDocumentId), displayName.replace(':', '_'))
+        val created = freeFile(existing(parentDocumentId), displayName.replace(':', '_'))
         val success =
             if (mimeType == Document.MIME_TYPE_DIR) created.mkdir() else created.createNewFile()
         check(success) { "Could not create $displayName" }
@@ -135,7 +141,8 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
 
     override fun renameDocument(documentId: String, displayName: String): String {
         val source = existing(documentId)
-        val renamed = File(source.parentFile, displayName)
+        check(!SampleArchiveProvider.refusesRenameTo(displayName)) { "Refused $displayName" }
+        val renamed = freeFile(source.parentFile!!, displayName)
         check(source.renameTo(renamed)) { "Could not rename $documentId" }
         return idOf(renamed)
     }
@@ -155,8 +162,26 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         val file =
             if (documentId == SampleArchiveProvider.ROOT_ID) directory
             else File(directory, documentId)
-        if (!file.exists()) throw FileNotFoundException(documentId)
-        return file
+        return sameFile(file) ?: throw FileNotFoundException(documentId)
+    }
+
+    /** The file on disk that [file] means, if there is one. */
+    private fun sameFile(file: File): File? =
+        if (file.exists()) file
+        else file.parentFile?.listFiles().orEmpty()
+            .firstOrNull { SampleArchiveProvider.ignoresCase && it.name.equals(file.name, ignoreCase = true) }
+
+    /**
+     * Android's own storage provider numbers a name that is taken. It does so too when the name is
+     * taken only by the document that is being renamed.
+     */
+    private fun freeFile(parent: File, name: String): File {
+        val wanted = File(parent, name)
+        val numbered = generateSequence(1) { it + 1 }.map { number ->
+            val extension = wanted.extension.let { if (it.isEmpty()) "" else ".$it" }
+            File(parent, "${wanted.nameWithoutExtension} ($number)$extension")
+        }
+        return (sequenceOf(wanted) + numbered).first { sameFile(it) == null }
     }
 
     private fun idOf(file: File) = file.relativeTo(directory).invariantSeparatorsPath

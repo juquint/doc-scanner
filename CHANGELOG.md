@@ -4,6 +4,11 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+### Behoben
+
+- Änderst du im Namen eines Dokuments nur Groß- und Kleinschreibung, wird das jetzt übernommen. Lässt der Speicherort es nicht zu, sagt die App das, statt Erfolg zu melden
+- Beim Umbenennen behält ein Dokument sein Dateidatum und damit seinen Platz in der Sortierung nach Datei, wenn der Speicherort Umbenennen unterstützt
+
 ## 1.4.1 - 2026-12-25
 
 ### Behoben

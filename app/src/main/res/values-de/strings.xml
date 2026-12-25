@@ -171,6 +171,7 @@
     <string name="cause_archive_unavailable">Das gewählte Archivverzeichnis ist nicht verfügbar</string>
     <string name="cause_archive_not_read">Das Archiv konnte nicht gelesen werden</string>
     <string name="cause_folder_not_read">Der Ordner „%1$s“ konnte nicht gelesen werden</string>
+    <string name="cause_rename_not_applied">Der Speicheranbieter hat den neuen Namen nicht übernommen</string>
     <string name="cause_rename_unsupported">Dieser Speicheranbieter kann PDFs weder umbenennen noch als Ersatz neu anlegen</string>
     <string name="cause_rename_copy_failed">Das PDF konnte beim Umbenennen nicht kopiert werden</string>
     <string name="cause_rename_original_kept">Der Speicheranbieter kann das ursprüngliche PDF weder umbenennen noch löschen. Es ist unverändert geblieben</string>

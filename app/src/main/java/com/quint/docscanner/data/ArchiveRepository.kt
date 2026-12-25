@@ -170,23 +170,24 @@ class ArchiveRepository(
         val archiveFolder = resolveFolder(rootUri, folder)
         checkNameAvailable(archiveFolder, fileName, document.uri)
 
-        val target = DocumentFile.fromSingleUri(appContext, document.uri)
+        val original = DocumentFile.fromSingleUri(appContext, document.uri)
             ?: throw ArchiveException(R.string.cause_document_gone)
 
-        val renamedTarget = if (runCatching { target.renameTo(fileName) }.getOrDefault(false)) {
-            target
+        val renamed = if (fileName.equals(document.name, ignoreCase = true)) {
+            changeCase(archiveFolder, NamedFile(original, document.name), fileName)
         } else {
             // Some document providers allow create/read/delete but do not implement native rename.
-            // If rename actually succeeded despite reporting failure, the refreshed folder reveals it.
-            listFolder(archiveFolder).entries
-                .firstOrNull { it.name.equals(fileName, ignoreCase = true) }
-                ?.let { DocumentFile.fromSingleUri(appContext, it.uri) }
-                ?: copyDocumentAndDeleteOriginal(archiveFolder.uri, document.uri, target, fileName)
+            renameNatively(archiveFolder, document.uri, fileName)
+                ?: copyDocumentAndDeleteOriginal(archiveFolder.uri, document.uri, original, fileName)
+                    .let { NamedFile(it, it.name ?: fileName) }
         }
 
-        val renamedName = renamedTarget.name ?: fileName
-        updateMetadataAfterRename(rootUri, folder, document, renamedTarget, renamedName)
-        renamedName
+        val isApplied = renamed.name != document.name
+        if (isApplied || renamed.file.uri != document.uri) {
+            updateMetadataAfterRename(rootUri, folder, document, renamed.file, renamed.name)
+        }
+        if (!isApplied) throw ArchiveException(R.string.cause_rename_not_applied)
+        renamed.name
     }
 
     override suspend fun deleteDocument(
@@ -274,6 +275,52 @@ class ArchiveRepository(
         runCatching { DocumentsContract.createDocument(contentResolver, folderUri, PDF_MIME_TYPE, fileName) }
             .getOrNull()
             ?.let { DocumentFile.fromSingleUri(appContext, it) }
+
+    /**
+     * Lets the storage provider rename the document, which may give it another name than [fileName]
+     * and a new URI. Null if it did not.
+     */
+    private fun renameNatively(folder: ListedEntry, documentUri: Uri, fileName: String): NamedFile? {
+        val renamedUri = runCatching {
+            DocumentsContract.renameDocument(contentResolver, documentUri, fileName)
+        }.getOrNull()
+            // If rename actually succeeded despite reporting failure, the refreshed folder reveals it.
+            ?: runCatching { listFolder(folder).entries.firstOrNull { it.name == fileName }?.uri }.getOrNull()
+            ?: return null
+        val file = DocumentFile.fromSingleUri(appContext, renamedUri) ?: return null
+        return NamedFile(file, file.name ?: fileName)
+    }
+
+    /**
+     * Renames [original] to [fileName], which differs only in upper and lower case, and returns it
+     * under the name it has in the end. That is its old name if the storage provider does not
+     * apply the new one.
+     *
+     * On storage that does not tell upper from lower case, the document itself takes the new name.
+     * The provider then numbers it or refuses it, so the document gets another name in between. It
+     * is never copied, because there a file created under the new name could be the original.
+     */
+    private fun changeCase(folder: ListedEntry, original: NamedFile, fileName: String): NamedFile {
+        fun NamedFile.renamedTo(name: String) = renameNatively(folder, file.uri, name) ?: this
+
+        var current = original.renamedTo(fileName)
+        if (current.name == fileName) return current
+        if (current.name.equals(fileName, ignoreCase = true)) {
+            current = current.renamedTo(nameInBetween(folder, fileName))
+        }
+        if (current.name != original.name) current = current.renamedTo(fileName)
+        if (current.name != fileName && current.name != original.name) {
+            current = current.renamedTo(original.name)
+        }
+        return current
+    }
+
+    private fun nameInBetween(folder: ListedEntry, fileName: String): String {
+        val takenNames = listFolder(folder).entries.map { it.name.lowercase() }
+        return generateSequence(2) { it + 1 }
+            .map { "${fileName.dropLast(PDF_EXTENSION.length)} ($it)$PDF_EXTENSION" }
+            .first { it.lowercase() !in takenNames }
+    }
 
     private fun copyDocumentAndDeleteOriginal(
         folderUri: Uri,
@@ -394,8 +441,11 @@ class ArchiveRepository(
     private fun String.toFolderColor(): FolderColor =
         runCatching { FolderColor.valueOf(this) }.getOrDefault(FolderColor.BLUE)
 
+    private class NamedFile(val file: DocumentFile, val name: String)
+
     private companion object {
         val ARCHIVE_ROOT_URI = stringPreferencesKey("archive_root_uri")
         const val PDF_MIME_TYPE = "application/pdf"
+        const val PDF_EXTENSION = ".pdf"
     }
 }

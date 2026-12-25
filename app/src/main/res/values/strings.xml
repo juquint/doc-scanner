@@ -176,6 +176,7 @@
     <string name="cause_archive_unavailable">The selected archive directory is unavailable</string>
     <string name="cause_archive_not_read">The archive could not be read</string>
     <string name="cause_folder_not_read">Folder \'%1$s\' could not be read</string>
+    <string name="cause_rename_not_applied">The storage provider did not apply the new name</string>
     <string name="cause_rename_unsupported">This storage provider supports neither renaming nor creating a replacement PDF</string>
     <string name="cause_rename_copy_failed">Could not copy the PDF while renaming</string>
     <string name="cause_rename_original_kept">The provider cannot rename or delete the original PDF; the original was preserved</string>

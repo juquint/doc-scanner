@@ -110,6 +110,7 @@ class ArchiveWalkthroughTest {
     @Test
     fun renamingADocument_renamesTheFile() {
         app.openSampleArchive()
+        val fileDate = app.document("Car policy.pdf").lastModified
         app.compose.onNodeWithContentDescription("More options for Car policy.pdf").performClick()
         app.compose.onNodeWithText("Rename").performClick()
         app.screenshot("rename-dialog")
@@ -121,6 +122,7 @@ class ArchiveWalkthroughTest {
             setOf("Car policy 2026.pdf", "Home contents.pdf"),
             app.archive.fileNames("Insurance")
         )
+        assertEquals(fileDate, app.document("Car policy 2026.pdf").lastModified)
     }
 
     @Test

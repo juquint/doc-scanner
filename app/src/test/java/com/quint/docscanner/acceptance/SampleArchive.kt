@@ -27,6 +27,8 @@ class SampleArchive(parent: File) {
     init {
         SampleArchiveProvider.directory = directory
         makeReadable()
+        SampleArchiveProvider.ignoresCase = false
+        refuseRenaming { false }
         Robolectric.buildContentProvider(SampleArchiveProvider::class.java).create(
             ProviderInfo().apply {
                 authority = SampleArchiveProvider.AUTHORITY
@@ -72,6 +74,16 @@ class SampleArchive(parent: File) {
 
     /** Whether the app is waiting for the listing that [makeSlow] holds back. */
     fun isListingWaiting() = SampleArchiveProvider.isListingWaiting
+
+    /** From now on names that differ only in upper and lower case mean the same file, as on a phone. */
+    fun makeCaseInsensitive() {
+        SampleArchiveProvider.ignoresCase = true
+    }
+
+    /** From now on the storage provider fails to rename to a name that [isRefused], by default to any. */
+    fun refuseRenaming(isRefused: (String) -> Boolean = { true }) {
+        SampleArchiveProvider.refusesRenameTo = isRefused
+    }
 
     fun makeReadable() {
         SampleArchiveProvider.slowFolder = null
