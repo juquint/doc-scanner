@@ -45,6 +45,7 @@
     <string name="backup_none">Your archive is only on this phone. Choose a second location, and the app copies every document there in the background.</string>
     <string name="backup_not_encrypted">The copies are not encrypted. Anyone with access to the location can read them.</string>
     <string name="backup_choose">Choose backup location</string>
+    <string name="backup_now">Back up now</string>
     <string name="backup_change">Change</string>
     <string name="backup_remove">Remove</string>
     <string name="backup_checking">Checking backup location…</string>
@@ -185,6 +186,7 @@
     <string name="failed_delete_document">Could not delete document</string>
     <string name="failed_delete_learned_sender">Could not delete learned sender</string>
     <string name="failed_choose_backup">Could not use this backup location</string>
+    <string name="failed_start_backup">Could not start the backup</string>
     <string name="failed_change_backup">Could not change the backup</string>
 
     <!-- Known causes -->

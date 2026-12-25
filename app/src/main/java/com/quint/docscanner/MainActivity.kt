@@ -212,7 +212,8 @@ class MainActivity : ComponentActivity() {
         val backupActions = BackupActions(
             onChooseLocation = { backupLocationLauncher.launch(null) },
             onRemoveLocation = backupViewModel::removeLocation,
-            onAllowMobileData = backupViewModel::allowMobileData
+            onAllowMobileData = backupViewModel::allowMobileData,
+            onBackUpNow = backupViewModel::backUpNow
         )
 
         setContent {

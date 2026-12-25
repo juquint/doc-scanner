@@ -31,7 +31,8 @@ import com.quint.docscanner.backup.BackupStatus
 class BackupActions(
     val onChooseLocation: () -> Unit,
     val onRemoveLocation: () -> Unit,
-    val onAllowMobileData: (Boolean) -> Unit
+    val onAllowMobileData: (Boolean) -> Unit,
+    val onBackUpNow: () -> Unit
 )
 
 /** Where the archive is backed up to and how far that is. */
@@ -40,6 +41,13 @@ fun BackupSection(state: BackupUiState, actions: BackupActions) {
     val status = state.status
     if (status != null) {
         BackupState(status, state.activity)
+        Button(
+            onClick = actions.onBackUpNow,
+            enabled = !state.isChecking && state.activity !is BackupActivity.Running,
+            modifier = Modifier.padding(horizontal = 20.dp)
+        ) {
+            Text(stringResource(R.string.backup_now))
+        }
         MobileDataSwitch(status.allowsMobileData, actions.onAllowMobileData)
     } else {
         Column(

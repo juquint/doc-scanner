@@ -41,6 +41,7 @@
     <string name="backup_none">Dein Archiv liegt nur auf diesem Handy. Wähle einen zweiten Ort, dann kopiert die App jedes Dokument im Hintergrund dorthin.</string>
     <string name="backup_not_encrypted">Die Kopien sind nicht verschlüsselt. Wer Zugriff auf den Ort hat, kann sie lesen.</string>
     <string name="backup_choose">Backup-Ort auswählen</string>
+    <string name="backup_now">Jetzt sichern</string>
     <string name="backup_change">Ändern</string>
     <string name="backup_remove">Entfernen</string>
     <string name="backup_checking">Backup-Ort wird geprüft …</string>
@@ -180,6 +181,7 @@
     <string name="failed_delete_document">Das Dokument konnte nicht gelöscht werden</string>
     <string name="failed_delete_learned_sender">Der gelernte Absender konnte nicht gelöscht werden</string>
     <string name="failed_choose_backup">Dieser Backup-Ort geht nicht</string>
+    <string name="failed_start_backup">Das Backup konnte nicht gestartet werden</string>
     <string name="failed_change_backup">Das Backup konnte nicht geändert werden</string>
 
     <!-- Known causes -->

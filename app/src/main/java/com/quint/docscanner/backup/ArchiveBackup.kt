@@ -66,6 +66,9 @@ interface BackupControl {
 
     /** Called when the user opens the app. Starts a run if the last one has left something undone. */
     suspend fun retryNow()
+
+    /** The user asks for a run. It looks at every file, even if nothing is outstanding. */
+    suspend fun backUpNow()
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -209,6 +212,12 @@ class ArchiveBackup(
     override suspend fun retryNow() = withContext(Dispatchers.IO) {
         val status = status.first() ?: return@withContext
         if (status.problem != null || status.outstanding.isNotEmpty()) scheduler.retry(status.allowsMobileData)
+    }
+
+    override suspend fun backUpNow() = withContext(Dispatchers.IO) {
+        val location = archiveRootUri.first()?.let { backupDao.ownLocation(it.toString(), identity) }
+            ?: return@withContext
+        scheduler.retry(location.allowsMobileData)
     }
 
     private suspend fun releaseUnlessUsed(uri: Uri) {

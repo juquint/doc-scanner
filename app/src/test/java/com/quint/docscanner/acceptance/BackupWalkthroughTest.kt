@@ -2,6 +2,7 @@ package com.quint.docscanner.acceptance
 
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.isDialog
@@ -113,6 +114,7 @@ class BackupWalkthroughTest {
         connect()
 
         app.waitForText("Backup is running: document 2 of 5")
+        app.compose.onNodeWithText(app.text(R.string.backup_now)).assertIsNotEnabled()
         app.screenshot("backup-running")
 
         gate.countDown()
@@ -121,6 +123,35 @@ class BackupWalkthroughTest {
         app.compose.waitUntil(10_000) {
             app.compose.onAllNodes(hasText("Backup is running", substring = true)).fetchSemanticsNodes().isEmpty()
         }
+    }
+
+    @Test
+    fun backUpNow_startsAFailedRunAtOnce_andLooksAtEveryFile() {
+        app.openSampleArchive()
+        openSettings()
+        app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
+        app.waitForText("5 documents waiting")
+        app.backupLocation.storage.isUnreachable = true
+        connect()
+        waitUntil { waitingRun().runAttemptCount == 1 }
+        app.backupLocation.storage.isUnreachable = false
+
+        tapBackUpNow()
+        waitUntil { waitingRun().runAttemptCount == 0 }
+        connect()
+        app.waitForText("No documents waiting")
+        waitUntil { runs().all { it.state.isFinished } }
+        app.screenshot("backup-now")
+
+        // Nothing waits, but a copy has been deleted on the PC.
+        app.backupLocation.file("Taxes/Tax return 2024.pdf").delete()
+        tapBackUpNow()
+        connect()
+        waitUntil { app.backupLocation.file("Taxes/Tax return 2024.pdf").exists() }
+    }
+
+    private fun tapBackUpNow() {
+        app.compose.onNodeWithText(app.text(R.string.backup_now)).performScrollTo().assertIsEnabled().performClick()
     }
 
     @Test

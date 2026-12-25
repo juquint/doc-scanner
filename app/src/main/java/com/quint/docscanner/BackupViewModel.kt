@@ -82,6 +82,8 @@ class BackupViewModel(
         backup.removeLocation()
     }
 
+    fun backUpNow() = change(R.string.failed_start_backup) { backup.backUpNow() }
+
     fun allowMobileData(allowed: Boolean) = change(R.string.failed_change_backup) {
         backup.allowMobileData(allowed)
     }
