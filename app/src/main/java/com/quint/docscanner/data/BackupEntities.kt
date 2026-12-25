@@ -1,5 +1,6 @@
 package com.quint.docscanner.data
 
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -35,16 +36,17 @@ data class BackedUpDocumentEntity(
     val folderName: String,
     val name: String,
     val sourceModifiedAt: Long?,
-    /** Where the copy is, relative to the backup location. It can differ from folder and name. */
-    val path: String,
-    val size: Long,
+    /** The copy, or null if there is none. */
+    @Embedded
+    val file: CopiedFile?,
     /**
-     * Whether the copy is known to be there. If not, a file at [path] is the app's only if it has
-     * exactly this [size]: the app was stopped after naming it, or the location was chosen again.
+     * Whether [file] is known to be there. If not, the app was stopped while naming it, or the user
+     * has chosen the location again. The next run then looks.
      */
     val isComplete: Boolean,
     /** An older copy, kept until the data file names the new one. */
-    val previousPath: String? = null,
+    @Embedded(prefix = "previous_")
+    val previous: CopiedFile? = null,
     /** `updatedAt` of the document when its details were last saved in the data file. */
     val savedDetailsAt: Long? = null
 ) {
@@ -57,3 +59,13 @@ data class BackedUpDocumentEntity(
     fun isUpToDateWith(document: DocumentMetadataEntity) =
         holdsFileOf(document) && savedDetailsAt == document.updatedAt
 }
+
+/**
+ * A PDF that the app has put in a backup location. A file with another size at [path] is not the
+ * app's: the user has changed it or put it there, so it must stay.
+ */
+data class CopiedFile(
+    /** Relative to the backup location. It can differ from the document's folder and name. */
+    val path: String,
+    val size: Long
+)

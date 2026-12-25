@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.quint.docscanner.acceptance.SampleArchive
 import com.quint.docscanner.acceptance.SampleArchiveProvider
 import com.quint.docscanner.acceptance.SampleBackupLocation
+import com.quint.docscanner.acceptance.SampleStorage
 import com.quint.docscanner.acceptance.forgetProcessSingletons
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveDocument
@@ -140,17 +141,49 @@ class ArchiveBackupTest {
     }
 
     @Test
-    fun aCopyDamagedOrDeletedInTheLocation_isMadeAgain() = runBlocking {
+    fun aCopyDeletedInTheLocation_isMadeAgain() = runBlocking {
         backUpEverything()
-        location.file("Insurance/Car policy.pdf").writeText("broken")
         location.file("Taxes").deleteRecursively()
 
         assertTrue(run())
 
         assertEquals(ARCHIVED_FILES, location.files())
-        assertArrayEquals(
-            archive.file("Insurance/Car policy.pdf").readBytes(), location.file("Insurance/Car policy.pdf").readBytes()
+    }
+
+    @Test
+    fun aCopyChangedInTheLocation_staysAndGetsANewOneBesideIt() = runBlocking {
+        backUpEverything()
+        location.file("Insurance/Car policy.pdf").writeText("with my notes")
+        // As when a program on the PC still has it open.
+        location.storage.undeletable += "Insurance/Car policy.pdf"
+
+        repeat(2) { assertTrue(run()) }
+
+        assertEquals("with my notes", location.file("Insurance/Car policy.pdf").readText())
+        assertEquals(ARCHIVED_FILES + "Insurance/Car policy (2).pdf", location.files())
+        assertEquals(
+            "Insurance/Car policy (2).pdf",
+            location.data().documents.single { it.name == "Car policy.pdf" }.path
         )
+    }
+
+    @Test
+    fun aFileAtTheOldNameOfARenamedDocument_staysUntouched() = runBlocking {
+        backUpEverything()
+        repository.renameDocument(archive.uri, ArchiveFolder("Insurance"), document("Car policy"), "Car")
+        saveScan("Letter")
+        // Enough for one of the two PDFs, so the old copy cannot be cleared away yet.
+        location.storage.writesLeft = 1
+        assertFalse(run())
+        assertTrue("Insurance/Car.pdf" in location.files())
+        location.storage.writesLeft = null
+        location.storage.isUnreachable = false
+        location.file("Insurance/Car policy.pdf").writeText("my own")
+
+        assertTrue(run())
+
+        assertEquals("my own", location.file("Insurance/Car policy.pdf").readText())
+        assertEquals(ARCHIVED_FILES + "Insurance/Car.pdf" + "Insurance/Letter.pdf", location.files())
     }
 
     @Test
@@ -328,6 +361,26 @@ class ArchiveBackupTest {
     }
 
     @Test
+    fun theSameBackupUnderAnotherAddress_isContinuedFromItsDataFile() = runBlocking {
+        backUpEverything()
+        repository.renameDocument(archive.uri, ArchiveFolder("Insurance"), document("Car policy"), "Car")
+        location.storage.losesPdfs = true
+        assertFalse(run())
+        assertTrue(location.data().documents.single { it.name == "Car.pdf" }.isOutdated)
+        val authority = "com.quint.docscanner.movedbackup"
+        val moved = SampleStorage(location.directory)
+        SampleArchiveProvider.start(authority, moved)
+
+        backup.chooseLocation(DocumentsContract.buildTreeDocumentUri(authority, SampleArchiveProvider.ROOT_ID))
+        assertTrue(run())
+
+        assertEquals(ARCHIVED_FILES - "Insurance/Car policy.pdf" + "Insurance/Car.pdf", location.files())
+        // The renamed PDF and the data file.
+        assertEquals(2, moved.writes)
+        assertUpToDate()
+    }
+
+    @Test
     fun aDataFileThatWasNotRenamedInTime_getsItsName() = runBlocking {
         backUpEverything()
         val name = BackupData.FILE_NAME
@@ -386,7 +439,8 @@ class ArchiveBackupTest {
         assertTrue(run())
 
         assertArrayEquals(
-            archive.file("Insurance/Car policy.pdf").readBytes(), location.file("Insurance/Car policy.pdf").readBytes()
+            archive.file("Insurance/Car policy.pdf").readBytes(),
+            location.file("Insurance/Car policy (2).pdf").readBytes()
         )
         assertUpToDate()
     }

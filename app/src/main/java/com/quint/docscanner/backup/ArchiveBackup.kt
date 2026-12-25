@@ -13,6 +13,7 @@ import com.quint.docscanner.data.ArchiveException
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.BackedUpDocumentEntity
 import com.quint.docscanner.data.BackupLocationEntity
+import com.quint.docscanner.data.CopiedFile
 import com.quint.docscanner.data.DocumentMetadataEntity
 import com.quint.docscanner.data.hasLastingAccess
 import kotlinx.coroutines.Dispatchers
@@ -142,10 +143,9 @@ class ArchiveBackup(
         folderName = folder,
         name = name,
         sourceModifiedAt = fileModifiedAt,
-        path = path,
-        size = if (isOutdated) NO_FILE else size,
+        file = CopiedFile(path, size).takeUnless { isOutdated },
         isComplete = false,
-        previousPath = path.takeIf { isOutdated }
+        previous = CopiedFile(path, size).takeIf { isOutdated }
     )
 
     override suspend fun removeLocation() = withContext(Dispatchers.IO) {

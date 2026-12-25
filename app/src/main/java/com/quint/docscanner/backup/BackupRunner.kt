@@ -5,12 +5,12 @@ import android.provider.DocumentsContract
 import android.util.Log
 import androidx.core.net.toUri
 import com.quint.docscanner.backup.BackupStorage.Companion.folderOf
-import com.quint.docscanner.backup.BackupStorage.Companion.nameOf
 import com.quint.docscanner.backup.BackupStorage.Companion.uniqueName
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.BackedUpDocumentEntity
 import com.quint.docscanner.data.BackupLocationEntity
+import com.quint.docscanner.data.CopiedFile
 import com.quint.docscanner.data.DocumentMetadataEntity
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.FolderMetadataEntity
@@ -98,8 +98,7 @@ class BackupRunner(context: Context) {
             val folderColors = database.folderMetadataDao().listForArchive(location.archiveUri)
             val documents = database.documentMetadataDao().listForArchive(location.archiveUri).sortedBy { it.id }
             val folders = archiveFolders(folderColors)
-            backupDao.documents(location.locationUri).associateByTo(copies) { it.documentId }
-            documents.forEach { document -> copies[document.id]?.let { putCopy(checked(it)) } }
+            findCopies()
             // Before the first PDF, so that no other phone takes the folder for an empty one.
             if (savedData == null) saveData(folders, documents)
 
@@ -160,52 +159,57 @@ class BackupRunner(context: Context) {
         }
 
         /**
-         * Compares what is stored about a copy with the file in the location. Afterwards a complete copy
-         * is there and whole, and at the path of an incomplete one there is nothing of the app's.
+         * Fills [copies] with what is really there. From then on, a complete copy and each previous one
+         * is the app's own file, and an incomplete one has no [BackedUpDocumentEntity.file].
          */
-        private suspend fun checked(copy: BackedUpDocumentEntity): BackedUpDocumentEntity {
-            val file = storage.find(copy.path)
-            return when {
-                copy.isComplete && file != null && (file.size == null || file.size == copy.size) -> copy
-                // Cut off or changed in the location, where only the phone may change it.
-                copy.isComplete -> {
-                    if (file != null) storage.delete(copy.path)
-                    copy.copy(isComplete = false, size = NO_FILE)
-                }
-                else -> copy.copy(isComplete = file?.size == copy.size)
+        private suspend fun findCopies() {
+            backupDao.documents(location.locationUri).forEach { stored ->
+                val file = stored.file?.takeIf { isThere(it, orSizeUnknown = stored.isComplete) }
+                val found = stored.copy(
+                    file = file,
+                    isComplete = file != null,
+                    previous = stored.previous?.takeIf { isThere(it, orSizeUnknown = true) }
+                )
+                if (found == stored) copies[stored.documentId] = stored else putCopy(found)
             }
+        }
+
+        private suspend fun isThere(file: CopiedFile, orSizeUnknown: Boolean): Boolean {
+            val found = storage.find(file.path) ?: return false
+            return found.size?.equals(file.size) ?: orSizeUnknown
         }
 
         private suspend fun upload(document: DocumentMetadataEntity) {
             open(document).use { source ->
                 val existing = copies[document.id]
                 // The good copy that the new one replaces. It stays until the data file names the new one.
-                val previousPath = existing?.let { if (it.isComplete) it.path else it.previousPath }
-                val path = choosePath(document, previousPath)
+                val previous = existing?.file ?: existing?.previous
+                val path = choosePath(document, previous)
                 // The two cannot be there at once. A file system may ignore case.
-                val makesRoom = previousPath.equals(path, ignoreCase = true)
-                val older = existing?.previousPath?.takeIf { it != previousPath }
+                val makesRoom = previous?.path.equals(path, ignoreCase = true)
+                val older = existing?.previous?.takeIf { it != previous }
                 var copy = BackedUpDocumentEntity(
                     locationUri = location.locationUri,
                     documentId = document.id,
                     folderName = document.folderName,
                     name = document.name,
                     sourceModifiedAt = document.fileLastModifiedAt,
-                    path = path,
-                    size = NO_FILE,
+                    file = null,
                     isComplete = false,
-                    previousPath = previousPath.takeUnless { makesRoom }
+                    previous = previous.takeUnless { makesRoom }
                 )
+                var size = 0L
                 val file = storage.write(
                     path,
-                    replaces = listOfNotNull(older, previousPath.takeIf { makesRoom }),
-                    beforeNaming = { size ->
-                        // If the app is stopped from here on, the next run recognises the file.
-                        copy = copy.copy(size = size)
+                    replaces = listOfNotNull(older, previous.takeIf { makesRoom }).map { it.path },
+                    beforeNaming = {
+                        size = it
+                        // If the app is stopped from here on, the next run finds the file.
+                        copy = copy.copy(file = CopiedFile(path, size))
                         putCopy(copy)
                     }
                 ) { output -> source.copyWhileActive(output) }
-                putCopy(copy.copy(path = "${folderOf(path)}/${file.name}", isComplete = true))
+                putCopy(copy.copy(file = CopiedFile("${folderOf(path)}/${file.name}", size), isComplete = true))
             }
         }
 
@@ -218,17 +222,14 @@ class BackupRunner(context: Context) {
             throw if (current == null) DocumentGoneException() else DocumentNotReadableException(error)
         }
 
-        /** Avoids the user's own files and other documents' copies, but may be [previousPath]. */
-        private suspend fun choosePath(document: DocumentMetadataEntity, previousPath: String?): String {
-            val folder = copies.values.firstOrNull { it.folderName == document.folderName }
+        /** Avoids the user's own files and other documents' copies, but may be that of [previous]. */
+        private suspend fun choosePath(document: DocumentMetadataEntity, previous: CopiedFile?): String {
+            val folder = copies.values.filter { it.folderName == document.folderName }
+                .firstNotNullOfOrNull { it.file ?: it.previous }
                 ?.let { folderOf(it.path) }
                 .let { storage.ensureFolder(it ?: document.folderName) }
-            val present = storage.namesIn(folder).filterNot { "$folder/$it" == previousPath }
-            val planned = copies.values.filter { it.documentId != document.id }
-                .flatMap { listOfNotNull(it.path, it.previousPath) }
-                .filter { folderOf(it) == folder }
-                .map(::nameOf)
-            return "$folder/${uniqueName(document.name, present + planned)}"
+            val present = storage.namesIn(folder).filterNot { "$folder/$it" == previous?.path }
+            return "$folder/${uniqueName(document.name, present)}"
         }
 
         private suspend fun putCopy(copy: BackedUpDocumentEntity) {
@@ -254,16 +255,15 @@ class BackupRunner(context: Context) {
         }
 
         /** Null while no copy is there. */
-        private suspend fun entryFor(document: DocumentMetadataEntity, copy: BackedUpDocumentEntity): BackupDocument? {
-            val path = if (copy.isComplete) copy.path else copy.previousPath ?: return null
-            val file = storage.find(path) ?: return null
+        private fun entryFor(document: DocumentMetadataEntity, copy: BackedUpDocumentEntity): BackupDocument? {
+            val file = (if (copy.isComplete) copy.file else copy.previous) ?: return null
             val isCurrent = copy.holdsFileOf(document)
             return BackupDocument(
                 id = document.id,
                 folder = document.folderName,
                 name = document.name,
-                path = path,
-                size = file.size ?: copy.size,
+                path = file.path,
+                size = file.size,
                 documentDate = document.documentDateEpochDay?.let(LocalDate::ofEpochDay),
                 kind = document.kind,
                 sender = document.sender,
@@ -276,9 +276,10 @@ class BackupRunner(context: Context) {
 
         /** Only after the data file names the new copies, so that it never points to a missing one. */
         private suspend fun deletePreviousCopies() {
-            copies.values.filter { it.isComplete && it.previousPath != null }.forEach { copy ->
-                storage.delete(copy.previousPath!!)
-                putCopy(copy.copy(previousPath = null))
+            copies.values.filter { it.isComplete }.forEach { copy ->
+                val previous = copy.previous ?: return@forEach
+                storage.delete(previous.path)
+                putCopy(copy.copy(previous = null))
             }
         }
     }

@@ -116,11 +116,12 @@ abstract class ArchiveDatabase : RoomDatabase() {
                         "folderName TEXT NOT NULL, " +
                         "name TEXT NOT NULL, " +
                         "sourceModifiedAt INTEGER, " +
-                        "path TEXT NOT NULL, " +
-                        "size INTEGER NOT NULL, " +
                         "isComplete INTEGER NOT NULL, " +
-                        "previousPath TEXT, " +
                         "savedDetailsAt INTEGER, " +
+                        "path TEXT, " +
+                        "size INTEGER, " +
+                        "previous_path TEXT, " +
+                        "previous_size INTEGER, " +
                         "PRIMARY KEY(locationUri, documentId))"
                 )
             }

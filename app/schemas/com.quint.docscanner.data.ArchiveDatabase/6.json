@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 6,
-    "identityHash": "561de62cdca663a6e7757e6705f8056b",
+    "identityHash": "508829b6ac8d522341b22f502038688b",
     "entities": [
       {
         "tableName": "document_metadata",
@@ -306,7 +306,7 @@
       },
       {
         "tableName": "backed_up_document",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`locationUri` TEXT NOT NULL, `documentId` INTEGER NOT NULL, `folderName` TEXT NOT NULL, `name` TEXT NOT NULL, `sourceModifiedAt` INTEGER, `path` TEXT NOT NULL, `size` INTEGER NOT NULL, `isComplete` INTEGER NOT NULL, `previousPath` TEXT, `savedDetailsAt` INTEGER, PRIMARY KEY(`locationUri`, `documentId`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`locationUri` TEXT NOT NULL, `documentId` INTEGER NOT NULL, `folderName` TEXT NOT NULL, `name` TEXT NOT NULL, `sourceModifiedAt` INTEGER, `isComplete` INTEGER NOT NULL, `savedDetailsAt` INTEGER, `path` TEXT, `size` INTEGER, `previous_path` TEXT, `previous_size` INTEGER, PRIMARY KEY(`locationUri`, `documentId`))",
         "fields": [
           {
             "fieldPath": "locationUri",
@@ -338,31 +338,34 @@
             "affinity": "INTEGER"
           },
           {
-            "fieldPath": "path",
-            "columnName": "path",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "size",
-            "columnName": "size",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
             "fieldPath": "isComplete",
             "columnName": "isComplete",
             "affinity": "INTEGER",
             "notNull": true
           },
           {
-            "fieldPath": "previousPath",
-            "columnName": "previousPath",
+            "fieldPath": "savedDetailsAt",
+            "columnName": "savedDetailsAt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "file.path",
+            "columnName": "path",
             "affinity": "TEXT"
           },
           {
-            "fieldPath": "savedDetailsAt",
-            "columnName": "savedDetailsAt",
+            "fieldPath": "file.size",
+            "columnName": "size",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "previous.path",
+            "columnName": "previous_path",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "previous.size",
+            "columnName": "previous_size",
             "affinity": "INTEGER"
           }
         ],
@@ -377,7 +380,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '561de62cdca663a6e7757e6705f8056b')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '508829b6ac8d522341b22f502038688b')"
     ]
   }
 }
