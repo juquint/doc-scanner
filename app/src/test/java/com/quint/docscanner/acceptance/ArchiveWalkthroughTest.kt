@@ -15,8 +15,11 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.quint.docscanner.R
+import com.quint.docscanner.data.ArchiveFolder
+import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.FolderColor
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -74,19 +77,38 @@ class ArchiveWalkthroughTest {
         assertEquals(FolderColor.GREEN, app.folderColor("Medical"))
     }
 
-    /** The app cannot tell that the folder exists, and the storage returns it instead of a new one. */
+    /** The app cannot tell that the folder exists, and the storage adds a second one. */
     @Test
     fun creatingAFolderThatIsNotListedYet_keepsItsColour() {
         app.openSampleArchive()
         app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
         app.archive.makeStillLoading()
+        app.archive.allowDuplicateNames()
         createFolder("Medical")
         app.waitForText("Folder 'Medical' ready")
 
+        app.archive.deleteDuplicate("Medical")
         app.archive.makeReadable()
         app.pickSampleArchive(R.string.change_archive_location)
         app.waitForText("Medical")
         assertEquals(FolderColor.GREEN, app.folderColor("Medical"))
+    }
+
+    /** The storage turns the new name into that of an existing folder and adds a second one. */
+    @Test
+    fun creatingAFolderTheStorageNamesLikeAnother_keepsTheColourOfThatOne() = runBlocking {
+        app.openSampleArchive()
+        app.archive.file("Travel_ 2026").mkdir()
+        app.archive.allowDuplicateNames()
+        val repository = ArchiveRepository(app.compose.activity)
+        val existing = ArchiveFolder("Travel_ 2026")
+        repository.updateFolderColor(app.archive.uri, existing, FolderColor.GREEN)
+
+        assertEquals(existing.name, repository.createFolder(app.archive.uri, "Travel: 2026").name)
+
+        app.archive.deleteDuplicate(existing.name)
+        val folders = repository.listFolders(app.archive.uri).entries
+        assertEquals(FolderColor.GREEN, folders.single { it.name == existing.name }.color)
     }
 
     private fun createFolder(name: String) {

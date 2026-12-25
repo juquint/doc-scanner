@@ -77,9 +77,9 @@ class ArchiveRepository(
                 ?: throw ArchiveException(R.string.cause_folder_not_created)
             // The storage provider may have replaced characters it does not allow.
             val folder = ArchiveFolder(created.name ?: name)
-            // A folder deleted outside the app may have left its colour under this name. If the
-            // listing is incomplete, the colour may belong to a folder that still exists.
-            if (listing.isComplete) {
+            // A folder deleted outside the app may have left its colour under this name. But if one
+            // called so was listed, or may be missing from the listing, the colour belongs to it.
+            if (listing.isComplete && listing.entries.none { it.name == folder.name }) {
                 folderMetadataDao.upsert(
                     FolderMetadataEntity(rootUri.toString(), folder.name, folder.color.name)
                 )
