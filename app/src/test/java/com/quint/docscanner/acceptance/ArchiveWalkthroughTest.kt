@@ -42,8 +42,7 @@ class ArchiveWalkthroughTest {
     fun aFolderTheStorageNamesDifferently_getsTheNextScan() {
         app.openSampleArchive()
         app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
-        app.compose.onNodeWithText("New folder").performTextInput("Travel: 2026")
-        app.compose.onNodeWithContentDescription("Create folder").performClick()
+        createFolder("Travel: 2026")
 
         app.waitForText("Folder 'Travel_ 2026' ready")
         saveScanAs("Musterfunk", "Ticket", listOf("Notiz"))
@@ -57,8 +56,7 @@ class ArchiveWalkthroughTest {
         app.screenshot("folder-before-deletion")
         app.archive.file("Medical").deleteRecursively()
 
-        app.compose.onNodeWithText("New folder").performTextInput("Medical")
-        app.compose.onNodeWithContentDescription("Create folder").performClick()
+        createFolder("Medical")
 
         app.waitForText("Folder 'Medical' ready")
         app.screenshot("folder-created-again")
@@ -69,12 +67,31 @@ class ArchiveWalkthroughTest {
     fun creatingAFolderThatExists_keepsItsColour() {
         app.openSampleArchive()
         app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
-        app.compose.onNodeWithText("New folder").performTextInput("Medical")
-        app.compose.onNodeWithContentDescription("Create folder").performClick()
+        createFolder("Medical")
 
         app.waitForText("Folder 'Medical' ready")
         app.screenshot("folder-exists")
         assertEquals(FolderColor.GREEN, app.folderColor("Medical"))
+    }
+
+    /** The app cannot tell that the folder exists, and the storage returns it instead of a new one. */
+    @Test
+    fun creatingAFolderThatIsNotListedYet_keepsItsColour() {
+        app.openSampleArchive()
+        app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
+        app.archive.makeStillLoading()
+        createFolder("Medical")
+        app.waitForText("Folder 'Medical' ready")
+
+        app.archive.makeReadable()
+        app.pickSampleArchive(R.string.change_archive_location)
+        app.waitForText("Medical")
+        assertEquals(FolderColor.GREEN, app.folderColor("Medical"))
+    }
+
+    private fun createFolder(name: String) {
+        app.compose.onNodeWithText("New folder").performTextInput(name)
+        app.compose.onNodeWithContentDescription("Create folder").performClick()
     }
 
     @Test
@@ -124,8 +141,7 @@ class ArchiveWalkthroughTest {
         app.openSampleArchive()
         app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
         makeSlow()
-        app.compose.onNodeWithText("New folder").performTextInput("Travel")
-        app.compose.onNodeWithContentDescription("Create folder").performClick()
+        createFolder("Travel")
         app.waitForSlowListing()
         app.compose.onNode(hasText("Taxes") and hasClickAction()).performClick()
 

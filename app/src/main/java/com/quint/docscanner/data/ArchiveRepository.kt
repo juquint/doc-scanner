@@ -66,7 +66,8 @@ class ArchiveRepository(
             if (name.isEmpty()) throw ArchiveException(R.string.cause_folder_name_empty)
             if ('/' in name || '\\' in name) throw ArchiveException(R.string.cause_folder_name_slash)
 
-            val existing = listRoot(rootUri).entries.firstOrNull { it.name == name }
+            val listing = listRoot(rootUri)
+            val existing = listing.entries.firstOrNull { it.name == name }
             if (existing != null) {
                 if (!existing.isDirectory) throw ArchiveException(R.string.cause_folder_name_is_document)
                 return@withContext ArchiveFolder(name)
@@ -76,10 +77,13 @@ class ArchiveRepository(
                 ?: throw ArchiveException(R.string.cause_folder_not_created)
             // The storage provider may have replaced characters it does not allow.
             val folder = ArchiveFolder(created.name ?: name)
-            // A folder deleted outside the app may have left its colour under this name.
-            folderMetadataDao.upsert(
-                FolderMetadataEntity(rootUri.toString(), folder.name, folder.color.name)
-            )
+            // A folder deleted outside the app may have left its colour under this name. If the
+            // listing is incomplete, the colour may belong to a folder that still exists.
+            if (listing.isComplete) {
+                folderMetadataDao.upsert(
+                    FolderMetadataEntity(rootUri.toString(), folder.name, folder.color.name)
+                )
+            }
             folder
         }
 
