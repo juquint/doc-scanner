@@ -44,7 +44,7 @@ class ArchiveWalkthroughTest {
     @Test
     fun aFolderTheStorageNamesDifferently_getsTheNextScan() {
         app.openSampleArchive()
-        app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
+        openFolders()
         createFolder("Travel: 2026")
 
         app.waitForText("Folder 'Travel_ 2026' ready")
@@ -55,7 +55,7 @@ class ArchiveWalkthroughTest {
     @Test
     fun aFolderNamedLikeOneDeletedOutsideTheApp_getsTheDefaultColour() {
         app.openSampleArchive()
-        app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
+        openFolders()
         app.screenshot("folder-before-deletion")
         app.archive.file("Medical").deleteRecursively()
 
@@ -69,7 +69,7 @@ class ArchiveWalkthroughTest {
     @Test
     fun creatingAFolderThatExists_keepsItsColour() {
         app.openSampleArchive()
-        app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
+        openFolders()
         createFolder("Medical")
 
         app.waitForText("Folder 'Medical' ready")
@@ -81,7 +81,7 @@ class ArchiveWalkthroughTest {
     @Test
     fun creatingAFolderThatIsNotListedYet_keepsItsColour() {
         app.openSampleArchive()
-        app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
+        openFolders()
         app.archive.makeStillLoading()
         app.archive.allowDuplicateNames()
         createFolder("Medical")
@@ -94,7 +94,10 @@ class ArchiveWalkthroughTest {
         assertEquals(FolderColor.GREEN, app.folderColor("Medical"))
     }
 
-    /** The storage turns the new name into that of an existing folder and adds a second one. */
+    /**
+     * The storage turns the new name into that of an existing folder and adds a second one. This
+     * asks the repository, because the folder screen crashes on two folders with the same name.
+     */
     @Test
     fun creatingAFolderTheStorageNamesLikeAnother_keepsTheColourOfThatOne() = runBlocking {
         app.openSampleArchive()
@@ -109,6 +112,10 @@ class ArchiveWalkthroughTest {
         app.archive.deleteDuplicate(existing.name)
         val folders = repository.listFolders(app.archive.uri).entries
         assertEquals(FolderColor.GREEN, folders.single { it.name == existing.name }.color)
+    }
+
+    private fun openFolders() {
+        app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
     }
 
     private fun createFolder(name: String) {
@@ -161,7 +168,7 @@ class ArchiveWalkthroughTest {
 
     private fun chooseTaxesWhileTravelIsCreated(makeSlow: () -> Unit) {
         app.openSampleArchive()
-        app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
+        openFolders()
         makeSlow()
         createFolder("Travel")
         app.waitForSlowListing()
