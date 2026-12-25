@@ -51,7 +51,10 @@ interface BackupScheduler {
     /** Starts a run as soon as the network allows, instead of waiting for the next try after a failure. */
     suspend fun schedule(allowsMobileData: Boolean)
 
-    /** Starts a failed run again without waiting for its next try. Leaves any other run alone. */
+    /**
+     * Starts a run at once if none is planned, or if the planned one waits for its next try after a
+     * failure. Leaves any other run alone.
+     */
     suspend fun retry(allowsMobileData: Boolean)
 
     /** Like [schedule], but also replaces a run that waits for another network or has already started. */

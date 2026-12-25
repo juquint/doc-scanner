@@ -47,7 +47,8 @@ class BackupRunner(
 
     /**
      * False if something is left to do and it is worth trying again later. [attempt] counts the failed
-     * tries before this one, so that each begins with another document than the one before.
+     * tries before this one, so that each begins with another document than the one before. It starts
+     * again at 0 when a new run replaces a failed one, as when the user starts it by hand.
      * [onUpload] is called before each document with its number and how many there are in this run.
      */
     suspend fun run(

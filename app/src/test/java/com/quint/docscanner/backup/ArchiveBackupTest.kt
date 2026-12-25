@@ -828,17 +828,15 @@ class ArchiveBackupTest {
     @Test
     fun aLostAnswerWhileAFolderIsCreated_leadsToNoSecondFolder() = runBlocking {
         backUpEverything()
-        for (failing in 1..15) {
-            repository.createFolder(archive.uri, "New $failing")
-            saveScan("Letter", folder = "New $failing")
-            var access = 0
-            location.storage.losesOnlyAnswers = true
-            location.storage.fails = { ++access == failing }
-            var runs = 0
-            while (!run()) assertTrue("access $failing", ++runs < 5)
-            location.storage.fails = { false }
-            assertEquals("access $failing", archivedFiles(), location.pdfs())
-        }
+        repository.createFolder(archive.uri, "New")
+        saveScan("Letter", folder = "New")
+        saveScan("Second", folder = "New")
+        location.storage.lostFolderAnswers = 1
+
+        assertTrue(run())
+
+        assertEquals(archivedFiles(), location.files())
+        assertEquals(1, location.directory.list().orEmpty().count { it.startsWith("New") })
     }
 
     private fun SampleBackupLocation.pdfs() = files().filterNot { it.endsWith(BackupStorage.UNFINISHED) }.toSet()

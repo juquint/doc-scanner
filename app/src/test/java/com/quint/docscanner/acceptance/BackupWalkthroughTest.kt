@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -133,11 +134,11 @@ class BackupWalkthroughTest {
         app.waitForText("5 documents waiting")
         app.backupLocation.storage.isUnreachable = true
         connect()
-        waitUntil { waitingRun().runAttemptCount == 1 }
+        waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 1 } }
         app.backupLocation.storage.isUnreachable = false
 
         tapBackUpNow()
-        waitUntil { waitingRun().runAttemptCount == 0 }
+        waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 0 } }
         connect()
         app.waitForText("No documents waiting")
         waitUntil { runs().all { it.state.isFinished } }
@@ -194,7 +195,11 @@ class BackupWalkthroughTest {
     }
 
     private fun tapBackUpNow() {
-        app.compose.onNodeWithText(app.text(R.string.backup_now)).performScrollTo().assertIsEnabled().performClick()
+        // The screen learns a little later than WorkManager that no run is going on.
+        app.compose.waitUntil(10_000) {
+            app.compose.onAllNodes(hasText(app.text(R.string.backup_now)) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        app.compose.onNodeWithText(app.text(R.string.backup_now)).performScrollTo().performClick()
     }
 
     @Test

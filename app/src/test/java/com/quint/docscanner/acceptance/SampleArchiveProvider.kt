@@ -122,6 +122,9 @@ class SampleStorage(val directory: File) {
     /** Whether a failing access still takes effect, so that only its answer is lost. */
     var losesOnlyAnswers = false
 
+    /** How often the answer gets lost after a folder was created. */
+    var lostFolderAnswers = 0
+
     /** How often naming a PDF still fails, because the file is in use. */
     @Volatile
     var refusedNamings = 0
@@ -286,6 +289,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         val success =
             if (mimeType == Document.MIME_TYPE_DIR) created.mkdir() else created.createNewFile()
         check(success) { "Could not create $displayName" }
+        failIf(mimeType == Document.MIME_TYPE_DIR && storage.lostFolderAnswers-- > 0)
         failIf(fails)
         return idOf(created)
     }
