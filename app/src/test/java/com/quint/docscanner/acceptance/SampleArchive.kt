@@ -31,6 +31,8 @@ class SampleArchive(parent: File) {
         SampleArchiveProvider.ignoresCase = false
         SampleArchiveProvider.pretendsCaseChanges = false
         SampleArchiveProvider.failsAfterRenaming = false
+        SampleArchiveProvider.keepsIds = false
+        SampleArchiveProvider.keptIds.clear()
         refuseRenaming { false }
         Robolectric.buildContentProvider(SampleArchiveProvider::class.java).create(
             ProviderInfo().apply {
@@ -104,9 +106,15 @@ class SampleArchive(parent: File) {
         SampleArchiveProvider.failsAfterRenaming = true
     }
 
-    /** The storage provider fails to list the content of [folder] as soon as it is asked to rename. */
-    fun makeUnlistableOnceRenaming(folder: String) {
-        SampleArchiveProvider.beforeRenaming = { makeUnlistable(folder) }
+    /** From now on a document keeps its URI when it is renamed. */
+    fun keepUrisWhenRenaming() {
+        SampleArchiveProvider.keepsIds = true
+    }
+
+    /** The storage provider fails to list the content of [folder] once it was asked to rename [times] times. */
+    fun makeUnlistableOnceRenaming(folder: String, times: Int = 1) {
+        var asked = 0
+        SampleArchiveProvider.beforeRenaming = { if (++asked == times) makeUnlistable(folder) }
     }
 
     /** The storage provider lists one document of [folder] and is still loading until it is asked to rename. */

@@ -162,6 +162,26 @@ class RenameWalkthroughTest {
         assertLetterIsNow("No_ tice")
     }
 
+    @Test
+    fun anotherNameTheStorageAdjustsAndWronglyReportsAsFailed_isAppliedOnceIfTheUriStays() {
+        openArchiveWithLetter()
+        app.archive.keepUrisWhenRenaming()
+        app.archive.failAfterRenaming()
+        app.renameDocument("letter", "No: tice")
+        app.waitForText("Document renamed to No_ tice.pdf")
+        assertLetterIsNow("No_ tice")
+    }
+
+    /** "Letter (1)" is confirmed, but not the step from there to "Letter". */
+    @Test
+    fun aCaseChangeWhoseLastStepCannotBeConfirmed_keepsTheDetails() {
+        openArchiveWithLetter()
+        app.archive.makeCaseInsensitive()
+        app.archive.makeUnlistableOnceRenaming("Insurance", times = 2)
+        app.renameDocument("letter", "Letter")
+        assertUnconfirmedAndThenListedAs("Letter")
+    }
+
     /** Nothing was renamed, so what the app remembers about it must not move the details to the next scan. */
     @Test
     fun anUnconfirmedNameThatWasNotApplied_leavesTheDetailsWithTheDocument() {

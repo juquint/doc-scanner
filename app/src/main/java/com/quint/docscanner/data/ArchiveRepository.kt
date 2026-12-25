@@ -188,6 +188,7 @@ class ArchiveRepository(
             archiveUri = rootUri.toString(),
             folderName = folder.name,
             documentUri = document.uri,
+            nameBefore = before.entries.firstOrNull { it.uri == document.uri }?.name ?: document.name,
             requestedName = fileName,
             otherUris = knownUris(rootUri, before) - document.uri,
             startedAt = currentTimeMillis()
@@ -326,7 +327,7 @@ class ArchiveRepository(
     /** The document if [rename] was applied. The storage provider may have adjusted the name. */
     private fun List<ListedEntry>.findRenamed(rename: Rename): ListedEntry? {
         firstOrNull { it.uri == rename.documentUri }?.let { listed ->
-            return listed.takeIf { it.name == rename.requestedName }
+            return listed.takeIf { it.name != rename.nameBefore }
         }
         firstOrNull { it.uri == rename.reportedUri }?.let { return it }
         val added = filter { !it.isDirectory && it.uri !in rename.otherUris }
@@ -568,7 +569,9 @@ class ArchiveRepository(
     private data class Rename(
         val archiveUri: String,
         val folderName: String,
+        /** Where the document was last listed for certain, or during a case change where it should be. */
         val documentUri: Uri,
+        val nameBefore: String,
         val requestedName: String,
         /** The other documents that were in the folder before. */
         val otherUris: Set<Uri>,

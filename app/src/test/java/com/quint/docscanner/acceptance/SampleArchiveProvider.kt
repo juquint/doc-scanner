@@ -94,6 +94,13 @@ class SampleArchiveProvider : ContentProvider() {
         /** Whether renaming reports a failure although the file has its new name. */
         var failsAfterRenaming = false
 
+        /**
+         * Whether a document keeps its id when it is renamed, as where ids do not contain the name.
+         * If so, [keptIds] has the id of each renamed document by its path.
+         */
+        var keepsIds = false
+        val keptIds = mutableMapOf<String, String>()
+
         /** What happens when a document is about to be renamed. */
         var beforeRenaming: () -> Unit = {}
 
@@ -189,6 +196,7 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
             else freeFile(source.parentFile!!, displayName)
         if (sameFile(renamed) == source) return idOf(renamed)
         check(source.renameTo(renamed)) { "Could not rename $documentId" }
+        if (SampleArchiveProvider.keepsIds) SampleArchiveProvider.keptIds[pathOf(renamed)] = documentId
         check(!SampleArchiveProvider.failsAfterRenaming) { "Failed after renaming $documentId" }
         return idOf(renamed)
     }
@@ -207,7 +215,7 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
     private fun existing(documentId: String): File {
         val file =
             if (documentId == SampleArchiveProvider.ROOT_ID) directory
-            else File(directory, documentId)
+            else File(directory, SampleArchiveProvider.keptIds.entries.find { it.value == documentId }?.key ?: documentId)
         return sameFile(file) ?: throw FileNotFoundException(documentId)
     }
 
@@ -233,7 +241,9 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         return (sequenceOf(wanted) + numbered).first { sameFile(it) == null }
     }
 
-    private fun idOf(file: File) = file.relativeTo(directory).invariantSeparatorsPath
+    private fun idOf(file: File) = pathOf(file).let { SampleArchiveProvider.keptIds[it] ?: it }
+
+    private fun pathOf(file: File) = file.relativeTo(directory).invariantSeparatorsPath
 
     private fun MatrixCursor.addDocument(file: File, name: String = file.name) {
         val id = if (file == directory) SampleArchiveProvider.ROOT_ID else idOf(file)
