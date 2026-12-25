@@ -54,6 +54,14 @@ _Avoid_: Check, approval, QA
 A single claim of a **Review** that something in the change is wrong or could be better. It can turn out to be mistaken.
 _Avoid_: Error, comment, issue
 
+**Rare bug**:
+A bug that needs several independent coincidences in the **Supported setup**. One that normal use or a single disturbance triggers is realistic instead.
+_Avoid_: Edge case, minor bug
+
+**Supported setup**:
+The storage and connection the app is built for, and against which a **Finding** is judged.
+_Avoid_: Target platform, environment
+
 **Regression test**:
 A permanent automated test that pins down behaviour an issue introduced or fixed. It outlives the issue, unlike the **Acceptance check**.
 _Avoid_: Testing (on its own), check

@@ -25,6 +25,10 @@ Keep the issue in step with the work, without being asked:
 
 Set the status with `gh api --method PATCH repos/juquint/doc-scanner/issues/<n> -f status="In progress"`. It is GitHub's own issue status, not a label. The other values are `Backlog`, `Todo` and `Not planned`.
 
+## Collections
+
+#73 (known rare bugs) and #74 (other storage providers) collect cases, one per comment. They are not work to pick up: they stay open without a triage label, above all without `ready-for-agent`. `docs/agents/review.md` says what goes there.
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
