@@ -634,10 +634,11 @@ private fun DocumentsContent(
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (stalledBackup != null) {
-            item { StalledBackupNotice(stalledBackup, onOpenSettings) }
-        }
         item {
+            // In one item with the search field, which would lose the focus if its position changed.
+            if (stalledBackup != null) {
+                StalledBackupNotice(stalledBackup, onOpenSettings, Modifier.padding(bottom = 10.dp))
+            }
             OutlinedTextField(
                 value = filter.query,
                 onValueChange = onQueryChange,

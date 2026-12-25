@@ -51,6 +51,7 @@ class ArchiveBackupTest {
     private lateinit var location: SampleBackupLocation
     private lateinit var repository: ArchiveRepository
     private lateinit var backup: ArchiveBackup
+    private var now = System.currentTimeMillis()
     private val scheduler = RecordingScheduler()
 
     @Before
@@ -59,7 +60,7 @@ class ArchiveBackupTest {
         archive = SampleArchive(temporaryFolder.root)
         location = SampleBackupLocation(temporaryFolder.root)
         repository = ArchiveRepository(app)
-        backup = ArchiveBackup(app, scheduler, PATIENCE)
+        backup = ArchiveBackup(app, scheduler, PATIENCE) { now }
         selectArchive(archive.uri)
     }
 
@@ -198,7 +199,12 @@ class ArchiveBackupTest {
         backUpEverything()
         repository.renameDocument(archive.uri, ArchiveFolder("Insurance"), document("Car policy"), "Car")
         location.storage.undeletable += "Insurance/Car policy.pdf"
-        assertTrue(run())
+        // Backed up, but it wants to be run again.
+        assertFalse(run())
+        assertTrue(status().hasLeftovers)
+        val retries = scheduler.retries
+        backup.retryNow()
+        assertEquals(retries + 1, scheduler.retries)
         assertEquals(ARCHIVED_FILES + "Insurance/Car.pdf", location.files())
         assertUpToDate()
 
@@ -725,7 +731,6 @@ class ArchiveBackupTest {
         backUpEverything()
         location.file("Insurance/mine.txt").writeText("my own")
         var round = 0
-        val trash = mutableSetOf<String>()
         for (losesOnlyAnswers in listOf(false, true)) for (length in listOf(1, 2, 4)) {
             var failing = 1
             do {
@@ -737,11 +742,9 @@ class ArchiveBackupTest {
                 repository.updateDocumentDetails(
                     archive.uri, document("Home contents"), DocumentDetails(kind = "Kind $round")
                 )
-                if (round > 1) {
-                    delete("Added ${round - 1}")
-                    trash += "$TRASH/Added ${round - 1}.pdf"
-                }
-                saveScan("Added $round")
+                // The same name and size each time, so the copies are easy to mistake for each other.
+                if (round > 1) delete("Added")
+                saveScan("Added")
                 var access = 0
                 location.storage.losesOnlyAnswers = losesOnlyAnswers
                 location.storage.fails = { ++access in failing until failing + length }
@@ -754,8 +757,10 @@ class ArchiveBackupTest {
                 // What a run could not clear away is left for the next one.
                 assertTrue(case, run())
                 assertBackupIsTrue(case)
-                assertEquals(case, archivedFiles() + trash + "Insurance/mine.txt", location.files())
-                assertEquals(case, trash, location.data().trash.map { it.path }.toSet())
+                val (trash, others) = location.files().partition { it.startsWith("$TRASH/") }
+                assertEquals(case, archivedFiles() + "Insurance/mine.txt", others.toSet())
+                assertEquals(case, trash.toSet(), location.data().trash.map { it.path }.toSet())
+                assertEquals(case, round - 1, trash.size)
                 val wasReached = access >= failing
                 failing++
             } while (wasReached)
@@ -851,7 +856,7 @@ class ArchiveBackupTest {
     @Test
     fun aTimeout_isShownAsSuch() = runBlocking {
         backUpEverything()
-        BackupRunner(app, PATIENCE).reportTimeout()
+        BackupRunner(app, PATIENCE) { now }.reportTimeout()
         assertEquals(BackupProblem.TOOK_TOO_LONG, status().problem)
     }
 
@@ -928,14 +933,14 @@ class ArchiveBackupTest {
         val trashed = data.trash.single()
         assertEquals(listOf("Insurance", "Car policy.pdf"), listOf(trashed.folder, trashed.name))
 
-        ageTrash(days = 29)
+        now += 29 * DAY
         assertTrue(run())
         assertTrue(location.file("$TRASH/Car policy.pdf").exists())
-        ageTrash(days = 1)
+        now += DAY
         assertTrue(run())
         assertEquals(ARCHIVED_FILES - "Insurance/Car policy.pdf", location.files())
         assertEquals(emptyList<TrashedDocument>(), location.data().trash)
-        assertNull(BackupRunner(app, PATIENCE).nextExpiry())
+        assertNull(BackupRunner(app, PATIENCE) { now }.nextExpiry())
     }
 
     @Test
@@ -971,7 +976,7 @@ class ArchiveBackupTest {
         delete("Car policy")
         assertTrue(run())
         location.file("$TRASH/Car policy.pdf").writeText("with my notes")
-        ageTrash(days = 40)
+        now += 40 * DAY
 
         assertTrue(run())
 
@@ -1015,7 +1020,7 @@ class ArchiveBackupTest {
         backup.chooseLocation(DocumentsContract.buildTreeDocumentUri(authority, SampleArchiveProvider.ROOT_ID))
         assertTrue(run())
         assertEquals(1, location.data().trash.size)
-        ageTrash(days = 30)
+        now += 30 * DAY
         assertTrue(run())
 
         assertEquals(ARCHIVED_FILES - "Insurance/Car policy.pdf", location.files())
@@ -1035,30 +1040,116 @@ class ArchiveBackupTest {
     @Test
     fun documentsWaitingFor7Days_areNoticed() = runBlocking {
         backUpEverything()
-        val now = System.currentTimeMillis()
         saveScan("Letter")
-        assertFalse(status().isStalled(now + 8 * DAY))
         backup.noteWaiting()
+        now += 3 * DAY
         location.storage.isUnreachable = true
         assertFalse(run())
+        // Another one does not start the time again.
+        saveScan("Second")
+        backup.noteWaiting()
 
-        assertFalse(status().isStalled(now + 6 * DAY))
-        assertTrue(status().isStalled(now + 7 * DAY + 60_000))
+        assertFalse(status().isStalled(now + 4 * DAY - 1))
+        assertTrue(status().isStalled(now + 4 * DAY))
 
         location.storage.isUnreachable = false
         assertTrue(run())
-        assertFalse(status().isStalled(now + 100 * DAY))
         assertNull(status().waitingSince)
+    }
+
+    @Test
+    fun theTimeOfWaiting_belongsToWaitingDocuments() = runBlocking {
+        backUpEverything()
+        location.storage.isUnreachable = true
+        // A run fails although no document waits.
+        delete("Car policy")
+        assertFalse(run())
+        assertNull(status().waitingSince)
+        // One waits, but is deleted before it could be backed up.
+        saveScan("Letter")
+        backup.noteWaiting()
+        assertEquals(now, status().waitingSince)
+        delete("Letter")
+        backup.noteWaiting()
+        assertNull(status().waitingSince)
+
+        now += 8 * DAY
+        saveScan("Second")
+        assertFalse(run())
+        assertFalse(status().isStalled(now + 6 * DAY))
+    }
+
+    @Test
+    fun aDocumentSavedDuringARun_waitsFromThenOn() = runBlocking {
+        backUpEverything()
+        saveScan("Letter")
+        var isSaved = false
+        location.storage.onWrite = {
+            if (!isSaved) runBlocking { saveScan("Second") }
+            isSaved = true
+        }
+
+        assertTrue(run())
+
+        assertEquals(1, status().waitingDocuments)
+        assertEquals(now, status().waitingSince)
     }
 
     private suspend fun delete(title: String) =
         repository.deleteDocument(archive.uri, ArchiveFolder("Insurance"), document(title))
 
-    /** As if [days] had gone by. */
-    private suspend fun ageTrash(days: Int) {
-        val dao = ArchiveDatabase.getInstance(app).backupDao()
-        dao.allLocations().flatMap { dao.documents(it.locationUri) }.filter { it.trashedAt != null }
-            .forEach { dao.putDocument(it.copy(trashedAt = it.trashedAt!! - days * DAY)) }
+    @Test
+    fun aDeletedDocumentWhoseCopyIsOpen_isMovedLater() = runBlocking {
+        backUpEverything()
+        delete("Car policy")
+        location.storage.undeletable += "Insurance/Car policy.pdf"
+
+        assertFalse(run())
+        assertEquals(BackupProblem.TRASH_FAILED, status().problem)
+        assertEquals(ARCHIVED_FILES, location.files())
+
+        location.storage.undeletable.clear()
+        assertTrue(run())
+        assertTrue(location.file("$TRASH/Car policy.pdf").exists())
+        assertUpToDate()
+    }
+
+    @Test
+    fun movingToTheTrash_sendsNoPdf() = runBlocking {
+        backUpEverything()
+        listOf("Car policy", "Home contents").forEach { delete(it) }
+        // As on a full location.
+        location.storage.losesPdfs = true
+
+        assertTrue(run())
+
+        assertEquals(2, location.data().trash.size)
+    }
+
+    @Test
+    fun copiesOfAnotherArchive_areNotTreatedAsDeleted() = runBlocking {
+        backUpEverything()
+        val other = archiveFolder("Taxes")
+        selectArchive(other)
+        // Without it, the folder looks like one without a backup.
+        location.file(BackupData.FILE_NAME).delete()
+
+        backup.chooseLocation(location.uri)
+        assertTrue(run())
+
+        assertTrue(location.files().containsAll(ARCHIVED_FILES))
+        assertTrue(status().outstanding.none { it is OutstandingChange.Deleted })
+    }
+
+    @Test
+    fun anExpiredCopy_startsARunWhenTheUserReturnsToItsArchive() = runBlocking {
+        backUpEverything()
+        delete("Car policy")
+        assertTrue(run())
+        now += 30 * DAY
+        assertEquals(1, status().outstanding.count { it is OutstandingChange.Expired })
+        assertTrue(run())
+        assertUpToDate()
     }
 
     @Test
@@ -1115,7 +1206,7 @@ class ArchiveBackupTest {
         assertTrue(run())
     }
 
-    private suspend fun run(attempt: Int = 0) = BackupRunner(app, PATIENCE).run(attempt)
+    private suspend fun run(attempt: Int = 0) = BackupRunner(app, PATIENCE) { now }.run(attempt)
 
     private suspend fun status(): BackupStatus = backup.status.first()!!
 

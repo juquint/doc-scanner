@@ -21,6 +21,13 @@ interface DocumentMetadataDao {
     @Query("SELECT * FROM document_metadata WHERE archiveUri = :archiveUri")
     fun observeArchive(archiveUri: String): Flow<List<DocumentMetadataEntity>>
 
+    /** In every archive the user has ever chosen. */
+    @Query("SELECT id FROM document_metadata")
+    suspend fun allIds(): List<Long>
+
+    @Query("SELECT id FROM document_metadata")
+    fun observeAllIds(): Flow<List<Long>>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(entity: DocumentMetadataEntity): Long
 

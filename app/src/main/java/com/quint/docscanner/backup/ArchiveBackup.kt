@@ -18,6 +18,7 @@ import com.quint.docscanner.data.DocumentMetadataEntity
 import com.quint.docscanner.data.hasLastingAccess
 import com.quint.docscanner.data.listAllEntriesIn
 import com.quint.docscanner.data.rootOf
+import com.quint.docscanner.data.waitingFor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -39,12 +40,14 @@ data class BackupStatus(
     val lastSuccessAt: Long?,
     val problem: BackupProblem?,
     val problemDetail: String?,
-    /** What the backup location does not have yet. */
+    /** What a run has to do. */
     val outstanding: Set<OutstandingChange>,
     /** Since when documents have been waiting without a successful run, as far as the app knows. */
-    val waitingSince: Long?
+    val waitingSince: Long?,
+    /** Whether a run could not delete an old copy yet. Everything is backed up all the same. */
+    val hasLeftovers: Boolean
 ) {
-    val waitingDocuments: Int get() = outstanding.count { it.documentId != null }
+    val waitingDocuments: Int get() = outstanding.count { it is OutstandingChange.Document }
 
     /** Whether the user has to be told that the backup has not worked for days. */
     fun isStalled(now: Long) = waitingDocuments > 0 && waitingSince != null &&
@@ -55,11 +58,18 @@ data class BackupStatus(
     }
 }
 
-/**
- * A document in a [version] that is not backed up. Without a [documentId], it stands for the folders or
- * for the copy of a deleted document, which do not count as a waiting document.
- */
-data class OutstandingChange(val documentId: Long?, val version: Any)
+/** Two are equal if one run does both. */
+sealed interface OutstandingChange {
+    /** A document that is not backed up in this [version]. The only kind that counts as waiting. */
+    data class Document(val id: Long, val version: Any) : OutstandingChange
+    data class Folders(val colors: String) : OutstandingChange
+
+    /** A copy whose document was deleted on the phone. */
+    data class Deleted(val id: Long) : OutstandingChange
+
+    /** A copy that has been in the trash for long enough. */
+    data class Expired(val id: Long) : OutstandingChange
+}
 
 interface BackupControl {
     /** Null while the current archive has no backup location. */
@@ -75,10 +85,10 @@ interface BackupControl {
     suspend fun removeLocation()
     suspend fun allowMobileData(allowed: Boolean)
 
-    /** Called when something new is [BackupStatus.outstanding]. */
+    /** Called when something new is [BackupStatus.outstanding], and when a copy in the trash is due. */
     suspend fun scheduleRun()
 
-    /** Called while documents are waiting. The first call counts until a run succeeds. */
+    /** Called when documents have begun or stopped waiting. */
     suspend fun noteWaiting()
 
     /** Called when the user opens the app. Starts a run if the last one has left something undone. */
@@ -92,7 +102,8 @@ interface BackupControl {
 class ArchiveBackup(
     context: Context,
     private val scheduler: BackupScheduler = WorkManagerBackupScheduler(context.applicationContext),
-    private val patienceMillis: Long = BackupStorage.PATIENCE_MILLIS
+    private val patienceMillis: Long = BackupStorage.PATIENCE_MILLIS,
+    private val currentTimeMillis: () -> Long = System::currentTimeMillis
 ) : BackupControl {
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
@@ -113,14 +124,16 @@ class ArchiveBackup(
     private fun observe(location: BackupLocationEntity): Flow<BackupStatus> = combine(
         database.documentMetadataDao().observeArchive(location.archiveUri),
         backupDao.observeDocuments(location.locationUri),
-        database.folderMetadataDao().observeArchive(location.archiveUri)
-    ) { documents, copies, folders ->
-        val copyOf = copies.associateBy { it.documentId }
-        val waiting = documents.filterNot { copyOf[it.id]?.isUpToDateWith(it) == true }
-            .map { OutstandingChange(it.id, it.version()) }
-        val known = documents.map { it.id }.toSet()
+        database.folderMetadataDao().observeArchive(location.archiveUri),
+        database.documentMetadataDao().observeAllIds()
+    ) { documents, copies, folders, allIds ->
+        val waiting = documents.waitingFor(copies).map { OutstandingChange.Document(it.id, it.version()) }
+        val known = allIds.toSet()
         val deleted = copies.filter { it.documentId !in known && it.canGoToTrash }
-            .map { OutstandingChange(null, "deleted ${it.documentId}") }
+            .map { OutstandingChange.Deleted(it.documentId) }
+        val now = currentTimeMillis()
+        val expired = copies.filter { copy -> copy.expiresAt?.let { it <= now } == true }
+            .map { OutstandingChange.Expired(it.documentId) }
         val colors = folders.signature()
         BackupStatus(
             locationName = location.name,
@@ -128,9 +141,10 @@ class ArchiveBackup(
             lastSuccessAt = location.lastSuccessAt,
             problem = BackupProblem.entries.find { it.name == location.problem },
             problemDetail = location.problemDetail,
-            outstanding = waiting.toSet() + deleted +
-                setOfNotNull(OutstandingChange(null, colors).takeIf { colors != location.savedFolderColors }),
-            waitingSince = location.waitingSince
+            outstanding = waiting.toSet() + deleted + expired +
+                setOfNotNull(OutstandingChange.Folders(colors).takeIf { colors != location.savedFolderColors }),
+            waitingSince = location.waitingSince,
+            hasLeftovers = copies.any { it.hasLeftover }
         )
     }
 
@@ -242,13 +256,16 @@ class ArchiveBackup(
     }
 
     override suspend fun noteWaiting() = withContext(Dispatchers.IO) {
-        val archive = archiveRootUri.first()?.toString() ?: return@withContext
-        backupDao.setWaitingSince(archive, System.currentTimeMillis())
+        val location = archiveRootUri.first()?.let { backupDao.ownLocation(it.toString(), identity) }
+            ?: return@withContext
+        WaitingClock(database, currentTimeMillis).update(location)
     }
 
     override suspend fun retryNow() = withContext(Dispatchers.IO) {
         val status = status.first() ?: return@withContext
-        if (status.problem != null || status.outstanding.isNotEmpty()) scheduler.retry(status.allowsMobileData)
+        if (status.problem != null || status.outstanding.isNotEmpty() || status.hasLeftovers) {
+            scheduler.retry(status.allowsMobileData)
+        }
     }
 
     override suspend fun backUpNow() = withContext(Dispatchers.IO) {

@@ -313,6 +313,22 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         return if (storage.answersWithOldId) documentId else idOf(renamed)
     }
 
+    override fun moveDocument(
+        sourceDocumentId: String,
+        sourceParentDocumentId: String,
+        targetParentDocumentId: String
+    ): String {
+        val fails = storage.fails()
+        failIf(fails && !storage.losesOnlyAnswers)
+        val source = existing(sourceDocumentId)
+        val target = File(existing(targetParentDocumentId), source.name)
+        check(sourceDocumentId !in storage.undeletable) { "In use" }
+        check(sameFile(target) == null) { "Exists" }
+        check(source.renameTo(target)) { "Could not move $sourceDocumentId" }
+        failIf(fails)
+        return idOf(target)
+    }
+
     override fun deleteDocument(documentId: String) {
         if (storage.fails() && !storage.losesOnlyAnswers) return
         if (storage.pretendsDeleting && documentId in storage.undeletable) return
@@ -395,6 +411,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         const val FLAGS = Document.FLAG_SUPPORTS_WRITE or
             Document.FLAG_SUPPORTS_DELETE or
             Document.FLAG_SUPPORTS_RENAME or
+            Document.FLAG_SUPPORTS_MOVE or
             Document.FLAG_DIR_SUPPORTS_CREATE
     }
 }

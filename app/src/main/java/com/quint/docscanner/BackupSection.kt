@@ -40,16 +40,16 @@ class BackupActions(
 
 /** Tells the user where they will see it that the backup has not worked for days. */
 @Composable
-fun StalledBackupNotice(status: BackupStatus, onOpenSettings: () -> Unit) {
+fun StalledBackupNotice(status: BackupStatus, onOpenSettings: () -> Unit, modifier: Modifier = Modifier) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.errorContainer,
             contentColor = MaterialTheme.colorScheme.onErrorContainer
         ),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp)) {
-            Text(stringResource(R.string.backup_stalled_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.backup_stalled_title, BackupStatus.DAYS_UNTIL_STALLED), style = MaterialTheme.typography.titleMedium)
             Text(
                 waitingText(status.waitingDocuments),
                 style = MaterialTheme.typography.bodyMedium,

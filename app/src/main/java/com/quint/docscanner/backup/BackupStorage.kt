@@ -13,7 +13,6 @@ import kotlinx.coroutines.delay
 import org.json.JSONException
 import java.io.FileOutputStream
 import java.io.IOException
-import java.io.InputStream
 import java.io.OutputStream
 import java.time.DateTimeException
 import java.time.Instant
@@ -134,9 +133,29 @@ internal class BackupStorage(
 
     suspend fun namesIn(folder: String): List<String> = entriesIn(folder).map { it.name }
 
-    suspend fun open(file: CopiedFile): InputStream {
+    /**
+     * Moves [file] to [folder] without sending it. As with [rename], only new listings prove that it
+     * has worked. Nothing may be called like it in [folder].
+     */
+    suspend fun move(file: CopiedFile, folder: String) {
         val entry = find(file.path) ?: throw IOException("A copy is gone")
-        return resolver.openInputStream(entry.uri) ?: throw IOException("The storage provider did not open a copy")
+        val source = checkNotNull(uriOf(folderOf(file.path))) { "The folder is missing" }
+        val target = checkNotNull(uriOf(folder)) { "The trash is missing" }
+        val refusal = try {
+            DocumentsContract.moveDocument(resolver, entry.uri, source, target)
+            null
+        } catch (error: Exception) {
+            error
+        }
+        val hasArrived = listAgain(folder).any { it.name == entry.name && it.hasSize(file.size) }
+        val hasLeft = listAgain(folderOf(file.path)).none { it.name == entry.name }
+        if (!hasArrived || !hasLeft) throw IOException("Could not move a copy", refusal)
+    }
+
+    /** Gives [file] another name in its folder, which must be free there. */
+    suspend fun rename(file: CopiedFile, name: String) {
+        val entry = find(file.path) ?: throw IOException("A copy is gone")
+        rename(file.path, entry.uri, name, file.size)
     }
 
     /** False if [file] has been changed since the app put it there, so that it must stay. */

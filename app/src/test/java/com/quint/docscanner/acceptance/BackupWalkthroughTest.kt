@@ -138,13 +138,13 @@ class BackupWalkthroughTest {
         connect()
         app.waitForText(app.text(R.string.backup_problem_not_reachable))
         app.compose.onNodeWithContentDescription(app.text(R.string.back)).performClick()
-        app.compose.onNodeWithText(app.text(R.string.backup_stalled_title)).assertDoesNotExist()
+        app.compose.onNodeWithText(app.text(R.string.backup_stalled_title, 7)).assertDoesNotExist()
 
         val dao = ArchiveDatabase.getInstance(RuntimeEnvironment.getApplication()).backupDao()
         runBlocking {
             dao.putLocation(dao.allLocations().single().copy(waitingSince = System.currentTimeMillis() - 8 * 24 * 60 * 60 * 1_000L))
         }
-        app.waitForText(app.text(R.string.backup_stalled_title))
+        app.waitForText(app.text(R.string.backup_stalled_title, 7))
         app.screenshot("backup-stalled")
 
         app.compose.onNodeWithText(app.text(R.string.backup_stalled_action)).performClick()

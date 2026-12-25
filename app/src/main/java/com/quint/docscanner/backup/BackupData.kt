@@ -128,7 +128,6 @@ data class TrashedDocument(
     companion object {
         /** The folder in the backup location. Fixed, or a change of language would make a second one. */
         const val FOLDER = "docscanner-trash"
-        const val DAYS_KEPT = 30L
 
         fun fromJson(json: JSONObject) = TrashedDocument(
             id = json.getLong("id"),

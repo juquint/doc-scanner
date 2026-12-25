@@ -27,23 +27,25 @@ interface BackupDao {
     @Query("UPDATE backup_location SET allowsMobileData = :allowed WHERE archiveUri = :archiveUri")
     suspend fun setMobileData(archiveUri: String, allowed: Boolean)
 
-    /** Keeps an earlier time. */
-    @Query("UPDATE backup_location SET waitingSince = COALESCE(waitingSince, :at) WHERE archiveUri = :archiveUri")
-    suspend fun setWaitingSince(archiveUri: String, at: Long)
-
     // The updates below name the location too: the user may have chosen another one during a run.
 
     @Query(
-        "UPDATE backup_location SET lastSuccessAt = :at, problem = NULL, problemDetail = NULL, waitingSince = NULL " +
+        "UPDATE backup_location SET lastSuccessAt = :at, problem = NULL, problemDetail = NULL " +
             "WHERE archiveUri = :archiveUri AND locationUri = :locationUri"
     )
     suspend fun setSuccess(archiveUri: String, locationUri: String, at: Long)
 
     @Query(
-        "UPDATE backup_location SET problem = :problem, problemDetail = :detail, waitingSince = COALESCE(waitingSince, :at) " +
+        "UPDATE backup_location SET problem = :problem, problemDetail = :detail " +
             "WHERE archiveUri = :archiveUri AND locationUri = :locationUri"
     )
-    suspend fun setProblem(archiveUri: String, locationUri: String, problem: String, detail: String?, at: Long)
+    suspend fun setProblem(archiveUri: String, locationUri: String, problem: String, detail: String?)
+
+    @Query(
+        "UPDATE backup_location SET waitingSince = :at " +
+            "WHERE archiveUri = :archiveUri AND locationUri = :locationUri"
+    )
+    suspend fun setWaitingSince(archiveUri: String, locationUri: String, at: Long?)
 
     @Query(
         "UPDATE backup_location SET savedFolderColors = :colors " +

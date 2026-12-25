@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.core.net.toUri
 import com.quint.docscanner.backup.BackupStorage.Companion.folderOf
+import com.quint.docscanner.backup.BackupStorage.Companion.nameOf
 import com.quint.docscanner.backup.BackupStorage.Companion.uniqueName
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveRepository
@@ -29,7 +30,6 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.time.Instant
 import java.time.LocalDate
-import java.util.concurrent.TimeUnit
 
 /**
  * Brings the backup location up to date with the archive. It reads the documents the app knows from
@@ -37,13 +37,15 @@ import java.util.concurrent.TimeUnit
  */
 class BackupRunner(
     context: Context,
-    private val patienceMillis: Long = BackupStorage.PATIENCE_MILLIS
+    private val patienceMillis: Long = BackupStorage.PATIENCE_MILLIS,
+    private val currentTimeMillis: () -> Long = System::currentTimeMillis
 ) {
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
     private val database = ArchiveDatabase.getInstance(appContext)
     private val backupDao = database.backupDao()
     private val identity = BackupIdentity(appContext)
+    private val waitingClock = WaitingClock(database, currentTimeMillis)
     private val archiveRootUri = ArchiveRepository(appContext).archiveRootUri
 
     /**
@@ -65,8 +67,7 @@ class BackupRunner(
     /** When the next copy has been in the trash for long enough, or null if it is empty. */
     suspend fun nextExpiry(): Long? = withContext(Dispatchers.IO) {
         val location = currentLocation() ?: return@withContext null
-        backupDao.documents(location.locationUri).filter { it.isInTrash }.minOfOrNull { it.trashedAt!! }
-            ?.let { it + TimeUnit.DAYS.toMillis(TrashedDocument.DAYS_KEPT) }
+        backupDao.documents(location.locationUri).mapNotNull { it.expiresAt }.minOrNull()
     }
 
     /** Android has stopped the run because it took too long. */
@@ -83,7 +84,7 @@ class BackupRunner(
         onUpload: suspend (number: Int, total: Int) -> Unit
     ): Boolean {
         val storage = BackupStorage(resolver, location.locationUri.toUri(), patienceMillis)
-        try {
+        val isTidy = try {
             Run(location, storage).backUp(attempt, onUpload)
         } catch (error: CancellationException) {
             throw error
@@ -93,19 +94,24 @@ class BackupRunner(
             store(location, error as? BackupException ?: BackupException(BackupProblem.NOT_WRITABLE, error))
             return false
         }
-        backupDao.setSuccess(location.archiveUri, location.locationUri, System.currentTimeMillis())
-        return true
+        backupDao.setSuccess(location.archiveUri, location.locationUri, currentTimeMillis())
+        waitingClock.update(location, hasSucceeded = true)
+        // Everything is backed up, but another run has to delete an old copy.
+        return isTidy
     }
 
-    private suspend fun store(location: BackupLocationEntity, failure: BackupException) =
-        backupDao.setProblem(location.archiveUri, location.locationUri, failure.problem.name, failure.technicalCause(), System.currentTimeMillis())
+    private suspend fun store(location: BackupLocationEntity, failure: BackupException) {
+        backupDao.setProblem(location.archiveUri, location.locationUri, failure.problem.name, failure.technicalCause())
+        waitingClock.update(location)
+    }
 
     private inner class Run(private val location: BackupLocationEntity, private val storage: BackupStorage) {
         private val backupId = location.backupId
         private val copies = mutableMapOf<Long, BackedUpDocumentEntity>()
         private var savedData: BackupData? = null
 
-        suspend fun backUp(attempt: Int, onUpload: suspend (number: Int, total: Int) -> Unit) {
+        /** False if old copies are left to delete. */
+        suspend fun backUp(attempt: Int, onUpload: suspend (number: Int, total: Int) -> Unit): Boolean {
             if (!resolver.hasLastingAccess(location.locationUri.toUri())) {
                 throw BackupException(BackupProblem.ACCESS_LOST)
             }
@@ -125,25 +131,26 @@ class BackupRunner(
             deletePreviousCopies()
 
             emptyTrash()
-            var failure = trashDeleted(documents)
-            // Clears the names of deleted documents for new ones.
+            // First, so that new documents can take the names of deleted ones.
+            val trashFailure = trashDeleted()
+            if (!isLocationStillChosen()) return true
             saveData(folders, documents)
-            deletePreviousCopies()
-            failure = upload(documents, attempt, onUpload) { saveData(folders, documents) } ?: failure
-            if (!isLocationStillChosen()) return
+
+            val failure = upload(documents, attempt, onUpload) { saveData(folders, documents) } ?: trashFailure
+            if (!isLocationStillChosen()) return true
             saveData(folders, documents)
             deletePreviousCopies()
             backupDao.setSavedFolderColors(location.archiveUri, location.locationUri, folderColors.signature())
             if (failure != null) throw failure
+            return copies.values.none { it.hasLeftover }
         }
 
-        /** Deletes what has been in the trash for long enough. */
+        /** Deletes what has been in the trash for long enough. The data file follows afterwards. */
         private suspend fun emptyTrash() {
-            val expired = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(TrashedDocument.DAYS_KEPT)
-            copies.values.filter { it.isInTrash && it.previous == null && it.trashedAt!! <= expired }.forEach { copy ->
+            copies.values.filter { copy -> copy.expiresAt?.let { it <= currentTimeMillis() } == true }.forEach { copy ->
                 try {
                     // One that someone has changed there stays, and is theirs from now on.
-                    storage.deleteUnchanged(copy.file!!)
+                    if (!isUsedByAnother(copy.file!!, copy)) storage.deleteUnchanged(copy.file)
                     forget(copy)
                 } catch (error: CancellationException) {
                     throw error
@@ -154,64 +161,62 @@ class BackupRunner(
         }
 
         /**
-         * Moves the copies of documents to the trash that the app no longer knows. It forgets one only
-         * if the user deletes it or a complete listing of the archive lacks it, never because the
-         * archive cannot be read. Returns why copies are still in their place, or null.
+         * Moves the copies of documents to the trash that the app no longer knows in any archive. It
+         * forgets one only if the user deletes it or a complete listing of the archive lacks it, never
+         * because the archive cannot be read. Returns why copies are still in their place, or null.
          */
-        private suspend fun trashDeleted(documents: List<DocumentMetadataEntity>): BackupException? {
-            val known = documents.map { it.id }.toSet()
+        private suspend fun trashDeleted(): BackupException? {
+            val known = database.documentMetadataDao().allIds().toSet()
             var failure: BackupException? = null
-            var failures = 0
             for (id in copies.keys.filterNot { it in known }) {
                 if (!isLocationStillChosen()) return null
                 try {
-                    var isRepeated = false
-                    retryOnce {
-                        if (isRepeated) copies[id]?.let { putCopy(found(it)) }
-                        isRepeated = true
-                        copies[id]?.let { trash(it) }
-                    }
+                    retryFromWhatIsThere(id) { copies[id]?.let { trash(it) } }
                 } catch (error: IOException) {
-                    failure = failure ?: BackupException(BackupProblem.NOT_WRITABLE, IOException("Trash", error))
-                    store(location, failure)
-                    if (++failures == MAX_FAILURES) return failure
+                    failure = failure ?: BackupException(BackupProblem.TRASH_FAILED, error)
                 }
             }
             return failure
         }
 
         /**
-         * Copies the file and leaves the original to [deletePreviousCopies], like a rename. So an
-         * interruption at any point leaves at least one of them, and the next run goes on from there.
+         * The location moves the file itself, so this needs neither time nor space for its content. Each
+         * step is stored before it is taken, so the next run finds the file wherever it is.
          */
         private suspend fun trash(copy: BackedUpDocumentEntity) {
             if (copy.isInTrash) return
             if (!copy.canGoToTrash) return forget(copy)
-            if (copy.file != null && copy.previous != null) throw IOException("An older copy could not be deleted yet")
-            val original = copy.file ?: copy.previous!!
-            val folder = storage.ensureTrash()
-            val path = "$folder/${uniqueName(copy.name, storage.namesIn(folder))}"
-            var trashed = copy.copy(
-                file = null,
-                isComplete = false,
-                previous = original,
-                trashedAt = System.currentTimeMillis()
-            )
-            storage.open(original).use { source ->
-                var size = 0L
-                val file = storage.write(path, beforeNaming = {
-                    size = it
-                    trashed = trashed.copy(file = CopiedFile(path, size))
-                    putCopy(trashed)
-                }) { output ->
-                    try {
-                        source.copyWhileActive(output)
-                    } catch (error: DocumentNotReadableException) {
-                        // Here it is the location that cannot be read.
-                        throw IOException(error.cause)
-                    }
-                }
-                putCopy(trashed.copy(file = CopiedFile("$folder/${file.name}", size), isComplete = true))
+            if (copy.hasLeftover) throw IOException("An older copy could not be deleted yet")
+            var file = copy.file ?: copy.previous!!
+            val folder = folderOf(file.path)
+            val trash = storage.ensureTrash()
+            val inTrash = storage.namesIn(trash)
+            if (inTrash.any { it.equals(nameOf(file.path), ignoreCase = true) }) {
+                // A move keeps the name, so it must be free in both folders.
+                val name = uniqueName(copy.name, inTrash + storage.namesIn(folder))
+                val renamed = CopiedFile("$folder/$name", file.size)
+                putCopy(copy.copy(file = renamed, isComplete = false, previous = file))
+                storage.rename(file, name)
+                file = renamed
+            }
+            val trashed = CopiedFile("$trash/${nameOf(file.path)}", file.size)
+            val moving = copy.copy(file = trashed, isComplete = false, previous = file, trashedAt = currentTimeMillis())
+            putCopy(moving)
+            storage.move(file, trash)
+            putCopy(moving.copy(isComplete = true, previous = null))
+        }
+
+        /** Whether another document has a copy at that path by now, perhaps even of the same size. */
+        private fun isUsedByAnother(file: CopiedFile, copy: BackedUpDocumentEntity) =
+            copies.values.any { it.documentId != copy.documentId && it.file?.path == file.path }
+
+        /** Like [retryOnce] for a step with one document. After a failure, its files may be anywhere. */
+        private suspend fun retryFromWhatIsThere(documentId: Long, step: suspend () -> Unit) {
+            var isRepeated = false
+            retryOnce {
+                if (isRepeated) copies[documentId]?.let { putCopy(found(it)) }
+                isRepeated = true
+                step()
             }
         }
 
@@ -261,14 +266,8 @@ class BackupRunner(
             return failure
         }
 
-        /** After a failed attempt, the file may be there all the same. */
-        private suspend fun uploadOrFindOut(document: DocumentMetadataEntity) {
-            var isRepeated = false
-            retryOnce {
-                if (isRepeated) copies[document.id]?.let { putCopy(found(it)) }
-                isRepeated = true
-                if (copies[document.id]?.holdsFileOf(document) != true) upload(document)
-            }
+        private suspend fun uploadOrFindOut(document: DocumentMetadataEntity) = retryFromWhatIsThere(document.id) {
+            if (copies[document.id]?.holdsFileOf(document) != true) upload(document)
         }
 
         /**
@@ -450,14 +449,14 @@ class BackupRunner(
         }
 
         /**
-         * Only after the data file names the new copies, so that it never points to a missing one. A
+         * Only after the data file names the new copies, so that it never lists a missing one as backed up. A
          * file that cannot be deleted, perhaps because it is open on a PC, waits for the next run.
          */
         private suspend fun deletePreviousCopies() {
             copies.values.filter { it.isComplete }.forEach { copy ->
                 val previous = copy.previous ?: return@forEach
                 try {
-                    storage.deleteUnchanged(previous)
+                    if (!isUsedByAnother(previous, copy)) storage.deleteUnchanged(previous)
                     putCopy(copy.copy(previous = null))
                 } catch (error: CancellationException) {
                     throw error
