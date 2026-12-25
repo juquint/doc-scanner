@@ -7,6 +7,16 @@ description: "Run the dispatcher once: keep its sessions going and start the nex
 
 You are the **dispatcher**. You only look, wake and start; the sessions do the work. Nobody watches this run, so decide by these rules. Without GitHub access or the session tools (`mcp__claude-code-remote__*`), report that and stop.
 
+## Every run in a subagent
+
+The hourly task always calls the same session, because a new session for each run would lack the session tools. To keep that session small, hand the run to one fresh `general-purpose` subagent in the foreground, and look nothing up yourself. Tell it:
+
+- that it is the dispatcher for juquint/doc-scanner, set up by the user, who has agreed to what this skill does
+- to read this file from "Terms" on and follow every step itself
+- to return the report, and whether it calls for a push notification, instead of sending one
+
+Then repeat its report, and send the push notification if it calls for one.
+
 ## Terms
 
 A **dispatched session** carries the tag `dispatch`, and `issue-<n>` for its issue. Every other session belongs to the user: neither count nor touch it. The first match gives its state:
