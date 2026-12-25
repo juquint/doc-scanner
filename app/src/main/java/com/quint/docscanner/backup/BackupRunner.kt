@@ -1,7 +1,6 @@
 package com.quint.docscanner.backup
 
 import android.content.Context
-import android.provider.DocumentsContract
 import android.util.Log
 import androidx.core.net.toUri
 import com.quint.docscanner.backup.BackupStorage.Companion.folderOf
@@ -16,6 +15,7 @@ import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.FolderMetadataEntity
 import com.quint.docscanner.data.hasLastingAccess
 import com.quint.docscanner.data.listEntriesIn
+import com.quint.docscanner.data.rootOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -150,10 +150,7 @@ class BackupRunner(context: Context) {
         private fun archiveFolders(colors: List<FolderMetadataEntity>): List<BackupFolder> {
             val colorOf = colors.associate { it.folderName to it.color }
             val listing = try {
-                val treeUri = location.archiveUri.toUri()
-                resolver.listEntriesIn(
-                    DocumentsContract.buildDocumentUriUsingTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri))
-                )
+                resolver.listEntriesIn(rootOf(location.archiveUri.toUri()))
             } catch (error: Exception) {
                 throw BackupException(BackupProblem.ARCHIVE_UNAVAILABLE, error)
             }

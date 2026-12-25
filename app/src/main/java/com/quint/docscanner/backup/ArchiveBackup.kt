@@ -17,6 +17,7 @@ import com.quint.docscanner.data.CopiedFile
 import com.quint.docscanner.data.DocumentMetadataEntity
 import com.quint.docscanner.data.hasLastingAccess
 import com.quint.docscanner.data.listEntriesIn
+import com.quint.docscanner.data.rootOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -117,21 +118,13 @@ class ArchiveBackup(
         val backupId = identity.idFor(archive.toString())
         val data = storage.readData()
         if (data != null && data.backupId != backupId) throw BackupException(BackupProblem.OTHER_BACKUP)
-        // Claims the folder for this phone, and shows right away whether the app can write there.
-        if (data == null) {
-            storage.writeData(BackupData(backupId, emptyList(), emptyList()), Instant.now())
-            try {
-                // The same folder can have several addresses, which cannot be told from the addresses.
-                if (resolver.holdsData(archive, backupId)) {
-                    throw ArchiveException(R.string.cause_backup_overlaps_archive)
-                }
-            } catch (error: Exception) {
-                withContext(NonCancellable) { runCatching { storage.deleteData() } }
-                throw error
-            }
-        }
-
         val current = backupDao.ownLocation(archive.toString(), identity)
+        // The same folder can have several addresses, so comparing them is not enough.
+        if (current?.locationUri != uri.toString() && storage.withProbe { resolver.holds(archive, it) }) {
+            throw ArchiveException(R.string.cause_backup_overlaps_archive)
+        }
+        if (data == null) claim(storage, backupId)
+
         if (current?.locationUri == uri.toString()) {
             // Chosen again to renew an expired access.
             backupDao.putLocation(current.copy(problem = null))
@@ -147,6 +140,16 @@ class ArchiveBackup(
             current?.let { releaseUnlessUsed(it.locationUri.toUri()) }
         }
         scheduler.restart(current?.allowsMobileData ?: false)
+    }
+
+    /** Takes the folder for this phone, which also shows right away whether the app can write there. */
+    private suspend fun claim(storage: BackupStorage, backupId: String) {
+        try {
+            storage.writeData(BackupData(backupId, emptyList(), emptyList()), Instant.now())
+        } catch (error: Exception) {
+            withContext(NonCancellable) { runCatching { storage.deleteData() } }
+            throw error
+        }
     }
 
     /** The data file lists what this phone has put there before. The next run checks each file. */
@@ -169,15 +172,16 @@ class ArchiveBackup(
         releaseUnlessUsed(location.locationUri.toUri())
     }
 
-    override suspend fun allowMobileData(allowed: Boolean) {
-        val archive = archiveRootUri.first()?.toString() ?: return
-        if (backupDao.ownLocation(archive, identity) == null) return
+    override suspend fun allowMobileData(allowed: Boolean) = withContext(Dispatchers.IO) {
+        val archive = archiveRootUri.first()?.toString() ?: return@withContext
+        if (backupDao.ownLocation(archive, identity) == null) return@withContext
         backupDao.setMobileData(archive, allowed)
         scheduler.restart(allowed)
     }
 
-    override suspend fun scheduleRun() {
-        val location = archiveRootUri.first()?.let { backupDao.ownLocation(it.toString(), identity) } ?: return
+    override suspend fun scheduleRun() = withContext(Dispatchers.IO) {
+        val location = archiveRootUri.first()?.let { backupDao.ownLocation(it.toString(), identity) }
+            ?: return@withContext
         scheduler.schedule(location.allowsMobileData)
     }
 
@@ -196,28 +200,26 @@ class ArchiveBackup(
     }
 }
 
-/** Whether the data file just written for [backupId] is somewhere in [archive]. */
-private fun ContentResolver.holdsData(archive: Uri, backupId: String): Boolean {
-    val folders = ArrayDeque(
-        listOf(DocumentsContract.buildDocumentUriUsingTree(archive, DocumentsContract.getTreeDocumentId(archive)))
-    )
+/** Whether a file called [name] is anywhere in [archive]. */
+private fun ContentResolver.holds(archive: Uri, name: String): Boolean {
+    val folders = ArrayDeque(listOf(rootOf(archive)))
     while (folders.isNotEmpty()) {
-        for (entry in listEntriesIn(folders.removeFirst()).entries) {
-            if (entry.isDirectory) {
-                folders += entry.uri
-            } else if (entry.name == BackupData.FILE_NAME) {
-                val content = openInputStream(entry.uri)?.use { it.readBytes().decodeToString() }
-                if (content != null && backupId in content) return true
-            }
+        val listing = try {
+            listEntriesIn(folders.removeFirst())
+        } catch (error: Exception) {
+            throw ArchiveException(UiText(R.string.cause_archive_not_read), error)
         }
+        if (listing.entries.any { it.name == name }) return true
+        if (!listing.isComplete) throw ArchiveException(R.string.cause_archive_not_read)
+        listing.entries.filter { it.isDirectory }.mapTo(folders) { it.uri }
     }
     return false
 }
 
 /**
  * Whether two directories the user has picked are the same, or one lies inside the other, as far as
- * their addresses tell. A location around the archive under another address goes unnoticed. That does
- * no harm to the archive, because the copies end up beside it.
+ * their addresses tell. A location around the archive under another address goes unnoticed. The app
+ * does not show the copies there as documents, because it lists only what is in the archive's folders.
  */
 private fun ContentResolver.overlap(first: Uri, second: Uri): Boolean {
     if (first.authority != second.authority) return false
@@ -231,8 +233,8 @@ private fun ContentResolver.contains(outer: Uri, inner: Uri): Boolean {
     return runCatching {
         DocumentsContract.isChildDocument(
             this,
-            DocumentsContract.buildDocumentUriUsingTree(outer, outerId),
-            DocumentsContract.buildDocumentUriUsingTree(inner, innerId)
+            rootOf(outer),
+            rootOf(inner)
         )
     }.getOrDefault(false)
 }

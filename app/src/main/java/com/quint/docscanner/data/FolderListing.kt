@@ -46,6 +46,10 @@ internal fun ContentResolver.listEntriesIn(folder: Uri): Listing<ListedEntry> {
     }
 }
 
+/** The directory itself, for a [tree] the user has picked. */
+internal fun rootOf(tree: Uri): Uri =
+    DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+
 /** Whether the app may still read and write in [tree], also after a restart. */
 internal fun ContentResolver.hasLastingAccess(tree: Uri) =
     persistedUriPermissions.any { it.uri == tree && it.isReadPermission && it.isWritePermission }

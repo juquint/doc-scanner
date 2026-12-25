@@ -8,6 +8,7 @@ import com.quint.docscanner.data.CopiedFile
 import com.quint.docscanner.data.ListedEntry
 import com.quint.docscanner.data.entryAt
 import com.quint.docscanner.data.listEntriesIn
+import com.quint.docscanner.data.rootOf
 import kotlinx.coroutines.delay
 import org.json.JSONException
 import java.io.FileOutputStream
@@ -15,16 +16,14 @@ import java.io.IOException
 import java.io.OutputStream
 import java.time.DateTimeException
 import java.time.Instant
+import java.util.UUID
 
 /**
  * The files in a backup location. Paths are relative to it: `folder/file`, or a bare name directly in it.
  * An instance lists each folder once, so use a new one for each run.
  */
 internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri) {
-    private val root = DocumentsContract.buildDocumentUriUsingTree(
-        treeUri,
-        DocumentsContract.getTreeDocumentId(treeUri)
-    )
+    private val root = rootOf(treeUri)
     private val listings = mutableMapOf<String, MutableList<ListedEntry>>()
 
     /** Fails if the location cannot be read right now, whatever was listed before. */
@@ -72,7 +71,24 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
         if (written.name != BackupData.FILE_NAME) throw IOException("The data file got another name")
     }
 
-    suspend fun deleteData() = delete(BackupData.FILE_NAME)
+    /** Also deletes an unfinished data file. */
+    suspend fun deleteData() {
+        listings -= ROOT
+        delete(BackupData.FILE_NAME)
+        delete(BackupData.FILE_NAME + UNFINISHED)
+    }
+
+    /** Calls [block] with the unique name of an empty file that is in the location only meanwhile. */
+    suspend fun <T> withProbe(block: suspend (name: String) -> T): T {
+        val name = UUID.randomUUID().toString() + UNFINISHED
+        val probe = create(root, UNFINISHED_MIME_TYPE, name)
+        try {
+            return block(name)
+        } finally {
+            // Left behind, it would do no harm.
+            runCatching { DocumentsContract.deleteDocument(resolver, probe) }
+        }
+    }
 
     /** The name of the folder for [requestedName], which is created if it is missing. */
     suspend fun ensureFolder(requestedName: String): String {

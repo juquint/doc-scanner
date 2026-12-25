@@ -207,6 +207,21 @@ class ArchiveBackupTest {
     }
 
     @Test
+    fun aChangedPdfWhoseCopyIsStillOpen_leavesNothingUnfinished() = runBlocking {
+        backUpEverything()
+        archive.file("Insurance/Car policy.pdf").writeText("%PDF a new version")
+        document("Car policy")
+        location.storage.undeletable += "Insurance/Car policy.pdf"
+        assertFalse(run())
+        assertEquals(ARCHIVED_FILES, location.files())
+        assertEquals(1, status().waitingDocuments)
+
+        location.storage.undeletable.clear()
+        assertTrue(run())
+        assertEquals("%PDF a new version", location.file("Insurance/Car policy.pdf").readText())
+    }
+
+    @Test
     fun aDocumentWithAVeryLongName_isBackedUp() = runBlocking {
         backUpEverything()
         val name = "n".repeat(250)
@@ -374,12 +389,36 @@ class ArchiveBackupTest {
         val authority = "com.quint.docscanner.samefolder"
         SampleArchiveProvider.start(authority, SampleStorage(archive.directory))
 
-        assertRefused(DocumentsContract.buildTreeDocumentUri(authority, SampleArchiveProvider.ROOT_ID))
+        repeat(2) { assertRefused(DocumentsContract.buildTreeDocumentUri(authority, SampleArchiveProvider.ROOT_ID)) }
         assertRefused(DocumentsContract.buildTreeDocumentUri(authority, "Insurance"))
 
         val files = archive.directory.walkTopDown().filter { it.isFile }
             .map { it.relativeTo(archive.directory).invariantSeparatorsPath }.toSet()
         assertEquals(ARCHIVED_FILES, files)
+    }
+
+    @Test
+    fun anArchiveThatHoldsAnOldBackup_canBeBackedUpElsewhere() = runBlocking {
+        backUpEverything()
+        backup.removeLocation()
+        // As the user may do to restore documents by hand.
+        location.directory.copyRecursively(archive.file("Restored"))
+        location.directory.listFiles().orEmpty().forEach { it.deleteRecursively() }
+
+        backup.chooseLocation(location.uri)
+
+        assertTrue(run())
+    }
+
+    @Test
+    fun aLocationWhereNothingCanBeWritten_isRefusedEveryTime() = runBlocking {
+        location.storage.losesWrites = true
+
+        repeat(2) {
+            assertTrue(runCatching { backup.chooseLocation(location.uri) }.isFailure)
+            assertNull(backup.status.first())
+        }
+        assertEquals(emptySet<String>(), location.files())
     }
 
     @Test
