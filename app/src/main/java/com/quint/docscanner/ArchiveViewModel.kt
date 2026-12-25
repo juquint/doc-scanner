@@ -29,6 +29,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -92,6 +94,12 @@ class ArchiveViewModel(
 
     private var recognition: Job? = null
 
+    /**
+     * Held by each load, and by each change together with its reload. A load deletes the details of
+     * every document it has not listed, so nothing may be saved or renamed while it runs.
+     */
+    private val archiveAccess = Mutex()
+
     init {
         viewModelScope.launch {
             // Scanning works without them, so a failure is not worth a message.
@@ -106,7 +114,7 @@ class ArchiveViewModel(
                 } else {
                     // Adopt the persisted selection before querying the provider. If the provider
                     // later fails, the UI can show that error instead of returning to setup.
-                    uiState = uiState.copy(rootUri = rootUri)
+                    uiState = uiState.withRoot(rootUri)
                     loadArchive(rootUri)
                 }
             }
@@ -115,13 +123,11 @@ class ArchiveViewModel(
 
     fun selectArchiveRoot(uri: Uri) {
         viewModelScope.launch {
-            runOperation(R.string.failed_select_archive) {
-                repository.selectArchiveRoot(uri)
-                // Selecting the same URI does not make DataStore emit again. This explicit reload
-                // is also what makes reconnecting an expired Android folder grant work.
-                uiState = uiState.copy(rootUri = uri, archiveLoadFailed = false)
-            }
-            loadArchive(uri)
+            val isSameArchive = uri == uiState.rootUri
+            runOperation(R.string.failed_select_archive) { repository.selectArchiveRoot(uri) }
+            // DataStore emits another URI, which loads it, but not the same one again. This explicit
+            // reload is what makes reconnecting an expired Android folder grant work.
+            if (isSameArchive) loadArchive(uri)
         }
     }
 
@@ -141,15 +147,10 @@ class ArchiveViewModel(
     }
 
     fun selectFolder(folder: ArchiveFolder) {
-        val rootUri = uiState.rootUri ?: return
-        viewModelScope.launch {
-            runOperation(R.string.failed_open_folder) {
-                uiState = uiState.copy(
-                    selectedFolder = folder,
-                    searchFilter = uiState.searchFilter.copy(folderName = folder.name)
-                )
-            }
-        }
+        uiState = uiState.copy(
+            selectedFolder = folder,
+            searchFilter = uiState.searchFilter.copy(folderName = folder.name)
+        )
     }
 
     fun updateFolderColor(folder: ArchiveFolder, color: FolderColor) {
@@ -387,13 +388,19 @@ class ArchiveViewModel(
         uiState = uiState.copy(message = null)
     }
 
-    private suspend fun loadArchive(rootUri: Uri) {
+    /** The selected folder and the folder filter belong to one archive, so another starts without them. */
+    private fun ArchiveUiState.withRoot(uri: Uri) = if (uri == rootUri) this else copy(
+        rootUri = uri,
+        selectedFolder = null,
+        searchFilter = searchFilter.copy(folderName = null)
+    )
+
+    private suspend fun loadArchive(rootUri: Uri) = archiveAccess.withLock {
         uiState = uiState.copy(isLoading = true, message = null, archiveLoadFailed = false)
         try {
             val archive = readArchive(rootUri)
             // Read the state only now: a scan may have returned while the archive was loading.
             uiState = uiState.withArchive(archive).copy(
-                rootUri = rootUri,
                 documentBeingRenamed = null,
                 documentBeingEdited = null,
                 documentPendingDeletion = null,
@@ -406,7 +413,7 @@ class ArchiveViewModel(
         }
     }
 
-    private suspend fun runOperation(@StringRes whatFailed: Int, block: suspend () -> Unit) {
+    private suspend fun runOperation(@StringRes whatFailed: Int, block: suspend () -> Unit) = archiveAccess.withLock {
         uiState = uiState.copy(isLoading = true, message = null)
         try {
             block()

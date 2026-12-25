@@ -145,7 +145,6 @@
     <string name="failed_select_archive">Could not select archive</string>
     <string name="failed_open_archive">Could not open archive</string>
     <string name="failed_create_folder">Could not create folder</string>
-    <string name="failed_open_folder">Could not open folder</string>
     <string name="failed_change_folder_color">Could not change folder color</string>
     <string name="failed_save_document">Could not save document</string>
     <string name="failed_rename_document">Could not rename document</string>

@@ -140,7 +140,6 @@
     <string name="failed_select_archive">Das Archiv konnte nicht ausgewählt werden</string>
     <string name="failed_open_archive">Das Archiv konnte nicht geöffnet werden</string>
     <string name="failed_create_folder">Der Ordner konnte nicht erstellt werden</string>
-    <string name="failed_open_folder">Der Ordner konnte nicht geöffnet werden</string>
     <string name="failed_change_folder_color">Die Ordnerfarbe konnte nicht geändert werden</string>
     <string name="failed_save_document">Das Dokument konnte nicht gespeichert werden</string>
     <string name="failed_rename_document">Das Dokument konnte nicht umbenannt werden</string>
