@@ -1,0 +1,26 @@
+package com.quint.docscanner.backup
+
+import android.content.Context
+import java.io.File
+import java.util.UUID
+
+/**
+ * Tells this phone's backups from those of other phones. The phone's part is kept where Android never
+ * transfers it to a new phone, which would otherwise take the old one's backup for its own.
+ */
+class BackupIdentity(context: Context) {
+    private val file = File(context.noBackupFilesDir, "backup-phone-id")
+
+    /** Always the same for one archive on one phone, so that a backup location can be chosen again. */
+    fun idFor(archiveUri: String): String =
+        UUID.nameUUIDFromBytes("${phoneId()} $archiveUri".toByteArray()).toString()
+
+    private fun phoneId(): String = synchronized(LOCK) {
+        if (!file.exists()) file.writeText(UUID.randomUUID().toString())
+        file.readText()
+    }
+
+    private companion object {
+        val LOCK = Any()
+    }
+}

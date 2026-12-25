@@ -1,6 +1,7 @@
 package com.quint.docscanner.data
 
 import android.content.ContentResolver
+import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
@@ -12,7 +13,9 @@ internal data class ListedEntry(
     val name: String,
     val mimeType: String,
     /** Null if the storage provider does not know it. */
-    val lastModified: Long?
+    val lastModified: Long?,
+    /** Null if the storage provider does not know it. */
+    val size: Long?
 ) {
     val isDirectory get() = mimeType == Document.MIME_TYPE_DIR
 }
@@ -35,20 +38,7 @@ internal fun ContentResolver.listEntriesIn(folder: Uri): Listing<ListedEntry> {
         cursor.extras?.getString(DocumentsContract.EXTRA_ERROR)?.let { throw IOException(it) }
         val entries = buildList {
             while (cursor.moveToNext()) {
-                val id = cursor.getString(0)
-                val name = cursor.getString(1)
-                val mimeType = cursor.getString(2)
-                if (id == null || name == null || mimeType == null) {
-                    throw IOException("The storage provider returned an incomplete entry")
-                }
-                add(
-                    ListedEntry(
-                        uri = DocumentsContract.buildDocumentUriUsingTree(folder, id),
-                        name = name,
-                        mimeType = mimeType,
-                        lastModified = cursor.getLong(3).takeIf { it > 0L }
-                    )
-                )
+                add(cursor.readEntry(folder))
             }
         }
         val isLoading = cursor.extras?.getBoolean(DocumentsContract.EXTRA_LOADING) == true
@@ -56,9 +46,37 @@ internal fun ContentResolver.listEntriesIn(folder: Uri): Listing<ListedEntry> {
     }
 }
 
+/** Asks about just [document], which is in a tree the user has picked. */
+internal fun ContentResolver.entryAt(document: Uri): ListedEntry {
+    val cursor = query(document, LISTED_COLUMNS, null, null, null)
+        ?: throw IOException("The storage provider returned nothing about the document")
+    return cursor.use {
+        if (!cursor.moveToFirst()) throw IOException("The storage provider does not know the document")
+        cursor.readEntry(document)
+    }
+}
+
+/** [tree] is any document of the same tree. */
+private fun Cursor.readEntry(tree: Uri): ListedEntry {
+    val id = getString(0)
+    val name = getString(1)
+    val mimeType = getString(2)
+    if (id == null || name == null || mimeType == null) {
+        throw IOException("The storage provider returned an incomplete entry")
+    }
+    return ListedEntry(
+        uri = DocumentsContract.buildDocumentUriUsingTree(tree, id),
+        name = name,
+        mimeType = mimeType,
+        lastModified = getLong(3).takeIf { it > 0L },
+        size = if (isNull(4)) null else getLong(4)
+    )
+}
+
 private val LISTED_COLUMNS = arrayOf(
     Document.COLUMN_DOCUMENT_ID,
     Document.COLUMN_DISPLAY_NAME,
     Document.COLUMN_MIME_TYPE,
-    Document.COLUMN_LAST_MODIFIED
+    Document.COLUMN_LAST_MODIFIED,
+    Document.COLUMN_SIZE
 )

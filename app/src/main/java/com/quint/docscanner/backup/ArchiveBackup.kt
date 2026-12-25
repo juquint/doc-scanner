@@ -1,0 +1,197 @@
+package com.quint.docscanner.backup
+
+import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.core.net.toUri
+import com.quint.docscanner.R
+import com.quint.docscanner.data.ArchiveDatabase
+import com.quint.docscanner.data.ArchiveException
+import com.quint.docscanner.data.ArchiveRepository
+import com.quint.docscanner.data.BackedUpDocumentEntity
+import com.quint.docscanner.data.BackupLocationEntity
+import com.quint.docscanner.data.DocumentMetadataEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.withContext
+import java.time.Instant
+
+/** The backup of the current archive, as the user sees it. */
+data class BackupStatus(
+    val locationName: String?,
+    val allowsMobileData: Boolean,
+    val lastSuccessAt: Long?,
+    val problem: BackupProblem?,
+    /** What the backup location does not have yet. */
+    val outstanding: Set<OutstandingChange>
+) {
+    val waitingDocuments: Int get() = outstanding.count { it.documentId != null }
+}
+
+/** A document, or the folders if [documentId] is null, in a [version] that is not backed up. */
+data class OutstandingChange(val documentId: Long?, val version: Any)
+
+interface BackupControl {
+    /** Null while the current archive has no backup location. */
+    val status: Flow<BackupStatus?>
+
+    /** Fails with an [ArchiveException] if [uri] is not suitable, and then changes nothing. */
+    suspend fun chooseLocation(uri: Uri)
+
+    /** What is already in the location stays there. */
+    suspend fun removeLocation()
+    suspend fun allowMobileData(allowed: Boolean)
+
+    /** Called when something new is [BackupStatus.outstanding]. */
+    suspend fun scheduleRun()
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ArchiveBackup(
+    context: Context,
+    private val scheduler: BackupScheduler = WorkManagerBackupScheduler(context.applicationContext)
+) : BackupControl {
+    private val appContext = context.applicationContext
+    private val resolver = appContext.contentResolver
+    private val database = ArchiveDatabase.getInstance(appContext)
+    private val backupDao = database.backupDao()
+    private val identity = BackupIdentity(appContext)
+    private val archiveRootUri = ArchiveRepository(appContext).archiveRootUri
+
+    override val status: Flow<BackupStatus?> = archiveRootUri.flatMapLatest { archive ->
+        if (archive == null) return@flatMapLatest flowOf(null)
+        backupDao.observeLocation(archive.toString()).flatMapLatest { location ->
+            if (location == null) flowOf(null) else observe(location)
+        }
+    }
+
+    private fun observe(location: BackupLocationEntity): Flow<BackupStatus> = combine(
+        database.documentMetadataDao().observeArchive(location.archiveUri),
+        backupDao.observeDocuments(location.locationUri),
+        database.folderMetadataDao().observeArchive(location.archiveUri)
+    ) { documents, copies, folders ->
+        val copyOf = copies.associateBy { it.documentId }
+        val waiting = documents.filterNot { copyOf[it.id]?.isUpToDateWith(it) == true }
+            .map { OutstandingChange(it.id, it.version()) }
+        val colors = folders.signature()
+        BackupStatus(
+            locationName = location.name,
+            allowsMobileData = location.allowsMobileData,
+            lastSuccessAt = location.lastSuccessAt,
+            problem = BackupProblem.entries.find { it.name == location.problem },
+            outstanding = waiting.toSet() +
+                setOfNotNull(OutstandingChange(null, colors).takeIf { colors != location.savedFolderColors })
+        )
+    }
+
+    private fun DocumentMetadataEntity.version() = listOf(folderName, name, updatedAt, fileLastModifiedAt)
+
+    override suspend fun chooseLocation(uri: Uri) = withContext(Dispatchers.IO) {
+        val archive = archiveRootUri.first() ?: throw ArchiveException(R.string.cause_no_archive)
+        if (resolver.overlap(archive, uri)) throw ArchiveException(R.string.cause_backup_overlaps_archive)
+        val hadAccess = resolver.hasLastingAccess(uri)
+        resolver.takePersistableUriPermission(uri, ACCESS)
+        try {
+            adopt(archive, uri)
+        } catch (error: Exception) {
+            if (!hadAccess) release(uri)
+            throw (error as? BackupException)?.let { ArchiveException(it.problem.text, it) } ?: error
+        }
+    }
+
+    private suspend fun adopt(archive: Uri, uri: Uri) {
+        val storage = BackupStorage(resolver, uri)
+        val backupId = identity.idFor(archive.toString())
+        val data = storage.readData()
+        if (data != null && data.backupId != backupId) throw BackupException(BackupProblem.OTHER_BACKUP)
+        // Claims the folder for this phone, and shows right away whether the app can write there.
+        if (data == null) storage.writeData(BackupData(backupId, emptyList(), emptyList()), Instant.now())
+
+        val current = backupDao.location(archive.toString())
+        if (current?.locationUri == uri.toString()) {
+            // Chosen again to renew an expired access.
+            backupDao.putLocation(current.copy(problem = null))
+        } else {
+            val location = BackupLocationEntity(
+                archiveUri = archive.toString(),
+                locationUri = uri.toString(),
+                name = storage.rootName(),
+                allowsMobileData = current?.allowsMobileData ?: false
+            )
+            backupDao.startLocation(location, data?.documents.orEmpty().map { it.asCopyIn(uri) })
+            current?.let { releaseUnlessUsed(it.locationUri.toUri()) }
+        }
+        scheduler.restart(current?.allowsMobileData ?: false)
+    }
+
+    /** The data file lists what this phone has put there before. The next run checks the files. */
+    private fun BackupDocument.asCopyIn(location: Uri) = BackedUpDocumentEntity(
+        locationUri = location.toString(),
+        documentId = id,
+        folderName = folder,
+        name = name,
+        sourceModifiedAt = fileModifiedAt,
+        path = path,
+        size = size,
+        isComplete = true
+    )
+
+    override suspend fun removeLocation() = withContext(Dispatchers.IO) {
+        val archive = archiveRootUri.first()?.toString() ?: return@withContext
+        val location = backupDao.location(archive) ?: return@withContext
+        scheduler.cancel()
+        backupDao.removeLocation(archive)
+        releaseUnlessUsed(location.locationUri.toUri())
+    }
+
+    override suspend fun allowMobileData(allowed: Boolean) {
+        val archive = archiveRootUri.first()?.toString() ?: return
+        backupDao.setMobileData(archive, allowed)
+        scheduler.restart(allowed)
+    }
+
+    override suspend fun scheduleRun() {
+        val location = archiveRootUri.first()?.let { backupDao.location(it.toString()) } ?: return
+        scheduler.schedule(location.allowsMobileData)
+    }
+
+    private suspend fun releaseUnlessUsed(uri: Uri) {
+        if (backupDao.allLocations().none { it.locationUri == uri.toString() }) release(uri)
+    }
+
+    private suspend fun release(uri: Uri) {
+        if (uri == archiveRootUri.first()) return
+        // It fails if Android has already withdrawn the access.
+        runCatching { resolver.releasePersistableUriPermission(uri, ACCESS) }
+    }
+
+    private companion object {
+        const val ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+    }
+}
+
+/** Whether two directories the user has picked are the same, or one lies inside the other. */
+private fun ContentResolver.overlap(first: Uri, second: Uri): Boolean {
+    if (first.authority != second.authority) return false
+    return contains(first, second) || contains(second, first)
+}
+
+private fun ContentResolver.contains(outer: Uri, inner: Uri): Boolean {
+    val outerId = DocumentsContract.getTreeDocumentId(outer)
+    val innerId = DocumentsContract.getTreeDocumentId(inner)
+    if (innerId == outerId || innerId.startsWith("${outerId.trimEnd('/')}/")) return true
+    return runCatching {
+        DocumentsContract.isChildDocument(
+            this,
+            DocumentsContract.buildDocumentUriUsingTree(outer, outerId),
+            DocumentsContract.buildDocumentUriUsingTree(inner, innerId)
+        )
+    }.getOrDefault(false)
+}

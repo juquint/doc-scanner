@@ -12,6 +12,7 @@ import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract.Document
 import android.provider.DocumentsProvider
+import org.robolectric.Robolectric
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.concurrent.CountDownLatch
@@ -25,10 +26,11 @@ import java.util.concurrent.TimeUnit
  * rejects. This wrapper translates that one call and forwards the rest.
  */
 class SampleArchiveProvider : ContentProvider() {
-    private val documents = DirectoryDocumentsProvider()
+    private lateinit var documents: DocumentsProvider
 
     override fun attachInfo(context: Context?, info: ProviderInfo?) {
         super.attachInfo(context, info)
+        documents = DirectoryDocumentsProvider(storages.getValue(info!!.authority))
         documents.attachInfo(context, info)
     }
 
@@ -59,41 +61,70 @@ class SampleArchiveProvider : ContentProvider() {
     companion object {
         const val AUTHORITY = "com.quint.docscanner.samplearchive"
         const val ROOT_ID = "root"
-        lateinit var directory: File
-
-        /** Ids of folders whose content cannot be listed. The folders themselves can be queried. */
-        val unlistable = mutableSetOf<String>()
-
-        /** Ids of folders whose listing stops after one entry, with the extras that say why. */
-        val listedInPart = mutableMapOf<String, Bundle>()
-
-        /** The folder whose listing waits for [listingGate], if any. */
-        @Volatile
-        var slowFolder: String? = null
-
-        @Volatile
-        var listingGate = CountDownLatch(0)
-
-        /** Whether a listing has reached [listingGate]. */
-        @Volatile
-        var isListingWaiting = false
-
-        /** Ids of folders and documents that cannot be queried one by one. */
-        val unqueryable = mutableSetOf<String>()
-
-        /**
-         * Whether a new folder may be called like one that exists. Android lets a provider alter the
-         * name to avoid that, but does not require it.
-         */
-        var allowsDuplicateNames = false
+        private val storages = mutableMapOf<String, SampleStorage>()
 
         /** Ends the name on disk of such a second folder, which a directory cannot hold otherwise. */
         const val DUPLICATE_SUFFIX = "~2"
+
+        /** Serves [storage] under [authority] until the test ends. */
+        fun start(authority: String, storage: SampleStorage) {
+            storages[authority] = storage
+            Robolectric.buildContentProvider(SampleArchiveProvider::class.java).create(
+                ProviderInfo().apply {
+                    this.authority = authority
+                    exported = true
+                    grantUriPermissions = true
+                    readPermission = "android.permission.MANAGE_DOCUMENTS"
+                    writePermission = readPermission
+                }
+            )
+        }
     }
 }
 
-private class DirectoryDocumentsProvider : DocumentsProvider() {
-    private val directory get() = SampleArchiveProvider.directory
+/** What a [SampleArchiveProvider] serves, and how it misbehaves. */
+class SampleStorage(val directory: File) {
+    /** Whether every access fails, as when a network drive is gone. */
+    @Volatile
+    var isUnreachable = false
+
+    /** Whether what is written gets lost without an error. */
+    @Volatile
+    var losesWrites = false
+
+    /** How often a file was opened for writing. */
+    @Volatile
+    var writes = 0
+
+    /** Ids of folders whose content cannot be listed. The folders themselves can be queried. */
+    val unlistable = mutableSetOf<String>()
+
+    /** Ids of folders whose listing stops after one entry, with the extras that say why. */
+    val listedInPart = mutableMapOf<String, Bundle>()
+
+    /** The folder whose listing waits for [listingGate], if any. */
+    @Volatile
+    var slowFolder: String? = null
+
+    @Volatile
+    var listingGate = CountDownLatch(0)
+
+    /** Whether a listing has reached [listingGate]. */
+    @Volatile
+    var isListingWaiting = false
+
+    /** Ids of folders and documents that cannot be queried one by one. */
+    val unqueryable = mutableSetOf<String>()
+
+    /**
+     * Whether a new folder may be called like one that exists. Android lets a provider alter the
+     * name to avoid that, but does not require it.
+     */
+    var allowsDuplicateNames = false
+}
+
+private class DirectoryDocumentsProvider(private val storage: SampleStorage) : DocumentsProvider() {
+    private val directory get() = storage.directory
 
     override fun onCreate() = true
 
@@ -101,7 +132,7 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
 
     override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor =
         MatrixCursor(projection ?: COLUMNS).apply {
-            failIf(documentId in SampleArchiveProvider.unqueryable)
+            failIf(documentId in storage.unqueryable)
             addDocument(existing(documentId))
         }
 
@@ -110,12 +141,12 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         projection: Array<out String>?,
         sortOrder: String?
     ): Cursor = MatrixCursor(projection ?: COLUMNS).apply {
-        if (parentDocumentId == SampleArchiveProvider.slowFolder) {
-            SampleArchiveProvider.isListingWaiting = true
-            failIf(!SampleArchiveProvider.listingGate.await(30, TimeUnit.SECONDS))
+        if (parentDocumentId == storage.slowFolder) {
+            storage.isListingWaiting = true
+            failIf(!storage.listingGate.await(30, TimeUnit.SECONDS))
         }
-        failIf(parentDocumentId in SampleArchiveProvider.unlistable)
-        val whyInPart = SampleArchiveProvider.listedInPart[parentDocumentId]
+        failIf(parentDocumentId in storage.unlistable)
+        val whyInPart = storage.listedInPart[parentDocumentId]
         whyInPart?.let { extras = it }
         existing(parentDocumentId).listFiles().orEmpty().sortedDescending()
             .take(if (whyInPart != null) 1 else Int.MAX_VALUE)
@@ -126,8 +157,13 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         documentId: String,
         mode: String,
         signal: CancellationSignal?
-    ): ParcelFileDescriptor =
-        ParcelFileDescriptor.open(existing(documentId), ParcelFileDescriptor.parseMode(mode))
+    ): ParcelFileDescriptor {
+        val file = existing(documentId)
+        val isWrite = 'w' in mode
+        if (isWrite) storage.writes++
+        val target = if (isWrite && storage.losesWrites) File("/dev/null") else file
+        return ParcelFileDescriptor.open(target, ParcelFileDescriptor.parseMode(mode))
+    }
 
     override fun createDocument(
         parentDocumentId: String,
@@ -137,7 +173,7 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         // Android's own storage provider replaces such characters too.
         val requested = File(existing(parentDocumentId), displayName.replace(':', '_'))
         val created =
-            if (SampleArchiveProvider.allowsDuplicateNames && requested.isDirectory) {
+            if (storage.allowsDuplicateNames && requested.isDirectory) {
                 File(requested.path + SampleArchiveProvider.DUPLICATE_SUFFIX)
             } else {
                 requested
@@ -159,7 +195,8 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
         check(existing(documentId).deleteRecursively()) { "Could not delete $documentId" }
     }
 
-    override fun isChildDocument(parentDocumentId: String, documentId: String) = true
+    override fun isChildDocument(parentDocumentId: String, documentId: String) =
+        parentDocumentId == SampleArchiveProvider.ROOT_ID || documentId.startsWith("$parentDocumentId/")
 
     /** [DocumentsProvider] turns this into a query without a result, as for any missing file. */
     private fun failIf(unreadable: Boolean) {
@@ -167,6 +204,7 @@ private class DirectoryDocumentsProvider : DocumentsProvider() {
     }
 
     private fun existing(documentId: String): File {
+        failIf(storage.isUnreachable)
         val file =
             if (documentId == SampleArchiveProvider.ROOT_ID) directory
             else File(directory, documentId)

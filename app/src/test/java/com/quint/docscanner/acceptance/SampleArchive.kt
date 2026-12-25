@@ -1,16 +1,15 @@
 package com.quint.docscanner.acceptance
 
-import android.content.pm.ProviderInfo
 import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
 import androidx.test.core.app.ApplicationProvider
+import com.quint.docscanner.backup.BackupData
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.DocumentMetadataEntity
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.FolderMetadataEntity
 import kotlinx.coroutines.runBlocking
-import org.robolectric.Robolectric
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
@@ -24,19 +23,10 @@ class SampleArchive(parent: File) {
         SampleArchiveProvider.ROOT_ID
     )
 
+    private val storage = SampleStorage(directory)
+
     init {
-        SampleArchiveProvider.directory = directory
-        SampleArchiveProvider.allowsDuplicateNames = false
-        makeReadable()
-        Robolectric.buildContentProvider(SampleArchiveProvider::class.java).create(
-            ProviderInfo().apply {
-                authority = SampleArchiveProvider.AUTHORITY
-                exported = true
-                grantUriPermissions = true
-                readPermission = "android.permission.MANAGE_DOCUMENTS"
-                writePermission = readPermission
-            }
-        )
+        SampleArchiveProvider.start(SampleArchiveProvider.AUTHORITY, storage)
         runBlocking { FOLDERS.forEach { addFolder(it) } }
     }
 
@@ -44,39 +34,39 @@ class SampleArchive(parent: File) {
 
     /** From now on the storage provider fails to list the content of [folder], or of the archive. */
     fun makeUnlistable(folder: String = SampleArchiveProvider.ROOT_ID) {
-        SampleArchiveProvider.unlistable += folder
+        storage.unlistable += folder
     }
 
     /** From now on the storage provider lists one document of [folder] and an error. */
     fun makeListedInPart(folder: String) {
-        SampleArchiveProvider.listedInPart[folder] =
+        storage.listedInPart[folder] =
             Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, "Connection lost") }
     }
 
     /** From now on the storage provider lists one entry of [folder] or the archive and is still loading. */
     fun makeStillLoading(folder: String = SampleArchiveProvider.ROOT_ID) {
-        SampleArchiveProvider.listedInPart[folder] =
+        storage.listedInPart[folder] =
             Bundle().apply { putBoolean(DocumentsContract.EXTRA_LOADING, true) }
     }
 
     /** From now on the storage provider fails when asked about just the folder or document at [path]. */
     fun makeUnqueryable(path: String) {
-        SampleArchiveProvider.unqueryable += path
+        storage.unqueryable += path
     }
 
     /** From now on listing [folder] or the archive waits until [makeReadable], and fails after 30 seconds. */
     fun makeSlow(folder: String = SampleArchiveProvider.ROOT_ID) {
-        SampleArchiveProvider.isListingWaiting = false
-        SampleArchiveProvider.listingGate = CountDownLatch(1)
-        SampleArchiveProvider.slowFolder = folder
+        storage.isListingWaiting = false
+        storage.listingGate = CountDownLatch(1)
+        storage.slowFolder = folder
     }
 
     /** Whether the app is waiting for the listing that [makeSlow] holds back. */
-    fun isListingWaiting() = SampleArchiveProvider.isListingWaiting
+    fun isListingWaiting() = storage.isListingWaiting
 
     /** From now on a folder created with the name of an existing one becomes a second one with that name. */
     fun allowDuplicateNames() {
-        SampleArchiveProvider.allowsDuplicateNames = true
+        storage.allowsDuplicateNames = true
     }
 
     /** Deletes the second folder called [name], as the user can outside the app. */
@@ -85,12 +75,12 @@ class SampleArchive(parent: File) {
     }
 
     fun makeReadable() {
-        SampleArchiveProvider.slowFolder = null
-        SampleArchiveProvider.isListingWaiting = false
-        SampleArchiveProvider.unlistable.clear()
-        SampleArchiveProvider.listedInPart.clear()
-        SampleArchiveProvider.unqueryable.clear()
-        SampleArchiveProvider.listingGate.countDown()
+        storage.slowFolder = null
+        storage.isListingWaiting = false
+        storage.unlistable.clear()
+        storage.listedInPart.clear()
+        storage.unqueryable.clear()
+        storage.listingGate.countDown()
     }
 
     fun fileNames(folder: String): Set<String> = file(folder).list().orEmpty().toSet()
@@ -159,6 +149,30 @@ class SampleArchive(parent: File) {
             ),
             SampleFolder("Receipts", FolderColor.YELLOW)
         )
+    }
+}
+
+/** An empty folder on a stand-in for the network drive that the archive is backed up to. */
+class SampleBackupLocation(parent: File) {
+    val directory = File(parent, "Backup of my phone").apply { mkdirs() }
+    val uri: Uri = DocumentsContract.buildTreeDocumentUri(AUTHORITY, SampleArchiveProvider.ROOT_ID)
+    val storage = SampleStorage(directory)
+
+    init {
+        SampleArchiveProvider.start(AUTHORITY, storage)
+    }
+
+    fun file(path: String) = File(directory, path)
+
+    /** Paths of all files, without the data file. */
+    fun files(): Set<String> = directory.walkTopDown().filter { it.isFile }
+        .map { it.relativeTo(directory).invariantSeparatorsPath }
+        .filter { it != BackupData.FILE_NAME }.toSet()
+
+    fun data(): BackupData = BackupData.fromJson(file(BackupData.FILE_NAME).readText())
+
+    private companion object {
+        const val AUTHORITY = "com.quint.docscanner.samplebackup"
     }
 }
 

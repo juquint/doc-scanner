@@ -12,15 +12,18 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DocumentMetadataEntity::class,
         FolderMetadataEntity::class,
         LearnedSenderEntity::class,
-        LearnedSenderMarkEntity::class
+        LearnedSenderMarkEntity::class,
+        BackupLocationEntity::class,
+        BackedUpDocumentEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class ArchiveDatabase : RoomDatabase() {
     abstract fun documentMetadataDao(): DocumentMetadataDao
     abstract fun folderMetadataDao(): FolderMetadataDao
     abstract fun learnedSenderDao(): LearnedSenderDao
+    abstract fun backupDao(): BackupDao
 
     companion object {
         @Volatile
@@ -31,7 +34,7 @@ abstract class ArchiveDatabase : RoomDatabase() {
                 context.applicationContext,
                 ArchiveDatabase::class.java,
                 "archive_metadata.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
                 .also { instance = it }
         }
@@ -88,6 +91,36 @@ abstract class ArchiveDatabase : RoomDatabase() {
                         "PRIMARY KEY(senderId, type, value), " +
                         "FOREIGN KEY(senderId) REFERENCES learned_sender(id) " +
                         "ON UPDATE NO ACTION ON DELETE CASCADE)"
+                )
+            }
+        }
+
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS backup_location (" +
+                        "archiveUri TEXT NOT NULL, " +
+                        "locationUri TEXT NOT NULL, " +
+                        "name TEXT, " +
+                        "allowsMobileData INTEGER NOT NULL, " +
+                        "lastSuccessAt INTEGER, " +
+                        "problem TEXT, " +
+                        "savedFolderColors TEXT, " +
+                        "PRIMARY KEY(archiveUri))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS backed_up_document (" +
+                        "locationUri TEXT NOT NULL, " +
+                        "documentId INTEGER NOT NULL, " +
+                        "folderName TEXT NOT NULL, " +
+                        "name TEXT NOT NULL, " +
+                        "sourceModifiedAt INTEGER, " +
+                        "path TEXT NOT NULL, " +
+                        "size INTEGER NOT NULL, " +
+                        "isComplete INTEGER NOT NULL, " +
+                        "previousPath TEXT, " +
+                        "savedDetailsAt INTEGER, " +
+                        "PRIMARY KEY(locationUri, documentId))"
                 )
             }
         }

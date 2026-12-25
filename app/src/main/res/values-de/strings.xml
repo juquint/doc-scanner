@@ -37,6 +37,29 @@
     <string name="learned_sender_delete">Gelernten Absender %1$s löschen</string>
     <string name="learned_sender_delete_title">Gelernten Absender löschen?</string>
     <string name="learned_sender_delete_text">Die App vergisst „%1$s“ und alles, woran sie diesen Absender erkennt. Deine Dokumente bleiben, wie sie sind.</string>
+    <string name="backup">Backup</string>
+    <string name="backup_none">Dein Archiv liegt nur auf diesem Handy. Wähle einen zweiten Ort, dann kopiert die App jedes Dokument im Hintergrund dorthin.</string>
+    <string name="backup_not_encrypted">Die Kopien sind nicht verschlüsselt. Wer Zugriff auf den Ort hat, kann sie lesen.</string>
+    <string name="backup_choose">Backup-Ort auswählen</string>
+    <string name="backup_change">Ändern</string>
+    <string name="backup_remove">Entfernen</string>
+    <string name="backup_checking">Backup-Ort wird geprüft…</string>
+    <string name="backup_unnamed">Backup-Ort</string>
+    <string name="backup_last_success">Letztes erfolgreiches Backup: %1$s</string>
+    <string name="backup_never">noch keins</string>
+    <string name="backup_waiting_none">Keine Dokumente warten</string>
+    <string name="backup_waiting_one">%1$s Dokument wartet</string>
+    <string name="backup_waiting_other">%1$s Dokumente warten</string>
+    <string name="backup_mobile_data">Auch mobile Daten nutzen</string>
+    <string name="backup_mobile_data_text">Sonst nur im WLAN</string>
+    <string name="backup_remove_title">Backup-Ort entfernen?</string>
+    <string name="backup_remove_text">Neue Dokumente werden dann nicht mehr gesichert. Die Kopien, die schon dort liegen, bleiben.</string>
+    <string name="backup_problem_not_reachable">Der Backup-Ort ist gerade nicht erreichbar. Die App versucht es weiter.</string>
+    <string name="backup_problem_access_lost">Android erlaubt den Zugriff auf den Backup-Ort nicht mehr. Wähle denselben Ordner noch einmal aus.</string>
+    <string name="backup_problem_other_backup">Dieser Ordner enthält schon das Backup eines anderen Handys oder Archivs. Wähle einen anderen Ordner.</string>
+    <string name="backup_problem_data_not_readable">Die Datei docscanner-backup.json am Backup-Ort ist beschädigt oder stammt von einer neueren Version der App.</string>
+    <string name="backup_problem_archive_unavailable">Das Archiv ist gerade nicht lesbar. Die App versucht es weiter.</string>
+    <string name="backup_problem_documents_failed">Einige Dokumente konnten nicht gesichert werden. Die App versucht es weiter.</string>
     <string name="version">Version %1$s</string>
 
     <!-- Searching and sorting -->
@@ -127,6 +150,8 @@
     <string name="document_renamed">Dokument umbenannt in %1$s</string>
     <string name="document_deleted">Dokument gelöscht</string>
     <string name="details_updated">Dokumentdetails geändert</string>
+    <string name="backup_location_set">Backup-Ort eingerichtet. Das Backup läuft im Hintergrund</string>
+    <string name="backup_location_removed">Backup-Ort entfernt</string>
     <string name="scan_cancelled">Scan abgebrochen</string>
     <string name="scanner_opening">Scanner wird geöffnet …</string>
     <string name="scan_needs_folder">Erstelle oder wähle vor dem Scannen einen Ordner</string>
@@ -146,6 +171,8 @@
     <string name="failed_update_details">Die Dokumentdetails konnten nicht geändert werden</string>
     <string name="failed_delete_document">Das Dokument konnte nicht gelöscht werden</string>
     <string name="failed_delete_learned_sender">Der gelernte Absender konnte nicht gelöscht werden</string>
+    <string name="failed_choose_backup">Dieser Backup-Ort geht nicht</string>
+    <string name="failed_change_backup">Das Backup konnte nicht geändert werden</string>
 
     <!-- Known causes -->
     <string name="cause_permission_denied">Zugriff verweigert</string>
@@ -174,4 +201,6 @@
     <string name="cause_rename_unsupported">Dieser Speicheranbieter kann PDFs weder umbenennen noch als Ersatz neu anlegen</string>
     <string name="cause_rename_copy_failed">Das PDF konnte beim Umbenennen nicht kopiert werden</string>
     <string name="cause_rename_original_kept">Der Speicheranbieter kann das ursprüngliche PDF weder umbenennen noch löschen. Es ist unverändert geblieben</string>
+    <string name="cause_no_archive">Es ist kein Archiv ausgewählt</string>
+    <string name="cause_backup_overlaps_archive">Er ist das Archiv selbst oder liegt darin oder darum herum. Wähle einen eigenen Ordner</string>
 </resources>

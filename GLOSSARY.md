@@ -34,6 +34,20 @@ _Avoid_: Type, category, document class
 The name the app proposes for a new scan, made of its **Document date**, **Kind** and **Sender** as far as they are known, whether the app recognised them or the user entered them.
 _Avoid_: Default name, generated title
 
+### Backing up
+
+**Backup**:
+The copy of an **Archive** in its **Backup location**: the PDFs and a data file with what they do not contain, such as **Document date** and folder colours. It is only written from the phone, never read back except to restore it.
+_Avoid_: Sync, mirror, cloud copy
+
+**Backup location**:
+The second directory, outside the **Archive**, that the user has chosen for the **Backup**. It holds the backup of one archive from one phone.
+_Avoid_: Target, remote, destination
+
+**Waiting document**:
+A document whose PDF or details have changed since they last reached the **Backup location**, or have never been there.
+_Avoid_: Pending upload, dirty document, unsynced document
+
 ### Working through issues
 
 **Dispatcher**:

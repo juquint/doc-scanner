@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface DocumentMetadataDao {
@@ -16,6 +17,9 @@ interface DocumentMetadataDao {
 
     @Query("SELECT * FROM document_metadata WHERE archiveUri = :archiveUri")
     suspend fun listForArchive(archiveUri: String): List<DocumentMetadataEntity>
+
+    @Query("SELECT * FROM document_metadata WHERE archiveUri = :archiveUri")
+    fun observeArchive(archiveUri: String): Flow<List<DocumentMetadataEntity>>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(entity: DocumentMetadataEntity): Long

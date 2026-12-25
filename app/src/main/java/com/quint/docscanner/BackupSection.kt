@@ -1,0 +1,159 @@
+package com.quint.docscanner
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.quint.docscanner.backup.BackupStatus
+
+class BackupActions(
+    val onChooseLocation: () -> Unit,
+    val onRemoveLocation: () -> Unit,
+    val onAllowMobileData: (Boolean) -> Unit
+)
+
+/** Where the archive is backed up to and how far that is. */
+@Composable
+fun BackupSection(state: BackupUiState, actions: BackupActions) {
+    val status = state.status
+    if (status != null) {
+        BackupState(status)
+        MobileDataSwitch(status.allowsMobileData, actions.onAllowMobileData)
+    } else {
+        Column(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(stringResource(R.string.backup_none))
+            SecondaryText(stringResource(R.string.backup_not_encrypted))
+        }
+    }
+
+    val canChoose = state.canChoose && !state.isChecking
+    Row(
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (status == null) {
+            Button(onClick = actions.onChooseLocation, enabled = canChoose) {
+                Text(stringResource(R.string.backup_choose))
+            }
+        } else {
+            OutlinedButton(onClick = actions.onChooseLocation, enabled = canChoose) {
+                Text(stringResource(R.string.backup_change))
+            }
+            RemoveLocationButton(enabled = !state.isChecking, onRemove = actions.onRemoveLocation)
+        }
+    }
+    if (state.isChecking) {
+        Column(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SecondaryText(stringResource(R.string.backup_checking))
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun BackupState(status: BackupStatus) {
+    Column(
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(status.locationName ?: stringResource(R.string.backup_unnamed))
+        SecondaryText(
+            stringResource(
+                R.string.backup_last_success,
+                status.lastSuccessAt?.let(dateFormats()::formatWithTime) ?: stringResource(R.string.backup_never)
+            )
+        )
+        SecondaryText(
+            when (val count = status.waitingDocuments) {
+                0 -> stringResource(R.string.backup_waiting_none)
+                1 -> stringResource(R.string.backup_waiting_one, count)
+                else -> stringResource(R.string.backup_waiting_other, count)
+            }
+        )
+        status.problem?.let {
+            Text(
+                stringResource(it.text),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+    }
+}
+
+@Composable
+private fun MobileDataSwitch(allowed: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = allowed, role = Role.Switch, onValueChange = onChange)
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+            Text(stringResource(R.string.backup_mobile_data))
+            SecondaryText(stringResource(R.string.backup_mobile_data_text))
+        }
+        Switch(checked = allowed, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun RemoveLocationButton(enabled: Boolean, onRemove: () -> Unit) {
+    var isAsking by rememberSaveable { mutableStateOf(false) }
+    TextButton(onClick = { isAsking = true }, enabled = enabled) { Text(stringResource(R.string.backup_remove)) }
+    if (isAsking) {
+        AlertDialog(
+            onDismissRequest = { isAsking = false },
+            title = { Text(stringResource(R.string.backup_remove_title)) },
+            text = { Text(stringResource(R.string.backup_remove_text)) },
+            confirmButton = {
+                Button(onClick = {
+                    isAsking = false
+                    onRemove()
+                }) {
+                    Text(stringResource(R.string.backup_remove))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { isAsking = false }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SecondaryText(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
