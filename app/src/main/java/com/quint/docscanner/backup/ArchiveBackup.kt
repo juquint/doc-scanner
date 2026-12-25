@@ -44,7 +44,7 @@ data class BackupStatus(
     val outstanding: Set<OutstandingChange>,
     /** Since when documents have been waiting without a successful run, as far as the app knows. */
     val waitingSince: Long?,
-    /** Whether a run could not delete an old copy yet. Everything is backed up all the same. */
+    /** Whether a run could not delete an old copy yet, although the document itself is backed up. */
     val hasLeftovers: Boolean
 ) {
     val waitingDocuments: Int get() = outstanding.count { it is OutstandingChange.Document }
@@ -132,7 +132,7 @@ class ArchiveBackup(
         val deleted = copies.filter { it.documentId !in known && it.canGoToTrash }
             .map { OutstandingChange.Deleted(it.documentId) }
         val now = currentTimeMillis()
-        val expired = copies.filter { copy -> copy.expiresAt?.let { it <= now } == true }
+        val expired = copies.filter { it.isExpired(now) }
             .map { OutstandingChange.Expired(it.documentId) }
         val colors = folders.signature()
         BackupStatus(

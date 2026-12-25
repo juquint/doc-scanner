@@ -135,7 +135,7 @@ class SampleStorage(val directory: File) {
     /** Whether deleting a file that is [undeletable] pretends to succeed. */
     var pretendsDeleting = false
 
-    /** Ids of files that cannot be deleted. */
+    /** Ids of files that can be neither deleted nor moved, as while they are open on a PC. */
     val undeletable = mutableSetOf<String>()
 
     /** How many bytes more of an uploaded PDF are reported each time, or null to report its size at once. */

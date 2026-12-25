@@ -52,7 +52,10 @@ sealed interface BackupActivity {
     /** [number] and [total] count the documents of this run. Both are 0 until the first one is sent. */
     data class Running(val number: Int, val total: Int) : BackupActivity
 
-    /** Starts when the network allows, but not before [notBefore], which is in the past unless a try has failed. */
+    /**
+     * Starts when the network allows, but not before [notBefore]. That is in the past unless the last
+     * run has failed or could not delete an old copy.
+     */
     data class Waiting(val notBefore: Long) : BackupActivity
 }
 

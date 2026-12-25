@@ -25,9 +25,10 @@ internal class NotArrivedException(message: String, cause: Throwable? = null) : 
  * The files in a backup location. Paths are relative to it: `folder/file`, or a bare name directly in it.
  * An instance remembers what it has listed, so use a new one for each run.
  *
- * An access that fails ends the operation at once, except that a refused renaming is repeated. The
- * caller cannot tell then how far it got, and has to look again after [forgetListings]. Only a
- * [NotArrivedException] comes after a wait.
+ * An access that fails ends the operation at once, except that a refused renaming is repeated, and
+ * that a refused move counts if the file has moved all the same. After a failure, the caller cannot
+ * tell how far it got, and has to look again after [forgetListings]. Only a [NotArrivedException]
+ * comes after a wait.
  */
 internal class BackupStorage(
     private val resolver: ContentResolver,
@@ -140,7 +141,7 @@ internal class BackupStorage(
     suspend fun move(file: CopiedFile, folder: String) {
         val entry = find(file.path) ?: throw IOException("A copy is gone")
         val source = checkNotNull(uriOf(folderOf(file.path))) { "The folder is missing" }
-        val target = checkNotNull(uriOf(folder)) { "The trash is missing" }
+        val target = checkNotNull(uriOf(folder)) { "The target folder is missing" }
         val refusal = try {
             DocumentsContract.moveDocument(resolver, entry.uri, source, target)
             null

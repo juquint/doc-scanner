@@ -7,7 +7,8 @@ import com.quint.docscanner.data.waitingFor
 
 /**
  * Keeps the time since when documents have been waiting without a successful run. It looks at the
- * documents each time, so that the time never outlives them and is not given to a later one.
+ * documents each time, so that the time does not outlive them. There is one time for all of them, so a new one
+ * joins those that wait already.
  */
 internal class WaitingClock(private val database: ArchiveDatabase, private val currentTimeMillis: () -> Long) {
     /** Call it when documents may have begun or stopped waiting, and when a run has ended. */

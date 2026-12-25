@@ -1146,8 +1146,15 @@ class ArchiveBackupTest {
         backUpEverything()
         delete("Car policy")
         assertTrue(run())
+        selectArchive(archiveFolder("Taxes"))
         now += 30 * DAY
+        backup.retryNow()
+        assertEquals(0, scheduler.retries)
+
+        selectArchive(archive.uri)
         assertEquals(1, status().outstanding.count { it is OutstandingChange.Expired })
+        backup.retryNow()
+        assertEquals(1, scheduler.retries)
         assertTrue(run())
         assertUpToDate()
     }

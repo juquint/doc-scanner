@@ -49,7 +49,7 @@ class BackupRunner(
     private val archiveRootUri = ArchiveRepository(appContext).archiveRootUri
 
     /**
-     * False if something is left to do and it is worth trying again later. [attempt] counts the failed
+     * False if something is left to do and it is worth trying again later. [attempt] counts the
      * tries before this one, so that each begins with another document than the one before. It starts
      * again at 0 when a new run replaces a failed one, as when the user starts it by hand.
      * [onUpload] is called before each document with its number and how many there are in this run.
@@ -147,7 +147,7 @@ class BackupRunner(
 
         /** Deletes what has been in the trash for long enough. The data file follows afterwards. */
         private suspend fun emptyTrash() {
-            copies.values.filter { copy -> copy.expiresAt?.let { it <= currentTimeMillis() } == true }.forEach { copy ->
+            copies.values.filter { it.isExpired(currentTimeMillis()) }.forEach { copy ->
                 try {
                     // One that someone has changed there stays, and is theirs from now on.
                     if (!isUsedByAnother(copy.file!!, copy)) storage.deleteUnchanged(copy.file)

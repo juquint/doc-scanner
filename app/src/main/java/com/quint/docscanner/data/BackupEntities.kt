@@ -49,12 +49,18 @@ data class BackedUpDocumentEntity(
      * has chosen the location again. The next run then looks.
      */
     val isComplete: Boolean,
-    /** An older copy, kept until the data file names the new one and it can be deleted. */
+    /**
+     * An older copy, kept until the data file names the new one and it can be deleted. While a copy is
+     * renamed or moved, the place that it leaves.
+     */
     @Embedded(prefix = "previous_")
     val previous: CopiedFile? = null,
     /** `updatedAt` of the document when its details were last saved in the data file. */
     val savedDetailsAt: Long? = null,
-    /** When [file] was moved to the trash, because the document was deleted on the phone. */
+    /**
+     * When [file] was to be moved to the trash, because the document was deleted on the phone. Stored
+     * before the move, and kept if that fails: only [isInTrash] says that it is there.
+     */
     val trashedAt: Long? = null
 ) {
     val isInTrash get() = isComplete && trashedAt != null
@@ -64,6 +70,8 @@ data class BackedUpDocumentEntity(
 
     /** Whether an older copy is left beside the current one. */
     val hasLeftover get() = isComplete && previous != null
+
+    fun isExpired(now: Long) = expiresAt?.let { it <= now } == true
 
     /** When it has been in the trash for long enough. Null if it is not there. */
     val expiresAt get() = trashedAt?.takeIf { isInTrash }?.plus(TimeUnit.DAYS.toMillis(DAYS_IN_TRASH))
