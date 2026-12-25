@@ -102,7 +102,7 @@ class BackupRunner(context: Context) {
             // Before the first PDF, so that no other phone takes the folder for an empty one.
             if (savedData == null) saveData(folders, documents)
             if (copies.values.any { it.isComplete && it.previous != null }) {
-                // The last run was interrupted before it could do this.
+                // The last run could not do this, because it was interrupted or a file was still open.
                 saveData(folders, documents)
                 deletePreviousCopies()
             }

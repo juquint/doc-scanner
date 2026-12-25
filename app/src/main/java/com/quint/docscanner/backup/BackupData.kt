@@ -29,10 +29,13 @@ data class BackupData(
         const val FILE_NAME = "docscanner-backup.json"
         private const val FORMAT = 1
 
-        /** Throws if [json] is damaged or was written by a later version of the app. */
+        /**
+         * Throws a [JSONException] if [json] is damaged, and a [BackupException] if a later version of
+         * the app has written it, whose backup must stay as it is.
+         */
         fun fromJson(json: String): BackupData {
             val root = JSONObject(json)
-            if (root.getInt("format") != FORMAT) throw JSONException("Unknown format")
+            if (root.getInt("format") != FORMAT) throw BackupException(BackupProblem.DATA_NOT_READABLE)
             return BackupData(
                 backupId = root.getString("backupId"),
                 folders = root.getJSONArray("folders").objects().map { folder ->

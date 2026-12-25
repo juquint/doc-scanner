@@ -196,9 +196,14 @@ class ArchiveBackupTest {
         assertEquals(ARCHIVED_FILES + "Insurance/Car.pdf", location.files())
         assertUpToDate()
 
+        // Renamed again while the first copy is still open.
+        repository.renameDocument(archive.uri, ArchiveFolder("Insurance"), document("Car"), "Vehicle")
+        assertFalse(run())
+        assertEquals(ARCHIVED_FILES + "Insurance/Car.pdf", location.files())
+
         location.storage.undeletable.clear()
         assertTrue(run())
-        assertEquals(ARCHIVED_FILES - "Insurance/Car policy.pdf" + "Insurance/Car.pdf", location.files())
+        assertEquals(ARCHIVED_FILES - "Insurance/Car policy.pdf" + "Insurance/Vehicle.pdf", location.files())
     }
 
     @Test
@@ -362,6 +367,29 @@ class ArchiveBackupTest {
         // A neighbour whose name starts alike is neither.
         archive.file("Insurance old").mkdir()
         backup.chooseLocation(archiveFolder("Insurance old"))
+    }
+
+    @Test
+    fun theArchiveUnderAnotherAddress_orAFolderInIt_isRefusedAndLeftClean() = runBlocking {
+        val authority = "com.quint.docscanner.samefolder"
+        SampleArchiveProvider.start(authority, SampleStorage(archive.directory))
+
+        assertRefused(DocumentsContract.buildTreeDocumentUri(authority, SampleArchiveProvider.ROOT_ID))
+        assertRefused(DocumentsContract.buildTreeDocumentUri(authority, "Insurance"))
+
+        val files = archive.directory.walkTopDown().filter { it.isFile }
+            .map { it.relativeTo(archive.directory).invariantSeparatorsPath }.toSet()
+        assertEquals(ARCHIVED_FILES, files)
+    }
+
+    @Test
+    fun anUnfinishedDataFileOfALaterVersion_isRefusedAndStays() = runBlocking {
+        val unfinished = location.file(BackupData.FILE_NAME + BackupStorage.UNFINISHED)
+        unfinished.writeText("{ \"format\": 2 }")
+
+        assertRefused(location.uri)
+
+        assertEquals("{ \"format\": 2 }", unfinished.readText())
     }
 
     @Test

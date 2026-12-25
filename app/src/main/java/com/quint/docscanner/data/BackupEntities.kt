@@ -44,7 +44,7 @@ data class BackedUpDocumentEntity(
      * has chosen the location again. The next run then looks.
      */
     val isComplete: Boolean,
-    /** An older copy, kept until the data file names the new one. */
+    /** An older copy, kept until the data file names the new one and it can be deleted. */
     @Embedded(prefix = "previous_")
     val previous: CopiedFile? = null,
     /** `updatedAt` of the document when its details were last saved in the data file. */
@@ -63,7 +63,8 @@ data class BackedUpDocumentEntity(
 /**
  * A PDF that the app has put in a backup location. A file with another size at [path] is not the
  * app's: the user has changed it or put it there, so it must stay. If the storage provider reports
- * no sizes, the app has to trust the path.
+ * no sizes, the app trusts the path of a complete or previous copy, and makes a new one beside an
+ * incomplete one.
  */
 data class CopiedFile(
     /** Relative to the backup location. It can differ from the document's folder and name. */

@@ -72,6 +72,8 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
         if (written.name != BackupData.FILE_NAME) throw IOException("The data file got another name")
     }
 
+    suspend fun deleteData() = delete(BackupData.FILE_NAME)
+
     /** The name of the folder for [requestedName], which is created if it is missing. */
     suspend fun ensureFolder(requestedName: String): String {
         val entries = entriesIn(ROOT)
@@ -134,12 +136,16 @@ internal class BackupStorage(private val resolver: ContentResolver, treeUri: Uri
                     // Not every provider supports this. The size below is checked in any case.
                     runCatching { (output as? FileOutputStream)?.fd?.sync() }
                 }
-            }.also { awaitSize(unfinished, it) }
+            }.also {
+                awaitSize(unfinished, it)
+                if (replaces != null && !deleteUnchanged(replaces)) {
+                    throw IOException("The old copy has just been changed")
+                }
+            }
         } catch (error: Throwable) {
             runCatching { DocumentsContract.deleteDocument(resolver, unfinished) }
             throw error
         }
-        if (replaces != null && !deleteUnchanged(replaces)) throw IOException("The old copy has just been changed")
         beforeNaming(size)
         val finished = resolver.entryAt(rename(unfinished, nameOf(path)))
         entries += finished

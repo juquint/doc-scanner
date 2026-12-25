@@ -16,8 +16,10 @@ import com.quint.docscanner.data.BackupLocationEntity
 import com.quint.docscanner.data.CopiedFile
 import com.quint.docscanner.data.DocumentMetadataEntity
 import com.quint.docscanner.data.hasLastingAccess
+import com.quint.docscanner.data.listEntriesIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -116,7 +118,18 @@ class ArchiveBackup(
         val data = storage.readData()
         if (data != null && data.backupId != backupId) throw BackupException(BackupProblem.OTHER_BACKUP)
         // Claims the folder for this phone, and shows right away whether the app can write there.
-        if (data == null) storage.writeData(BackupData(backupId, emptyList(), emptyList()), Instant.now())
+        if (data == null) {
+            storage.writeData(BackupData(backupId, emptyList(), emptyList()), Instant.now())
+            try {
+                // The same folder can have several addresses, which cannot be told from the addresses.
+                if (resolver.holdsData(archive, backupId)) {
+                    throw ArchiveException(R.string.cause_backup_overlaps_archive)
+                }
+            } catch (error: Exception) {
+                withContext(NonCancellable) { runCatching { storage.deleteData() } }
+                throw error
+            }
+        }
 
         val current = backupDao.ownLocation(archive.toString(), identity)
         if (current?.locationUri == uri.toString()) {
@@ -183,7 +196,29 @@ class ArchiveBackup(
     }
 }
 
-/** Whether two directories the user has picked are the same, or one lies inside the other. */
+/** Whether the data file just written for [backupId] is somewhere in [archive]. */
+private fun ContentResolver.holdsData(archive: Uri, backupId: String): Boolean {
+    val folders = ArrayDeque(
+        listOf(DocumentsContract.buildDocumentUriUsingTree(archive, DocumentsContract.getTreeDocumentId(archive)))
+    )
+    while (folders.isNotEmpty()) {
+        for (entry in listEntriesIn(folders.removeFirst()).entries) {
+            if (entry.isDirectory) {
+                folders += entry.uri
+            } else if (entry.name == BackupData.FILE_NAME) {
+                val content = openInputStream(entry.uri)?.use { it.readBytes().decodeToString() }
+                if (content != null && backupId in content) return true
+            }
+        }
+    }
+    return false
+}
+
+/**
+ * Whether two directories the user has picked are the same, or one lies inside the other, as far as
+ * their addresses tell. A location around the archive under another address goes unnoticed. That does
+ * no harm to the archive, because the copies end up beside it.
+ */
 private fun ContentResolver.overlap(first: Uri, second: Uri): Boolean {
     if (first.authority != second.authority) return false
     return contains(first, second) || contains(second, first)
