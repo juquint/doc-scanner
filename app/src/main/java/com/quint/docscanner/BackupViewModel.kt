@@ -112,6 +112,10 @@ class BackupViewModel(
 
     fun forgetMissingDocuments() = change(R.string.failed_change_backup) { backup.forgetMissingDocuments() }
 
+    fun skipFailedDocuments(paths: List<String>) = change(R.string.failed_change_backup) {
+        backup.skipFailedDocuments(paths)
+    }
+
     private fun check(block: suspend () -> Unit) {
         if (uiState.isChecking) return
         uiState = uiState.copy(isChecking = true)

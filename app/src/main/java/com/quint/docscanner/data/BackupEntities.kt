@@ -108,6 +108,34 @@ data class BackedUpDocumentEntity(
     }
 }
 
+/** A document of the backup that is being restored and is not in the archive yet. */
+@Entity(tableName = "unrestored_document", primaryKeys = ["copiesKey", "path"])
+data class UnrestoredDocumentEntity(
+    /** See [BackupLocationEntity.copiesKey]. */
+    val copiesKey: String,
+    /** Where its PDF is, relative to the backup location. */
+    val path: String,
+    /** Folder and name, for the user. */
+    val name: String,
+    val state: UnrestoredState = UnrestoredState.UNTRIED,
+    /** When it last failed, so that the next run begins with another one. */
+    val failedAt: Long? = null
+)
+
+/** Stored by name. A run tries them in this order. */
+enum class UnrestoredState {
+    UNTRIED,
+
+    /** Its PDF could not be fetched, although the backup location and the archive could be reached. */
+    FAILED,
+
+    /** Its PDF is no longer in the backup location. This does not hold up the restore. */
+    GONE,
+
+    /** The user goes on without it. */
+    SKIPPED
+}
+
 /** The documents whose current PDF or details are not among [copies]. */
 fun List<DocumentMetadataEntity>.waitingFor(copies: List<BackedUpDocumentEntity>): List<DocumentMetadataEntity> {
     val copyOf = copies.associateBy { it.documentId }

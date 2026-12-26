@@ -142,6 +142,16 @@ internal class BackupRestorer(
                 isComplete = true
             )
         )
+        backupDao.deleteUnrestored(location.copiesKey, document.path)
+    }
+
+    /**
+     * Deletes what an interrupted run has left in the folders of [skipped] documents. No other run
+     * looks there again.
+     */
+    suspend fun tidyUpAfter(skipped: List<BackupDocument>) {
+        archive.forgetListings()
+        skipped.map { it.folder }.distinct().forEach { archive.filesIn(archive.ensureFolder(it)) }
     }
 
     /** What the user has entered on this phone stays. */

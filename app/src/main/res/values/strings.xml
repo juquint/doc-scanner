@@ -79,7 +79,12 @@
     <string name="backup_restoring">Restoring…</string>
     <string name="backup_restoring_document">Restoring: document %1$s of %2$s</string>
     <string name="backup_restore_missing">These documents were listed in the backup, but their PDFs were missing:</string>
-    <string name="backup_problem_restore_failed">Some documents could not be restored. The phone may be full. The app keeps trying.</string>
+    <string name="backup_restore_failed">These documents could not be fetched from the backup:</string>
+    <string name="backup_restore_failed_hint">If this does not change, you can continue without them.</string>
+    <string name="backup_restore_skip">Continue without them</string>
+    <string name="backup_restore_skip_title">Continue without these documents?</string>
+    <string name="backup_restore_skip_text">The date, kind and sender of these documents will then no longer be in the backup. Their PDFs stay in the backup location, but the app no longer fetches them. After that, new documents are backed up again.</string>
+    <string name="backup_problem_restore_failed">Some documents could not be restored. The backup location may be unable to read them, or the phone may be full. The app keeps trying. New documents are not backed up until then.</string>
     <string name="backup_problem_detail">Technical cause: %1$s</string>
     <string name="backup_problem_not_reachable">The backup location cannot be reached right now. The app keeps trying.</string>
     <string name="backup_problem_not_writable">Not everything could be saved in the backup location. It may be full. The app keeps trying.</string>

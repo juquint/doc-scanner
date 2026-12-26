@@ -106,6 +106,7 @@ interface BackupDao {
     suspend fun startRestore(location: BackupLocationEntity) {
         // Left over from an abandoned restore.
         deleteDocuments(location.copiesKey)
+        deleteAllUnrestored(location.copiesKey)
         putLocation(location)
     }
 
@@ -114,6 +115,64 @@ interface BackupDao {
     suspend fun finishRestore(location: BackupLocationEntity) {
         deleteDocuments(location.locationUri)
         moveDocuments(from = location.copiesKey, to = location.locationUri)
+        deleteAllUnrestored(location.copiesKey)
         clearRestoresFrom(location.archiveUri, location.locationUri)
+    }
+
+    @Query("SELECT * FROM unrestored_document WHERE copiesKey = :copiesKey")
+    suspend fun unrestored(copiesKey: String): List<UnrestoredDocumentEntity>
+
+    @Query("SELECT * FROM unrestored_document WHERE copiesKey = :copiesKey")
+    fun observeUnrestored(copiesKey: String): Flow<List<UnrestoredDocumentEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putUnrestored(documents: List<UnrestoredDocumentEntity>)
+
+    @Query("DELETE FROM unrestored_document WHERE copiesKey = :copiesKey AND path = :path")
+    suspend fun deleteUnrestored(copiesKey: String, path: String)
+
+    @Query("DELETE FROM unrestored_document WHERE copiesKey = :copiesKey")
+    suspend fun deleteAllUnrestored(copiesKey: String)
+
+    /** Makes [documents] all that is left to restore, and returns them with what is known from before. */
+    @Transaction
+    suspend fun updateUnrestored(
+        copiesKey: String,
+        documents: List<UnrestoredDocumentEntity>
+    ): List<UnrestoredDocumentEntity> {
+        val known = unrestored(copiesKey).associateBy { it.path }
+        val updated = documents.map { document ->
+            known[document.path]?.copy(name = document.name) ?: document
+        }
+        deleteAllUnrestored(copiesKey)
+        putUnrestored(updated)
+        return updated
+    }
+
+    /** What the user has decided meanwhile stays. */
+    @Query(
+        "UPDATE unrestored_document SET state = :state, failedAt = :failedAt " +
+            "WHERE copiesKey = :copiesKey AND path = :path AND state != 'SKIPPED'"
+    )
+    suspend fun setUnrestoredState(copiesKey: String, path: String, state: UnrestoredState, failedAt: Long?)
+
+    /** Only what still counts as failed: a PDF can have turned out to be gone since the user looked. */
+    @Query(
+        "UPDATE unrestored_document SET state = 'SKIPPED' " +
+            "WHERE copiesKey = :copiesKey AND path = :path AND state = 'FAILED'"
+    )
+    suspend fun skipUnrestored(copiesKey: String, path: String)
+
+    @Query(
+        "UPDATE backup_location SET problem = NULL, problemDetail = NULL " +
+            "WHERE archiveUri = :archiveUri AND locationUri = :locationUri"
+    )
+    suspend fun clearProblem(archiveUri: String, locationUri: String)
+
+    /** The user goes on without the documents at [paths], so what held up the restore is settled. */
+    @Transaction
+    suspend fun skipUnrestored(location: BackupLocationEntity, paths: List<String>) {
+        paths.forEach { skipUnrestored(location.copiesKey, it) }
+        clearProblem(location.archiveUri, location.locationUri)
     }
 }

@@ -14,6 +14,8 @@ import com.quint.docscanner.data.CopiedFile
 import com.quint.docscanner.data.DocumentMetadataEntity
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.FolderMetadataEntity
+import com.quint.docscanner.data.UnrestoredDocumentEntity
+import com.quint.docscanner.data.UnrestoredState
 import com.quint.docscanner.data.hasLastingAccess
 import com.quint.docscanner.data.listAllEntriesIn
 import com.quint.docscanner.data.rootOf
@@ -49,10 +51,14 @@ class BackupRunner(
     private val waitingClock = WaitingClock(database, currentTimeMillis)
     private val archiveRootUri = ArchiveRepository(appContext).archiveRootUri
 
+    /** The document that the run has begun with, while it is being restored. */
+    @Volatile
+    private var firstToRestore: UnrestoredDocumentEntity? = null
+
     /**
      * False if something is left to do and it is worth trying again later. [attempt] counts the
-     * tries before this one, so that each begins with another document than the one before. It starts
-     * again at 0 when a new run replaces a failed one, as when the user starts it by hand.
+     * tries before this one, so that each begins to send with another document than the one before. It
+     * starts again at 0 when a new run replaces a failed one, as when the user starts it by hand.
      * [onProgress] is called before each document with its number and how many there are in this run. It
      * starts again after a restore.
      */
@@ -72,8 +78,14 @@ class BackupRunner(
         backupDao.documents(location.copiesKey).mapNotNull { it.expiresAt }.minOrNull()
     }
 
-    /** Android has stopped the run because it took too long. */
+    /**
+     * Android has stopped the run because it took too long. If that was still at its first document, a
+     * run is too short for it. Any other one is the first of a later run, unless it arrives before.
+     */
     suspend fun reportTimeout() = withContext(Dispatchers.IO) {
+        firstToRestore?.let {
+            backupDao.setUnrestoredState(it.copiesKey, it.path, UnrestoredState.FAILED, currentTimeMillis())
+        }
         currentLocation()?.let { store(it, BackupException(BackupProblem.TOOK_TOO_LONG)) }
     }
 
@@ -111,6 +123,7 @@ class BackupRunner(
         private val backupId = location.backupId
         private val copies = mutableMapOf<Long, BackedUpDocumentEntity>()
         private var savedData: BackupData? = null
+        private var hasBegunToRestore = false
 
         /** False if old copies are left to delete. */
         suspend fun backUp(attempt: Int, onProgress: suspend (number: Int, total: Int) -> Unit): Boolean {
@@ -124,7 +137,7 @@ class BackupRunner(
                 // A backup that is gone may be back when the network drive is.
                 null -> if (isRestoring) throw BackupException(BackupProblem.DATA_NOT_READABLE)
                 location.restoresFrom -> {
-                    if (!restore(attempt, onProgress)) return true
+                    if (!restore(onProgress)) return true
                     onProgress(0, 0)
                 }
                 else -> throw BackupException(BackupProblem.OTHER_BACKUP)
@@ -163,10 +176,10 @@ class BackupRunner(
         }
 
         /**
-         * Ends normally only when everything that is still in the backup is in the archive. False if the
-         * user has removed or changed the location meanwhile.
+         * Ends normally only when everything that is still in the backup is in the archive, except for what
+         * the user goes on without. False if they have removed or changed the location meanwhile.
          */
-        private suspend fun restore(attempt: Int, onProgress: suspend (number: Int, total: Int) -> Unit): Boolean {
+        private suspend fun restore(onProgress: suspend (number: Int, total: Int) -> Unit): Boolean {
             val archive = BackupStorage(resolver, location.archiveUri.toUri(), patienceMillis)
             suspend fun checkArchive() = try {
                 archive.checkReachable()
@@ -185,7 +198,7 @@ class BackupRunner(
                     checkArchive()
                     throw BackupException(BackupProblem.RESTORE_FAILED, error)
                 }
-                val missing = restoreDocuments(data.documents, restorer, ::checkArchive, attempt, onProgress)
+                val missing = restoreDocuments(data.documents, restorer, ::checkArchive, onProgress)
                     ?: return false
                 // The other phone may have backed up something since the data file was read.
                 storage.forgetListings()
@@ -202,34 +215,60 @@ class BackupRunner(
             }
         }
 
-        /** Returns the names of those whose PDFs are gone, or null if the location is no longer chosen. */
+        /**
+         * Returns the names of those whose PDFs are gone, or null if the location is no longer chosen. It
+         * begins with those that no run has got to yet, goes on with the one that failed longest ago, and
+         * ends with those whose PDFs were gone. So each gets its turn even if runs end early.
+         */
         private suspend fun restoreDocuments(
             documents: List<BackupDocument>,
             restorer: BackupRestorer,
             checkArchive: suspend () -> Unit,
-            attempt: Int,
             onProgress: suspend (number: Int, total: Int) -> Unit
         ): List<String>? {
             val restored = restorer.restoredPaths()
-            val waiting = documents.filterNot { it.path in restored }
-            val first = if (waiting.isEmpty()) 0 else attempt % waiting.size
+            val left = documents.filterNot { it.path in restored }.associateBy { it.path }
+            val (skipped, waiting) = backupDao.updateUnrestored(
+                location.copiesKey,
+                left.values.map { UnrestoredDocumentEntity(location.copiesKey, it.path, "${it.folder}/${it.name}") }
+            ).partition { it.state == UnrestoredState.SKIPPED }
+            val inOrder = waiting.sortedWith(compareBy({ it.state }, { it.failedAt }))
             val missing = mutableListOf<String>()
             var failure: BackupException? = null
             var failures = 0
-            for ((index, document) in (waiting.drop(first) + waiting.take(first)).withIndex()) {
+            for ((index, document) in inOrder.withIndex()) {
                 if (!isLocationStillChosen()) return null
                 onProgress(index + 1, waiting.size)
+                if (!hasBegunToRestore) firstToRestore = document
+                hasBegunToRestore = true
                 try {
-                    val isThere = retryOnce { restorer.restore(document) }
-                    if (!isThere) missing += "${document.folder}/${document.name}"
+                    val isThere = retryOnce { restorer.restore(left.getValue(document.path)) }
+                    if (!isThere) {
+                        missing += document.name
+                        backupDao.setUnrestoredState(document.copiesKey, document.path, UnrestoredState.GONE, null)
+                    }
                 } catch (error: IOException) {
                     checkArchive()
+                    // The connection may have been lost during the second attempt, which says nothing about the PDF.
+                    checkLocation()
+                    backupDao.setUnrestoredState(
+                        document.copiesKey, document.path, UnrestoredState.FAILED, currentTimeMillis()
+                    )
                     failure = failure ?: BackupException(BackupProblem.RESTORE_FAILED, error)
                     store(location, failure)
                     if (++failures == MAX_FAILURES) break
                 }
+                firstToRestore = null
             }
+            firstToRestore = null
             if (failure != null) throw failure
+            try {
+                restorer.tidyUpAfter(skipped.map { left.getValue(it.path) })
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not tidy up the archive: ${error.javaClass.simpleName}")
+            }
             return missing.takeIf { isLocationStillChosen() }
         }
 
@@ -367,17 +406,20 @@ class BackupRunner(
         } catch (error: Exception) {
             if (error.isFinal()) throw error
             storage.forgetListings()
-            try {
-                storage.checkReachable()
-            } catch (stillFailing: Exception) {
-                if (stillFailing is CancellationException) throw stillFailing
-                throw BackupException(BackupProblem.NOT_REACHABLE, error)
-            }
+            checkLocation(error)
             try {
                 block()
             } catch (repeated: Exception) {
                 throw if (repeated.isFinal() || repeated is IOException) repeated else IOException(repeated)
             }
+        }
+
+        private suspend fun checkLocation(cause: Exception? = null) = try {
+            storage.checkReachable()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            throw BackupException(BackupProblem.NOT_REACHABLE, cause ?: error)
         }
 
         private fun Exception.isFinal() = this is CancellationException || this is BackupException ||

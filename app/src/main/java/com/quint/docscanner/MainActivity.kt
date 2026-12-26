@@ -217,7 +217,8 @@ class MainActivity : ComponentActivity() {
             onBackUpNow = backupViewModel::backUpNow,
             onRestore = backupViewModel::restoreOtherBackup,
             onDeclineRestore = backupViewModel::declineRestore,
-            onMissingDocumentsSeen = backupViewModel::forgetMissingDocuments
+            onMissingDocumentsSeen = backupViewModel::forgetMissingDocuments,
+            onSkipFailedDocuments = backupViewModel::skipFailedDocuments
         )
 
         setContent {

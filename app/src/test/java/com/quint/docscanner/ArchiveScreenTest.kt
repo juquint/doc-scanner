@@ -1177,7 +1177,7 @@ private fun TestArchiveScreen(
         onAppearanceChange = {},
         onDeleteLearnedSender = {},
         backup = backup,
-        backupActions = BackupActions({}, {}, {}, {}, {}, {}, {}),
+        backupActions = BackupActions({}, {}, {}, {}, {}, {}, {}, {}),
         onMessageShown = { screenState = screenState.copy(message = null) }
     )
 }

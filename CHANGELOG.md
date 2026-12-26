@@ -4,6 +4,10 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+### Behoben
+
+- Lässt sich beim Wiederherstellen eines Backups ein Dokument nicht holen, hält es das Backup nicht mehr für immer auf. Die Einstellungen nennen die betroffenen Dokumente, sobald nur noch sie fehlen, und du kannst ohne sie fortfahren. Ihre PDFs bleiben am Backup-Ort, Datum, Art und Absender stehen dann aber nicht mehr im Backup
+
 ## 1.5.0 - 2026-12-26
 
 ### Neu
