@@ -93,13 +93,20 @@ jobs:
           # Crash reports of this build can only be read with its mapping.
           gzip -c app/build/outputs/mapping/release/mapping.txt > "$MAPPING"
 
-      - name: Verify signature, package and version
+      - name: Verify signature, package, version and changelog
+        env:
+          TRIAL: ${{ inputs.trial }}
         run: |
           TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1)
           "$TOOLS/apksigner" verify --print-certs "$APK" | tee certs.txt
           grep -q "certificate SHA-256 digest: $CERTIFICATE" certs.txt
           "$TOOLS/aapt2" dump badging "$APK" | grep "^package:" | tee package.txt
           grep -q "name='$PACKAGE' .*versionName='$VERSION'" package.txt
+          # The app shows the changelog. A trial has its entries still under "Unreleased".
+          if [ "$TRIAL" != true ]; then
+            unzip -p "$APK" assets/CHANGELOG.md > changelog.txt
+            grep -q "^## $VERSION - " changelog.txt || { echo "::error::The APK lacks the changelog of $VERSION."; exit 1; }
+          fi
 
       - name: Upload trial
         if: inputs.trial

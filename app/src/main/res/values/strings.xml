@@ -96,6 +96,12 @@
     <string name="backup_problem_took_too_long">Android stopped the backup because it took too long. The app continues later.</string>
     <string name="backup_problem_documents_failed">Some documents could not be backed up. The app keeps trying.</string>
     <string name="version">Version %1$s</string>
+    <string name="whats_new">What\'s new</string>
+    <string name="not_released_yet">Not released yet</string>
+    <string name="updated_to_version">The app has been updated to version %1$s</string>
+    <string name="dismiss">Dismiss</string>
+    <!-- Shown only while the app is not in German. -->
+    <string name="whats_new_only_in_german" translatable="false">These entries are only available in German.</string>
 
     <!-- Searching and sorting -->
     <string name="search_placeholder">Search titles and folders</string>

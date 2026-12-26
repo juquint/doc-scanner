@@ -205,6 +205,21 @@ class AcceptanceRule : TestRule {
         waitUntilLoaded()
     }
 
+    /** Sets what Android says about the installed app, as after a new installation of this [version]. */
+    fun installNew(version: String) = install(version, updatedAt = INSTALLED_AT)
+
+    /** The same after an update. Like Android, it ends the app, so the next step is to start it. */
+    fun installUpdate(version: String) = install(version, updatedAt = INSTALLED_AT + 1)
+
+    private fun install(version: String, updatedAt: Long) {
+        val context = RuntimeEnvironment.getApplication()
+        shadowOf(context.packageManager).getInternalMutablePackageInfo(context.packageName).apply {
+            versionName = version
+            firstInstallTime = INSTALLED_AT
+            lastUpdateTime = updatedAt
+        }
+    }
+
     /** Loads the archive again, so that [document] shows what is stored. */
     fun reloadArchive() {
         archive.makeReadable()
@@ -240,6 +255,7 @@ class AcceptanceRule : TestRule {
 
     private companion object {
         const val TIMEOUT_MILLIS = 10_000L
+        const val INSTALLED_AT = 1_800_000_000_000L
     }
 }
 

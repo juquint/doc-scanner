@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasClickAction
@@ -34,7 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.quint.docscanner.acceptance.option
+import com.quint.docscanner.backup.BackupStatus
 import com.quint.docscanner.backup.OtherBackup
+import com.quint.docscanner.backup.OutstandingChange
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.DocumentDetails
@@ -998,6 +1001,42 @@ class ArchiveScreenTest {
     }
 
     @Test
+    fun whatsNew_showsAMessageThatArrivesWhileItIsOpen() {
+        var state by mutableStateOf(populatedState())
+        composeRule.setContent {
+            DocScannerTheme { TestArchiveScreen(state = state, isUpdateUnseen = true) }
+        }
+        composeRule.onNodeWithText("What's new").performClick()
+
+        state = state.copy(message = UiText(R.string.failed_delete_learned_sender))
+
+        composeRule.onNodeWithText("Could not delete learned sender").assertIsDisplayed()
+    }
+
+    @Test
+    fun theStalledBackup_isNoticedAboveTheUpdate() {
+        val waiting = BackupStatus(
+            locationName = "FRITZ!Box",
+            allowsMobileData = false,
+            lastSuccessAt = null,
+            problem = null,
+            problemDetail = null,
+            outstanding = setOf(OutstandingChange.Document(1, "v1")),
+            waitingSince = 0,
+            hasLeftovers = false
+        )
+        composeRule.setContent {
+            DocScannerTheme {
+                TestArchiveScreen(state = populatedState(), backup = BackupUiState(status = waiting), isUpdateUnseen = true)
+            }
+        }
+
+        val backup = composeRule.onNodeWithText("No backup for at least 7 days").getUnclippedBoundsInRoot()
+        val update = composeRule.onNodeWithText("The app has been updated to version 1.0.0").getUnclippedBoundsInRoot()
+        assertTrue(backup.bottom < update.top)
+    }
+
+    @Test
     @Config(qualifiers = "+de-rDE")
     fun inGerman_documentsAndDatesAreGerman() {
         composeRule.setContent {
@@ -1116,6 +1155,7 @@ class ArchiveScreenTest {
 private fun TestArchiveScreen(
     state: ArchiveUiState,
     backup: BackupUiState = BackupUiState(),
+    isUpdateUnseen: Boolean = false,
     onBeginRename: (ArchiveDocument) -> Unit = {},
     onBeginEditDetails: (ArchiveDocument) -> Unit = {},
     onUpdateFolderColor: (ArchiveFolder, FolderColor) -> Unit = { _, _ -> },
@@ -1176,6 +1216,9 @@ private fun TestArchiveScreen(
         appearance = Appearance.SYSTEM,
         onAppearanceChange = {},
         onDeleteLearnedSender = {},
+        installedVersion = "1.0.0",
+        isUpdateUnseen = isUpdateUnseen,
+        onUpdateSeen = {},
         backup = backup,
         backupActions = BackupActions({}, {}, {}, {}, {}, {}, {}, {}),
         onMessageShown = { screenState = screenState.copy(message = null) }

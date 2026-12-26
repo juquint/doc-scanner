@@ -33,6 +33,27 @@ def next_version(tags, bump):
     return f"{major}.{minor}.{patch}"
 
 
+def check_format(changelog):
+    """Raises a ValueError if CHANGELOG.md has a line that parseChangelog in the app would leave out."""
+    in_version = in_group = False
+    for number, line in enumerate(changelog.splitlines(), start=1):
+        released = re.fullmatch(r"## \d+\.\d+\.\d+ - (\d{4}-\d{2}-\d{2})", line)
+        if line == UNRELEASED or released and is_date(released[1]):
+            in_version, in_group = True, False
+        elif in_version and re.fullmatch(r"### \S.*", line):
+            in_group = True
+        elif in_version and line and not (in_group and re.match(r"- \S", line)):
+            raise ValueError(f"The app cannot show line {number} of CHANGELOG.md: {line}")
+
+
+def is_date(text):
+    try:
+        datetime.date.fromisoformat(text)
+        return True
+    except ValueError:
+        return False
+
+
 def release_changelog(changelog, version, date):
     """Returns the changelog with the section renamed, and the section's text."""
     head, found, rest = changelog.partition(UNRELEASED + "\n")
@@ -43,6 +64,7 @@ def release_changelog(changelog, version, date):
     notes, older = rest[:split].strip(), rest[split:]
     if not re.search(r"^- \S", notes, re.MULTILINE):
         raise ValueError('"Unreleased" in CHANGELOG.md has no entries, so there is nothing to release')
+    check_format(changelog)
     released = f"{head}{UNRELEASED}\n\n## {version} - {date}\n\n{notes}\n"
     return released + (f"\n{older}" if older else ""), notes + "\n"
 

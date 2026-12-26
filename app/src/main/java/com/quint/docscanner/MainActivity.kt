@@ -137,6 +137,7 @@ class MainActivity : ComponentActivity() {
     private var isScannerOpening by mutableStateOf(false)
     private var language by mutableStateOf(AppLanguage.SYSTEM)
     private var appearance by mutableStateOf(Appearance.SYSTEM)
+    private var isUpdateUnseen by mutableStateOf(false)
 
     private val archiveRootLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -209,6 +210,8 @@ class MainActivity : ComponentActivity() {
         appearance = Appearance.current(this)
         // On a new phone the choice has been transferred, but Android does not know it yet.
         appearance.handToAndroid(this)
+        val installedVersion = InstalledVersion(applicationContext)
+        isUpdateUnseen = installedVersion.isUnseenUpdate()
         enableEdgeToEdge()
         val backupActions = BackupActions(
             onChooseLocation = { backupLocationLauncher.launch(null) },
@@ -260,6 +263,12 @@ class MainActivity : ComponentActivity() {
                     onDeleteLearnedSender = archiveViewModel::deleteLearnedSender,
                     backup = backupViewModel.uiState,
                     backupActions = backupActions,
+                    installedVersion = installedVersion.name,
+                    isUpdateUnseen = isUpdateUnseen,
+                    onUpdateSeen = {
+                        installedVersion.markSeen()
+                        isUpdateUnseen = false
+                    },
                     onMessageShown = archiveViewModel::messageShown
                 )
             }
@@ -355,11 +364,16 @@ fun ArchiveScreen(
     onDeleteLearnedSender: (Long) -> Unit,
     backup: BackupUiState,
     backupActions: BackupActions,
+    installedVersion: String,
+    isUpdateUnseen: Boolean,
+    onUpdateSeen: () -> Unit,
     onMessageShown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var destination by rememberSaveable { mutableStateOf(ArchiveDestination.DOCUMENTS) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    // Opened through the notice. The settings open the page themselves, because it leads back to them.
+    var whatsNewOpen by rememberSaveable { mutableStateOf(false) }
     var newFolderName by rememberSaveable { mutableStateOf("") }
     val busy = state.isLoading || isScannerOpening
     val snackbarHostState = remember { SnackbarHostState() }
@@ -385,10 +399,14 @@ fun ArchiveScreen(
             onDeleteLearnedSender = onDeleteLearnedSender,
             backup = backup.copy(canChoose = state.rootUri != null),
             backupActions = backupActions,
+            installedVersion = installedVersion,
+            onWhatsNewOpened = onUpdateSeen,
             snackbarHostState = snackbarHostState,
             onClose = { settingsOpen = false },
             modifier = modifier
         )
+    } else if (whatsNewOpen) {
+        WhatsNewScreen(snackbarHostState, onClose = { whatsNewOpen = false }, modifier = modifier)
     } else if (state.rootUri == null) {
         ArchiveSetupScreen(
             busy = busy,
@@ -471,7 +489,13 @@ fun ArchiveScreen(
                         onBeginEditDetails = onBeginEditDetails,
                         onRequestDelete = onRequestDelete,
                         stalledBackup = backup.status?.takeIf { backup.isStalled },
-                        onOpenSettings = { settingsOpen = true }
+                        onOpenSettings = { settingsOpen = true },
+                        updatedTo = installedVersion.takeIf { isUpdateUnseen },
+                        onOpenWhatsNew = {
+                            whatsNewOpen = true
+                            onUpdateSeen()
+                        },
+                        onDismissUpdate = onUpdateSeen
                     )
                     ArchiveDestination.FOLDERS -> FolderContent(
                         state = state,
@@ -638,7 +662,10 @@ private fun DocumentsContent(
     onBeginEditDetails: (ArchiveDocument) -> Unit,
     onRequestDelete: (ArchiveDocument) -> Unit,
     stalledBackup: BackupStatus?,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    updatedTo: String?,
+    onOpenWhatsNew: () -> Unit,
+    onDismissUpdate: () -> Unit
 ) {
     val visibleDocuments = filterAndSortDocuments(state.documents, filter)
     var dateFilterOpen by rememberSaveable { mutableStateOf(false) }
@@ -657,6 +684,9 @@ private fun DocumentsContent(
             // In one item with the search field, which would lose the focus if its position changed.
             if (stalledBackup != null) {
                 StalledBackupNotice(stalledBackup, onOpenSettings, Modifier.padding(bottom = 10.dp))
+            }
+            if (updatedTo != null) {
+                UpdateNotice(updatedTo, onOpenWhatsNew, onDismissUpdate, Modifier.padding(bottom = 10.dp))
             }
             OutlinedTextField(
                 value = filter.query,

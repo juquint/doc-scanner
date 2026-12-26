@@ -1,6 +1,7 @@
 package com.quint.docscanner
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,10 +55,19 @@ fun SettingsScreen(
     onDeleteLearnedSender: (Long) -> Unit,
     backup: BackupUiState,
     backupActions: BackupActions,
+    installedVersion: String,
+    onWhatsNewOpened: () -> Unit,
     snackbarHostState: SnackbarHostState,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Up here, so that the settings are still scrolled to the row when the user returns from the page.
+    val scrollState = rememberScrollState()
+    var whatsNewOpen by rememberSaveable { mutableStateOf(false) }
+    if (whatsNewOpen) {
+        WhatsNewScreen(snackbarHostState, onClose = { whatsNewOpen = false }, modifier = modifier)
+        return
+    }
     BackHandler(onBack = onClose)
     Scaffold(
         modifier = modifier,
@@ -77,7 +87,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
         ) {
             SettingsChoice(
                 title = stringResource(R.string.language),
@@ -96,12 +106,22 @@ fun SettingsScreen(
             SectionTitle(stringResource(R.string.backup))
             BackupSection(backup, backupActions)
             LearnedSendersSection(learnedSenders, onDelete = onDeleteLearnedSender)
-            Text(
-                stringResource(R.string.version, BuildConfig.VERSION_NAME),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp)
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) {
+                        whatsNewOpen = true
+                        onWhatsNewOpened()
+                    }
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
+            ) {
+                Text(stringResource(R.string.whats_new))
+                Text(
+                    stringResource(R.string.version, installedVersion),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }

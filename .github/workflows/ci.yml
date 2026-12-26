@@ -1,6 +1,7 @@
 name: CI
 
-# Skipped when every changed file is listed here, because none of them affects the build or tests.
+# Skipped when every changed file is listed here, because none of them affects the build or tests. The
+# exception is CHANGELOG.md, which the app shows: the next run and the release catch a mistake in it.
 # Keep both lists the same, and in step with review.yml and "Continuous integration" in CLAUDE.md.
 # scripts/require_ci.py reads them for the release, so each must stay on one line in this format.
 on:
