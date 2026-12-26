@@ -16,7 +16,7 @@ class CiScopeTest(CiRepositoryTest):
     def merge_current_branch(self):
         """Merges the branch into the one before it, as GitHub does to test a PR."""
         git("checkout", "-q", "-")
-        self.commit("app/changed-on-main.kt")
+        self.commit("changed-on-main.kt")
         git("merge", "-q", "--no-ff", "-m", "merge", "change")
 
     def test_a_pr_with_only_ignored_files_has_no_code(self):
