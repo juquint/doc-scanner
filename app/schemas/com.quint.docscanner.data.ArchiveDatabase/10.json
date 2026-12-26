@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 10,
-    "identityHash": "d40c9425e2e63a02af5feb95efc4eca0",
+    "identityHash": "c20c584605e2ad2f91d45b07e8b181ea",
     "entities": [
       {
         "tableName": "document_metadata",
@@ -404,7 +404,7 @@
       },
       {
         "tableName": "unrestored_document",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`copiesKey` TEXT NOT NULL, `path` TEXT NOT NULL, `title` TEXT NOT NULL, `size` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `state` TEXT NOT NULL, `turn` INTEGER NOT NULL, PRIMARY KEY(`copiesKey`, `path`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`copiesKey` TEXT NOT NULL, `path` TEXT NOT NULL, `title` TEXT NOT NULL, `size` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `state` TEXT NOT NULL, `turn` INTEGER NOT NULL, `stoppedRuns` INTEGER NOT NULL, PRIMARY KEY(`copiesKey`, `path`))",
         "fields": [
           {
             "fieldPath": "copiesKey",
@@ -447,6 +447,12 @@
             "columnName": "turn",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "stoppedRuns",
+            "columnName": "stoppedRuns",
+            "affinity": "INTEGER",
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -460,7 +466,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd40c9425e2e63a02af5feb95efc4eca0')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'c20c584605e2ad2f91d45b07e8b181ea')"
     ]
   }
 }

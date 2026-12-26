@@ -162,6 +162,7 @@ abstract class ArchiveDatabase : RoomDatabase() {
                         "updatedAt INTEGER NOT NULL, " +
                         "state TEXT NOT NULL, " +
                         "turn INTEGER NOT NULL, " +
+                        "stoppedRuns INTEGER NOT NULL, " +
                         "PRIMARY KEY(copiesKey, path))"
                 )
             }

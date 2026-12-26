@@ -120,12 +120,14 @@ data class UnrestoredDocumentEntity(
     /** With [updatedAt], tells whether the backup still has the same document there. */
     val size: Long,
     val updatedAt: Long,
-    val state: UnrestoredState = UnrestoredState.UNTRIED,
+    val state: UnrestoredState = UnrestoredState.UNDECIDED,
     /**
      * A run begins with the lowest. Each try gets the highest before it starts, so that a document
-     * that ends the run in whatever way does not come first again.
+     * that ends the run in whatever way does not hold up the others. See also `BackupDao.putFirst`.
      */
-    val turn: Long = 0
+    val turn: Long = 0,
+    /** How many runs that began with this document Android has stopped before it arrived. */
+    val stoppedRuns: Int = 0
 ) {
     fun isSameAs(other: UnrestoredDocumentEntity) =
         path == other.path && size == other.size && updatedAt == other.updatedAt
@@ -133,8 +135,8 @@ data class UnrestoredDocumentEntity(
 
 /** Stored by name. */
 enum class UnrestoredState {
-    /** Also if a try was cut short, for example because the connection was lost. */
-    UNTRIED,
+    /** Not tried yet, or cut short, for example because the connection was lost. */
+    UNDECIDED,
 
     /** Fetching its PDF failed while the backup location and the archive answered, or takes longer than a run. */
     FAILED,

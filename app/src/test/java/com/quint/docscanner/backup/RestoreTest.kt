@@ -514,14 +514,17 @@ class RestoreTest {
     }
 
     @Test
-    fun aPdfThatNeedsLongerThanARun_isOfferedWhenItHadARunForItself() = runBlocking {
+    fun aPdfThatNeedsLongerThanARun_isOfferedAfterTwoRunsThatBeganWithIt() = runBlocking {
         startRestore()
         val last = oldData.documents.last().path
-        stopRunWhenReading(last, minutes = 5)
+        stopRunWhenReading(last)
         // Others came first, so the time may just have been too short.
         assertEquals(FILES - last, newFiles())
         assertEquals(emptyList<FailedDocument>(), status().failedDocuments)
 
+        // The connection may have broken once.
+        stopRunWhenReading(last)
+        assertEquals(emptyList<FailedDocument>(), status().failedDocuments)
         stopRunWhenReading(last)
         assertEquals(listOf(last), status().failedDocuments.map { it.path })
         assertEquals(BackupProblem.TOOK_TOO_LONG, status().problem)
@@ -538,8 +541,8 @@ class RestoreTest {
         val slow = oldData.documents.last().path
         location.storage.unreadable += BLOCKED
         startRestore()
-        stopRunWhenReading(slow, minutes = 5)
-        stopRunWhenReading(slow)
+        // It begins the second and the fourth run.
+        repeat(4) { stopRunWhenReading(slow) }
         assertEquals(setOf(BLOCKED, slow), status().failedDocuments.map { it.path }.toSet())
 
         location.storage.unreadable -= BLOCKED
@@ -578,23 +581,19 @@ class RestoreTest {
         assertEquals(emptyList<FailedDocument>(), status().failedDocuments)
     }
 
+    /** It fails in the 6th minute of each run, say, and Android stops the run during the second try. */
     @Test
-    fun aPdfThatHadLittleTime_isNotOffered() = runBlocking {
+    fun aPdfThatFailsLateInEachRun_isOfferedToo() = runBlocking {
         startRestore()
         val last = oldData.documents.last().path
-        stopRunWhenReading(last, minutes = 5)
-        // The connection broke after 6 minutes, and the PDF began again.
-        var reads = 0
-        stopRunWhenReading(last, minutes = 4) {
-            if (++reads == 1) {
-                minutesPassed += 6
-                throw FileNotFoundException("Connection lost")
-            }
+        stopRunWhenReading(last)
+        repeat(2) {
+            assertEquals(emptyList<FailedDocument>(), status().failedDocuments)
+            var reads = 0
+            stopRunWhenReading(last) { if (++reads == 1) throw FileNotFoundException("Read error") }
+            assertEquals(2, reads)
         }
-        assertEquals(2, reads)
-        assertEquals(emptyList<FailedDocument>(), status().failedDocuments)
-        assertTrue(run())
-        assertEquals(FILES, newFiles())
+        assertEquals(listOf(last), status().failedDocuments.map { it.path })
     }
 
     @Test
@@ -629,16 +628,13 @@ class RestoreTest {
         assertTrue(location.file(trashed.path).exists())
     }
 
-    private var minutesPassed = 0L
-
-    /** Android ends the run after it has read the PDF at [path] for some [minutes]. */
+    /** Android ends the run while it reads the PDF at [path]. */
     private suspend fun stopRunWhenReading(
         path: String,
-        minutes: Long = 10,
         reportsTimeout: Boolean = true,
         beforeReading: () -> Unit = {}
     ) = withContext(Dispatchers.IO) {
-        val runner = BackupRunner(app, PATIENCE, nanoTime = { TimeUnit.MINUTES.toNanos(minutesPassed) })
+        val runner = BackupRunner(app, PATIENCE)
         val isReading = CountDownLatch(1)
         val gate = CountDownLatch(1)
         location.storage.onRead = {
@@ -651,7 +647,6 @@ class RestoreTest {
         val stopped = async { runCatching { runner.run() } }
         assertTrue(isReading.await(30, TimeUnit.SECONDS))
         stopped.cancel()
-        minutesPassed += minutes
         gate.countDown()
         stopped.join()
         location.storage.onRead = {}

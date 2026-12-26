@@ -41,8 +41,6 @@ import java.time.LocalDate
 class BackupRunner(
     context: Context,
     private val patienceMillis: Long = BackupStorage.PATIENCE_MILLIS,
-    /** Unlike the time of day, never set back or forward. */
-    private val nanoTime: () -> Long = System::nanoTime,
     private val currentTimeMillis: () -> Long = System::currentTimeMillis
 ) {
     private val appContext = context.applicationContext
@@ -81,16 +79,15 @@ class BackupRunner(
     }
 
     /**
-     * Android has stopped the run because it took too long. A PDF that had almost a whole run without an
-     * interruption needs too long, or the location does not get on with it. One that had less time because
-     * others came before begins the next run. After an interruption it waits for its next turn.
+     * Android has stopped the run because it took too long. A PDF that this happens to more than once
+     * although the run began with it counts as failed. After others it had too little time, so the next
+     * run begins with it.
      */
     suspend fun reportTimeout() = withContext(Dispatchers.IO) {
-        currentTry?.let {
-            val document = it.document
-            if (nanoTime() - it.startedAt >= ENOUGH_TIME_NANOS) {
-                backupDao.setUnrestoredState(document.copiesKey, document.path, UnrestoredState.FAILED)
-            } else if (!it.isFirst) {
+        currentTry?.let { (document, isFirst) ->
+            if (isFirst) {
+                backupDao.countStoppedRun(document.copiesKey, document.path, STOPPED_RUNS_UNTIL_FAILED)
+            } else {
                 backupDao.putFirst(document.copiesKey, document.path)
             }
         }
@@ -225,8 +222,9 @@ class BackupRunner(
 
         /**
          * Returns the names of those whose PDFs are gone, or null if the location is no longer chosen. It
-         * begins with those that no run has got to yet and goes on with the one whose last try is longest
-         * ago, so that each gets its turn even if runs end early.
+         * begins with the one that a stopped run had too little time for, goes on with those that no run
+         * has got to yet, and then with the one whose last try is longest ago. So each gets its turn even
+         * if runs end early.
          */
         private suspend fun restoreDocuments(
             documents: List<BackupDocument>,
@@ -251,18 +249,17 @@ class BackupRunner(
                 if (!isLocationStillChosen()) return null
                 onProgress(index + 1, toRestore.size)
                 backupDao.takeTurn(document.copiesKey, document.path)
-                val isFirst = !hasBegunToRestore
+                currentTry = RestoreTry(document, isFirst = !hasBegunToRestore)
                 hasBegunToRestore = true
                 try {
-                    val isThere = retryOnce {
-                        currentTry = RestoreTry(document, isFirst, nanoTime())
-                        restorer.restore(left.getValue(document.path))
-                    }
+                    val isThere = retryOnce { restorer.restore(left.getValue(document.path)) }
                     if (!isThere) {
                         missing += document.title
                         backupDao.setUnrestoredState(document.copiesKey, document.path, UnrestoredState.GONE)
                     }
                 } catch (error: IOException) {
+                    // If the run is stopped during the checks, the PDF is not what takes too long.
+                    currentTry = null
                     checkArchive()
                     // The connection may have been lost during the second attempt, which says nothing about the PDF.
                     checkLocation()
@@ -610,8 +607,8 @@ class BackupRunner(
         }
     }
 
-    /** [startedAt] is when the PDF was last begun with from the start, as [nanoTime]. */
-    private class RestoreTry(val document: UnrestoredDocumentEntity, val isFirst: Boolean, val startedAt: Long)
+    /** [isFirst] tells whether the run began with [document]. */
+    private data class RestoreTry(val document: UnrestoredDocumentEntity, val isFirst: Boolean)
 
     private class DocumentGoneException : Exception()
     private class DocumentNotReadableException(cause: Exception) : Exception(cause)
@@ -623,8 +620,8 @@ class BackupRunner(
         /** Each can take [BackupStorage.PATIENCE_MILLIS], and Android stops a run after 10 minutes. */
         private const val MAX_FAILURES = 3
 
-        /** Android stops a run after 10 minutes. The steps before the first PDF need some of them. */
-        private const val ENOUGH_TIME_NANOS = 8 * 60 * 1_000_000_000L
+        /** More than one, because a lost connection can use up a run once. */
+        private const val STOPPED_RUNS_UNTIL_FAILED = 2
         private val oneAtATime = Mutex()
 
         /** Waits until no run is going on, and lets none begin during [block]. Cancel the run before. */

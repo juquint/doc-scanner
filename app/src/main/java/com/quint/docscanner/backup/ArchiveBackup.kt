@@ -187,7 +187,7 @@ class ArchiveBackup(
 
     /** Empty as long as a run may still bring in others by itself. */
     private fun List<UnrestoredDocumentEntity>.failedIfAllAreTried(): List<FailedDocument> =
-        if (any { it.state == UnrestoredState.UNTRIED }) emptyList()
+        if (any { it.state == UnrestoredState.UNDECIDED }) emptyList()
         else filter { it.state == UnrestoredState.FAILED }.map { FailedDocument(it.path, it.title) }.sortedBy { it.title }
 
     private fun DocumentMetadataEntity.version() = listOf(folderName, name, updatedAt, fileLastModifiedAt)
