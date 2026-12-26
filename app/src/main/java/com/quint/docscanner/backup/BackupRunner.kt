@@ -51,7 +51,7 @@ class BackupRunner(
     private val waitingClock = WaitingClock(database, currentTimeMillis)
     private val archiveRootUri = ArchiveRepository(appContext).archiveRootUri
 
-    /** The document that the run is restoring right now. */
+    /** The document that the run is restoring right now, or was when it was stopped. */
     @Volatile
     private var currentTry: RestoreTry? = null
 
@@ -249,17 +249,26 @@ class BackupRunner(
                 if (!isLocationStillChosen()) return null
                 onProgress(index + 1, toRestore.size)
                 backupDao.takeTurn(document.copiesKey, document.path)
-                currentTry = RestoreTry(document, isFirst = !hasBegunToRestore)
+                val isFirst = !hasBegunToRestore
                 hasBegunToRestore = true
                 try {
-                    val isThere = retryOnce { restorer.restore(left.getValue(document.path)) }
+                    val isThere = retryOnce {
+                        currentTry = RestoreTry(document, isFirst)
+                        try {
+                            restorer.restore(left.getValue(document.path))
+                        } catch (error: Exception) {
+                            // A read that hangs can fail long after the run was stopped, which then still counts.
+                            currentCoroutineContext().ensureActive()
+                            // If the run is stopped during the checks that follow, the PDF does not take too long.
+                            currentTry = null
+                            throw error
+                        }
+                    }
                     if (!isThere) {
                         missing += document.title
                         backupDao.setUnrestoredState(document.copiesKey, document.path, UnrestoredState.GONE)
                     }
                 } catch (error: IOException) {
-                    // If the run is stopped during the checks, the PDF is not what takes too long.
-                    currentTry = null
                     checkArchive()
                     // The connection may have been lost during the second attempt, which says nothing about the PDF.
                     checkLocation()

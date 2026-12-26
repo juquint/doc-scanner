@@ -596,6 +596,57 @@ class RestoreTest {
         assertEquals(listOf(last), status().failedDocuments.map { it.path })
     }
 
+    /** The drive hangs before it reports the error, and Android stops the run meanwhile. */
+    @Test
+    fun aPdfThatFailsOnlyAfterTheRunWasStopped_isOfferedToo() = runBlocking {
+        startRestore()
+        val last = oldData.documents.last().path
+        stopRunWhenReading(last)
+        repeat(2) {
+            assertEquals(emptyList<FailedDocument>(), status().failedDocuments)
+            var reads = 0
+            stopRunWhenReading(last, afterStop = { throw FileNotFoundException("Read error") }) {
+                if (++reads == 1) throw FileNotFoundException("Read error")
+            }
+            assertEquals(2, reads)
+        }
+        assertEquals(listOf(last), status().failedDocuments.map { it.path })
+    }
+
+    @Test
+    fun runsStoppedWhileTheConnectionIsLost_areNotTheDocumentsFault() = runBlocking {
+        startRestore()
+        val last = oldData.documents.last().path
+        stopRunWhenReading(last)
+        repeat(3) {
+            val storage = location.storage
+            val runner = BackupRunner(app, PATIENCE)
+            storage.isListingWaiting = false
+            storage.onRead = {
+                if (it == last) {
+                    storage.listingGate = CountDownLatch(1)
+                    storage.slowFolder = SampleArchiveProvider.ROOT_ID
+                    throw FileNotFoundException("Connection lost")
+                }
+            }
+            withContext(Dispatchers.IO) {
+                val stopped = async { runCatching { runner.run() } }
+                while (!storage.isListingWaiting) delay(10)
+                stopped.cancel()
+                storage.isUnreachable = true
+                storage.listingGate.countDown()
+                stopped.join()
+            }
+            runner.reportTimeout()
+            storage.slowFolder = null
+            storage.isUnreachable = false
+            storage.onRead = {}
+        }
+        assertEquals(emptyList<FailedDocument>(), status().failedDocuments)
+        assertTrue(run())
+        assertEquals(FILES, newFiles())
+    }
+
     @Test
     fun anotherPdfAtThePathOfASkippedOne_isRestored() = runBlocking {
         location.storage.unreadable += BLOCKED
@@ -632,6 +683,7 @@ class RestoreTest {
     private suspend fun stopRunWhenReading(
         path: String,
         reportsTimeout: Boolean = true,
+        afterStop: () -> Unit = {},
         beforeReading: () -> Unit = {}
     ) = withContext(Dispatchers.IO) {
         val runner = BackupRunner(app, PATIENCE)
@@ -642,6 +694,7 @@ class RestoreTest {
                 beforeReading()
                 isReading.countDown()
                 gate.await(30, TimeUnit.SECONDS)
+                afterStop()
             }
         }
         val stopped = async { runCatching { runner.run() } }

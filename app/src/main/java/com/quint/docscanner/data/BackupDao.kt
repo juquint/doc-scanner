@@ -149,7 +149,7 @@ interface BackupDao {
         return updated
     }
 
-    /** Call it before each try. Whatever ends the run then, the others come first in the next one. */
+    /** Call it before each try. The others come first in the next run, unless [putFirst] says otherwise. */
     @Query(
         "UPDATE unrestored_document SET turn = " +
             "(SELECT MAX(turn) + 1 FROM unrestored_document WHERE copiesKey = :copiesKey) " +
@@ -161,7 +161,7 @@ interface BackupDao {
     @Query("UPDATE unrestored_document SET turn = -1 WHERE copiesKey = :copiesKey AND path = :path")
     suspend fun putFirst(copiesKey: String, path: String)
 
-    /** Android has stopped a run that began with this document. It fails when that has happened [limit] times. */
+    /** A run that began with this document took too long. It fails when that has happened [limit] times. */
     @Query(
         "UPDATE unrestored_document SET stoppedRuns = stoppedRuns + 1, " +
             "state = CASE WHEN stoppedRuns + 1 >= :limit AND state != 'SKIPPED' THEN 'FAILED' ELSE state END " +
