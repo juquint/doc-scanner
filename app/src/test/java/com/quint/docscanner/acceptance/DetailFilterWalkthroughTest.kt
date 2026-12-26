@@ -2,7 +2,7 @@ package com.quint.docscanner.acceptance
 
 import androidx.annotation.StringRes
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -43,7 +43,7 @@ class DetailFilterWalkthroughTest {
         option("Musterschutz", "2").performClick()
         app.screenshot("filter-sender-search")
         click(R.string.apply)
-        assertShown("Car policy", "Home contents")
+        assertOnlyShown("Car policy", "Home contents")
         app.screenshot("filter-one-sender")
 
         openFilter(R.string.kind)
@@ -52,7 +52,7 @@ class DetailFilterWalkthroughTest {
         app.screenshot("filter-two-kinds-chosen")
         click(R.string.apply)
         app.compose.onNodeWithText("Kind: 2").assertExists()
-        assertShown("Home contents")
+        assertOnlyShown("Home contents")
         app.screenshot("filter-kinds-and-sender")
 
         app.compose.onNodeWithText("Reset filters").performClick()
@@ -65,10 +65,10 @@ class DetailFilterWalkthroughTest {
         openFilter(R.string.sender)
         option("No sender", "2").performClick()
         click(R.string.apply)
-        assertShown("Vaccination record", "Assessment with a deliberately long name to check wrapping")
+        assertOnlyShown("Vaccination record", "Assessment with a deliberately long name to check wrapping")
 
         edit("Vaccination record", sender = "Dr. Muster")
-        assertShown("Assessment with a deliberately long name to check wrapping")
+        assertOnlyShown("Assessment with a deliberately long name to check wrapping")
         edit("Assessment with a deliberately long name to check wrapping", sender = "Finanzamt")
         app.waitForText("No documents match your filters.")
         app.screenshot("filter-nothing-left")
@@ -89,12 +89,28 @@ class DetailFilterWalkthroughTest {
     fun searching_findsWordsInAnyOrderAndField() {
         openArchiveWithDetails()
         app.compose.onNodeWithText("Search documents").performTextInput("musterschutz rechnung")
-        assertShown("Home contents")
+        assertOnlyShown("Home contents")
         app.screenshot("filter-search-words")
 
         app.compose.onNodeWithText("musterschutz rechnung").performTextReplacement("nothing like this")
         app.compose.onNodeWithText("Reset filters").performClick()
         assertShown("Car policy", "Home contents")
+    }
+
+    @Test
+    fun aScanThatDoesNotMatch_isSavedButStaysHidden() {
+        openArchiveWithDetails()
+        openFilter(R.string.sender)
+        option("Musterschutz", "2").performClick()
+        click(R.string.apply)
+
+        app.finishScan()
+        app.compose.onNodeWithText("PDF name").performTextReplacement("Letter")
+        app.compose.onNodeWithText("Save").performClick()
+
+        app.waitForText("Document saved as Letter.pdf")
+        app.compose.onNodeWithText("Letter").assertDoesNotExist()
+        assertOnlyShown("Car policy", "Home contents")
     }
 
     @Test
@@ -114,11 +130,13 @@ class DetailFilterWalkthroughTest {
         openArchiveWithDetails()
         openFilter(R.string.sender)
         option("Musterschutz", "2").performClick()
+        listOf("Apply", "Cancel").forEach { app.compose.onNodeWithText(it).assertIsDisplayed() }
         app.screenshot("filter-small-options")
         click(R.string.apply)
         app.screenshot("filter-small-active")
         app.compose.onNode(hasText("Musterschutz") and hasClickAction()).performClick()
         app.screenshot("filter-small-clear")
+        listOf("Apply", "Cancel", "Clear selection").forEach { app.compose.onNodeWithText(it).assertIsDisplayed() }
     }
 
     /** Leaves "Vaccination record" and "Assessment with …" without a sender. */
@@ -158,20 +176,21 @@ class DetailFilterWalkthroughTest {
         listOfNotNull(hasText(name), count?.let { hasText(it) }, isToggleable(), inDialog).reduce { a, b -> a and b }
     )
 
-    /** Documents further down may not be composed, so this names those that are to be looked for. */
     private fun assertShown(vararg names: String) {
         app.compose.waitForIdle()
-        val all = listOf(
-            "Car policy", "Home contents", "Vaccination record", "Tax return 2024",
-            "Assessment with a deliberately long name to check wrapping"
-        )
         names.forEach { app.compose.onNodeWithText(it).assertExists() }
-        if (names.size == 1 || "Car policy" !in names) {
-            (all - names.toSet()).forEach { app.compose.onAllNodes(hasText(it)).assertCountEquals(0) }
-        }
+    }
+
+    private fun assertOnlyShown(vararg names: String) {
+        assertShown(*names)
+        (DOCUMENTS - names.toSet()).forEach { app.compose.onNodeWithText(it).assertDoesNotExist() }
     }
 
     private companion object {
+        val DOCUMENTS = listOf(
+            "Car policy", "Home contents", "Vaccination record", "Tax return 2024",
+            "Assessment with a deliberately long name to check wrapping"
+        )
         val inDialog = hasAnyAncestor(isDialog())
     }
 }

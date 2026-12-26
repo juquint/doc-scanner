@@ -110,7 +110,7 @@
     <string name="filter_date">Date</string>
     <string name="filter_clear">Clear selection</string>
     <string name="filters_reset">Reset filters</string>
-    <string name="filter_date_label">%1$s: %2$s</string>
+    <string name="filter_label">%1$s: %2$s</string>
     <string name="date_range">%1$s–%2$s</string>
     <string name="no_documents">No documents here yet.</string>
     <string name="no_matches">No documents match your filters.</string>
@@ -129,7 +129,7 @@
     <string name="kind_filter_title">Filter by kind</string>
     <string name="sender_filter_title">Filter by sender</string>
     <string name="sender_filter_search">Search senders</string>
-    <string name="no_matching_senders">No matching senders.</string>
+    <string name="filter_nothing_found">Nothing found.</string>
     <string name="without_kind">No kind</string>
     <string name="without_sender">No sender</string>
 

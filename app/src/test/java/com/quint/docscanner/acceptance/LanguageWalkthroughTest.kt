@@ -110,7 +110,11 @@ class LanguageWalkthroughTest {
     /** Opens every screen and dialog once, for looking at them. */
     private fun tour(language: String) {
         fun screenshot(name: String) = app.screenshot("$language-$name")
-        fun click(id: Int) = app.compose.onAllNodes(hasText(app.text(id)) and hasClickAction()).onFirst().performClick()
+        fun click(id: Int) = app.compose.onNode(hasText(app.text(id)) and hasClickAction()).performClick()
+
+        // Offered twice if nothing matches: below the filters and in the empty list.
+        fun resetFilters() =
+            app.compose.onAllNodes(hasText(app.text(R.string.filters_reset)) and hasClickAction()).onFirst().performClick()
 
         app.waitForText(app.text(R.string.setup_choose))
         screenshot("setup")
@@ -128,13 +132,13 @@ class LanguageWalkthroughTest {
         screenshot("date-filter-range")
         click(R.string.apply)
         screenshot("date-range-active")
-        click(R.string.filters_reset)
+        resetFilters()
         click(R.string.filter_date)
         click(R.string.date_filter_month)
         screenshot("date-filter-month")
         click(R.string.apply)
         screenshot("date-filter-active")
-        click(R.string.filters_reset)
+        resetFilters()
 
         click(R.string.kind)
         screenshot("kind-filter")

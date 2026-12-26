@@ -2,7 +2,6 @@ package com.quint.docscanner
 
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.withoutForbiddenCharacters
-import java.util.Locale
 
 /**
  * The kinds or senders to show. Null stands for documents without one. Without any [values], the
@@ -39,9 +38,13 @@ fun detailOptions(details: List<String?>, chosen: DetailFilter, spelling: Detail
 }
 
 /** The kind and the sender, as far as the name does not already say them. */
-fun ArchiveDocument.detailsMissingInName(): List<String> = listOfNotNull(kind, sender).filterNot { detail ->
-    // The suggested name has them without the characters that file names cannot contain.
-    name.containsTerm(detail) || name.containsTerm(detail.withoutForbiddenCharacters())
+fun ArchiveDocument.detailsMissingInName(): List<String> {
+    val shownName = name.removeSuffix(".pdf").withWholeUmlauts()
+    return listOfNotNull(kind, sender).filterNot { detail ->
+        val term = detail.withWholeUmlauts()
+        // The suggested name has them without the characters that file names cannot contain.
+        shownName.containsTerm(term) || shownName.containsTerm(term.withoutForbiddenCharacters())
+    }
 }
 
 /** Whether [term] occurs, but not as part of a longer word. */
@@ -53,4 +56,4 @@ private fun String.containsTerm(term: String): Boolean =
                 getOrNull(start + term.length)?.isLetterOrDigit() != true
         }
 
-private fun keyOf(value: String?): String? = value?.lowercase(Locale.ROOT)
+private fun keyOf(value: String?): String? = value?.let(::withoutCase)

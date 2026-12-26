@@ -484,29 +484,32 @@ fun ArchiveScreen(
                 if (state.archiveLoadFailed) {
                     ArchiveReconnectContent(onChooseRoot = onChooseRoot)
                 } else when (destination) {
-                    ArchiveDestination.DOCUMENTS -> DocumentsContent(
-                        state = state,
-                        filter = state.searchFilter,
-                        onQueryChange = onSearchQueryChange,
-                        onFolderFilterChange = onFolderFilterChange,
-                        onSortOrderChange = onSortOrderChange,
-                        onDateFilterChange = onDateFilterChange,
-                        onKindFilterChange = onKindFilterChange,
-                        onSenderFilterChange = onSenderFilterChange,
-                        onResetFilters = onResetFilters,
-                        onOpenDocument = onOpenDocument,
-                        onBeginRename = onBeginRename,
-                        onBeginEditDetails = onBeginEditDetails,
-                        onRequestDelete = onRequestDelete,
-                        stalledBackup = backup.status?.takeIf { backup.isStalled },
-                        onOpenSettings = { settingsOpen = true },
-                        updatedTo = installedVersion.takeIf { isUpdateUnseen },
-                        onOpenWhatsNew = {
-                            whatsNewOpen = true
-                            onUpdateSeen()
-                        },
-                        onDismissUpdate = onUpdateSeen
-                    )
+                    // An open filter and what is chosen in it belong to one archive.
+                    ArchiveDestination.DOCUMENTS -> key(state.rootUri) {
+                        DocumentsContent(
+                            state = state,
+                            filter = state.searchFilter,
+                            onQueryChange = onSearchQueryChange,
+                            onFolderFilterChange = onFolderFilterChange,
+                            onSortOrderChange = onSortOrderChange,
+                            onDateFilterChange = onDateFilterChange,
+                            onKindFilterChange = onKindFilterChange,
+                            onSenderFilterChange = onSenderFilterChange,
+                            onResetFilters = onResetFilters,
+                            onOpenDocument = onOpenDocument,
+                            onBeginRename = onBeginRename,
+                            onBeginEditDetails = onBeginEditDetails,
+                            onRequestDelete = onRequestDelete,
+                            stalledBackup = backup.status?.takeIf { backup.isStalled },
+                            onOpenSettings = { settingsOpen = true },
+                            updatedTo = installedVersion.takeIf { isUpdateUnseen },
+                            onOpenWhatsNew = {
+                                whatsNewOpen = true
+                                onUpdateSeen()
+                            },
+                            onDismissUpdate = onUpdateSeen
+                        )
+                    }
                     ArchiveDestination.FOLDERS -> FolderContent(
                         state = state,
                         newFolderName = newFolderName,
@@ -773,7 +776,7 @@ private fun DocumentsContent(
                 )
             }
             // Below the row, where it is in view however long the chips are.
-            if (filter.filtersByDetails) ResetFiltersButton(onResetFilters)
+            if (filter.hasActiveChip) ResetFiltersButton(onResetFilters)
         }
         item {
             var sortMenuExpanded by remember { mutableStateOf(false) }
@@ -822,7 +825,7 @@ private fun DocumentsContent(
         }
         if (visibleDocuments.isEmpty()) {
             item {
-                val isNarrowed = filter.query.isNotBlank() || filter.filtersByDetails
+                val isNarrowed = filter.query.isNotBlank() || filter.hasActiveChip
                 Column(modifier = Modifier.padding(vertical = 32.dp)) {
                     Text(
                         stringResource(if (isNarrowed) R.string.no_matches else R.string.no_documents),
@@ -1056,7 +1059,7 @@ private fun DocumentDateFilter.displayLabel(): String {
             dates.format(untilExclusive.minusDays(1))
         )
     }
-    return stringResource(R.string.filter_date_label, stringResource(field.label), period)
+    return stringResource(R.string.filter_label, stringResource(field.label), period)
 }
 
 @Composable

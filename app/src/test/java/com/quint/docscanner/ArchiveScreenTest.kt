@@ -6,6 +6,11 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
@@ -298,9 +303,8 @@ class ArchiveScreenTest {
         }
 
         composeRule.onNodeWithText("PDF name").performTextReplacement("Mine")
-        listOf("Kind", "Sender", "Reset name", "Set document date").forEach {
-            composeRule.onNode(field(it)).assertDoesNotExist()
-        }
+        listOf("Kind", "Sender").forEach { composeRule.onNode(field(it)).assertDoesNotExist() }
+        listOf("Reset name", "Set document date").forEach { composeRule.onNodeWithText(it).assertDoesNotExist() }
     }
 
     private class ScanDialog(initial: ArchiveUiState) {
@@ -957,6 +961,61 @@ class ArchiveScreenTest {
         composeRule.onAllNodesWithText("Reset filters").onFirst().performClick()
         composeRule.onNodeWithText("Date").assertIsDisplayed()
         composeRule.onNodeWithText("Reset filters").assertDoesNotExist()
+    }
+
+    @Test
+    fun cancellingTheDateFilter_changesNothing() {
+        composeRule.setContent { DocScannerTheme { TestArchiveScreen(state = populatedState()) } }
+        composeRule.onNodeWithText("Date").performClick()
+        composeRule.onNodeWithText("Month").performClick()
+        composeRule.onNodeWithText("Cancel").performClick()
+
+        composeRule.onNodeWithText("Date").assertIsDisplayed()
+        composeRule.onNodeWithText("Reset filters").assertDoesNotExist()
+    }
+
+    @Test
+    fun aRemovedTick_staysRemovedWhenThePhoneIsTurned() {
+        val state = populatedState().copy(
+            documents = listOf(filed("a", kind = "Rechnung")),
+            searchFilter = DocumentSearchFilter(kinds = DetailFilter("Rechnung"))
+        )
+        val tester = StateRestorationTester(composeRule)
+        tester.setContent { DocScannerTheme { TestArchiveScreen(state = state) } }
+        composeRule.onNode(hasText("Rechnung") and hasClickAction() and isSelectable()).performClick()
+        composeRule.onNode(hasText("Rechnung") and isToggleable()).performClick().assertIsOff()
+
+        tester.emulateSavedInstanceStateRestore()
+
+        composeRule.onNode(hasText("Rechnung") and isToggleable()).assertIsOff()
+    }
+
+    @Test
+    fun searchingForASender_startsAtTheFirstMatch() {
+        val senders = (10..60).map { "Muster $it" }
+        val state = populatedState().copy(documents = senders.map { filed(it, sender = it) })
+        composeRule.setContent { DocScannerTheme { TestArchiveScreen(state = state) } }
+        composeRule.onNodeWithText("Sender").performClick()
+        composeRule.onNode(hasScrollToNodeAction() and hasAnyAncestor(isDialog()))
+            .performScrollToNode(hasText("Muster 60"))
+
+        composeRule.onNodeWithText("Search senders").performTextInput("muster")
+
+        composeRule.onNode(hasText("Muster 10") and isToggleable()).assertIsDisplayed()
+        composeRule.onNode(hasText("muster") and hasSetTextAction()).performTextReplacement("nobody")
+        composeRule.onNodeWithText("Nothing found.").assertIsDisplayed()
+    }
+
+    @Test
+    fun switchingTheArchive_closesAnOpenFilter() {
+        var state by mutableStateOf(populatedState().copy(documents = listOf(filed("a", sender = "Vodafone"))))
+        composeRule.setContent { DocScannerTheme { TestArchiveScreen(state = state) } }
+        composeRule.onNodeWithText("Sender").performClick()
+        composeRule.onNode(hasText("Vodafone") and isToggleable()).performClick()
+
+        state = state.copy(rootUri = Uri.parse("content://archive/other"), documents = emptyList())
+
+        composeRule.onNodeWithText("Filter by sender").assertDoesNotExist()
     }
 
     @Test

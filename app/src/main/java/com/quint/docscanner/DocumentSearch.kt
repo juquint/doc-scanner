@@ -2,6 +2,7 @@ package com.quint.docscanner
 
 import androidx.annotation.StringRes
 import com.quint.docscanner.data.ArchiveDocument
+import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -43,8 +44,8 @@ data class DocumentSearchFilter(
     val kinds: DetailFilter = DetailFilter(),
     val senders: DetailFilter = DetailFilter()
 ) {
-    /** Whether documents are filtered by one of their details. */
-    val filtersByDetails: Boolean get() = dateFilter != null || kinds.isActive || senders.isActive
+    /** Whether a filter is active that the row of chips below the folders shows. */
+    val hasActiveChip: Boolean get() = dateFilter != null || kinds.isActive || senders.isActive
 
     /** Without the search and all filters, but in the same order. */
     fun reset() = DocumentSearchFilter(sortOrder = sortOrder)
@@ -55,7 +56,7 @@ fun filterAndSortDocuments(
     filter: DocumentSearchFilter,
     zoneId: ZoneId = ZoneId.systemDefault()
 ): List<ArchiveDocument> {
-    val words = filter.query.split(WHITESPACE).filter(String::isNotEmpty)
+    val words = filter.query.withWholeUmlauts().split(WHITESPACE).filter(String::isNotEmpty)
     val matching = documents.filter { document ->
         (filter.folderName == null || document.folderName == filter.folderName) &&
             words.all(document::mentions) &&
@@ -87,7 +88,10 @@ fun filterAndSortDocuments(
 private val WHITESPACE = Regex("""\s+""")
 
 private fun ArchiveDocument.mentions(word: String): Boolean =
-    listOfNotNull(name, folderName, kind, sender).any { it.contains(word, ignoreCase = true) }
+    listOfNotNull(name, folderName, kind, sender).any { it.withWholeUmlauts().contains(word, ignoreCase = true) }
+
+/** Some computers, such as Macs, store an "ü" in a file name as "u" and a separate mark. */
+fun String.withWholeUmlauts(): String = Normalizer.normalize(this, Normalizer.Form.NFC)
 
 private fun matchesDateFilter(
     document: ArchiveDocument,

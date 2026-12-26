@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
@@ -25,7 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,7 +48,7 @@ fun DetailFilterChip(
     val text = when (filter.values.size) {
         0 -> stringResource(label)
         1 -> filter.values.single()?.let(spelling::spellingOf) ?: stringResource(without)
-        else -> stringResource(R.string.filter_date_label, stringResource(label), filter.values.size.toString())
+        else -> stringResource(R.string.filter_label, stringResource(label), filter.values.size.toString())
     }
     FilterChip(
         selected = filter.isActive,
@@ -74,6 +75,7 @@ fun DetailFilterDialog(
 ) {
     var chosen by rememberSaveable(stateSaver = DETAIL_FILTER_SAVER) { mutableStateOf(current) }
     var query by rememberSaveable { mutableStateOf("") }
+    val listState = rememberLazyListState()
     // With the current ones, so that an entry no document has does not vanish at the tap that removes it.
     val options = optionsFor(DetailFilter(current.values + chosen.values)).filter { option ->
         query.isBlank() || option.value?.contains(query.trim(), ignoreCase = true) == true
@@ -90,7 +92,11 @@ fun DetailFilterDialog(
                 if (searchLabel != null) {
                     OutlinedTextField(
                         value = query,
-                        onValueChange = { query = it },
+                        onValueChange = {
+                            query = it
+                            // Or the first matches could be out of view above.
+                            listState.requestScrollToItem(0)
+                        },
                         label = { Text(stringResource(searchLabel)) },
                         leadingIcon = { Icon(Icons.Default.Search, null) },
                         singleLine = true,
@@ -98,9 +104,9 @@ fun DetailFilterDialog(
                     )
                 }
                 if (options.isEmpty()) {
-                    Text(stringResource(if (query.isBlank()) R.string.no_documents else R.string.no_matching_senders))
+                    Text(stringResource(if (query.isBlank()) R.string.no_documents else R.string.filter_nothing_found))
                 }
-                LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
+                LazyColumn(state = listState, modifier = Modifier.weight(1f, fill = false)) {
                     items(options) { option ->
                         OptionRow(
                             name = option.value ?: stringResource(without),
@@ -142,4 +148,6 @@ private fun OptionRow(name: String, count: Int, isChosen: Boolean, onToggle: () 
     }
 }
 
-private val DETAIL_FILTER_SAVER = listSaver<DetailFilter, String?>({ it.values }, { DetailFilter(it) })
+/** Not a listSaver, which saves nothing for an empty list, so that the removed values would be back. */
+private val DETAIL_FILTER_SAVER =
+    Saver<DetailFilter, ArrayList<String?>>(save = { ArrayList(it.values) }, restore = { DetailFilter(it.toList()) })

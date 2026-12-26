@@ -104,7 +104,7 @@
     <string name="filter_date">Datum</string>
     <string name="filter_clear">Auswahl leeren</string>
     <string name="filters_reset">Filter zurücksetzen</string>
-    <string name="filter_date_label">%1$s: %2$s</string>
+    <string name="filter_label">%1$s: %2$s</string>
     <string name="date_range">%1$s – %2$s</string>
     <string name="no_documents">Hier sind noch keine Dokumente.</string>
     <string name="no_matches">Keine Dokumente passen zu deinen Filtern.</string>
@@ -123,9 +123,10 @@
     <string name="kind_filter_title">Nach Art filtern</string>
     <string name="sender_filter_title">Nach Absender filtern</string>
     <string name="sender_filter_search">Absender suchen</string>
-    <string name="no_matching_senders">Keine passenden Absender.</string>
+    <string name="filter_nothing_found">Nichts gefunden.</string>
     <string name="without_kind">Ohne Art</string>
     <string name="without_sender">Ohne Absender</string>
+
     <!-- Date filter -->
     <string name="date_filter_title">Nach Datum filtern</string>
     <string name="date_field">Datumsfeld</string>

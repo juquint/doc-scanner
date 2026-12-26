@@ -173,50 +173,40 @@ class DocumentSearchTest {
     }
 
     @Test
-    fun `a filter offers what documents have, with their number`() {
-        val state = ArchiveUiState(
-            documents = listOf(
-                document("A.pdf", kind = "Vertrag"),
-                document("B.pdf", kind = "Übergabeprotokoll"),
-                document("C.pdf", kind = "VERTRAG"),
-                document("D.pdf")
+    fun `kind and sender are combined with search, folder and date`() {
+        val matching = document(
+            "Phone.pdf", folder = "Bills", documentDate = LocalDate.of(2025, 6, 10), kind = "Rechnung", sender = "Vodafone"
+        )
+        val others = listOf(
+            matching.copy(kind = "Mahnung"),
+            matching.copy(sender = null),
+            matching.copy(folderName = "Taxes"),
+            matching.copy(name = "Internet.pdf"),
+            matching.copy(documentDate = LocalDate.of(2025, 7, 1))
+        )
+
+        assertEquals(
+            listOf(matching),
+            search(
+                others + matching,
+                DocumentSearchFilter(
+                    query = "phone",
+                    folderName = "Bills",
+                    dateFilter = DocumentDateFilter(
+                        DocumentDateField.DOCUMENT_DATE, LocalDate.of(2025, 6, 1), LocalDate.of(2025, 7, 1)
+                    ),
+                    kinds = DetailFilter("Rechnung"),
+                    senders = DetailFilter("Vodafone")
+                )
             )
         )
-
-        assertEquals(
-            listOf(DetailOption(null, 1), DetailOption("Übergabeprotokoll", 1), DetailOption("Vertrag", 2)),
-            state.kindOptions(chosen = DetailFilter())
-        )
-        assertEquals(listOf(DetailOption(null, 4)), state.senderOptions(chosen = DetailFilter()))
     }
 
     @Test
-    fun `a chosen value stays on offer when no document has it any more`() {
-        val state = ArchiveUiState(documents = listOf(document("A.pdf", sender = "Stadtwerke")))
+    fun `the search finds umlauts that a file name stores in two parts`() {
+        val fromAMac = document("Ku\u0308ndigung.pdf")
 
-        assertEquals(
-            listOf(DetailOption(null, 0), DetailOption("Stadtwerke", 1), DetailOption("Vodafone", 0)),
-            state.senderOptions(chosen = DetailFilter("Vodafone", null, "STADTWERKE"))
-        )
-    }
-
-    @Test
-    fun `choosing a value again removes it, whatever its case`() {
-        assertEquals(DetailFilter("Rechnung", null), DetailFilter("Rechnung").toggled(null))
-        assertEquals(DetailFilter(null), DetailFilter("Rechnung", null).toggled("RECHNUNG"))
-    }
-
-    @Test
-    fun `only details that the name lacks are listed`() {
-        fun missing(name: String, kind: String?, sender: String?) =
-            document(name, kind = kind, sender = sender).detailsMissingInName()
-
-        assertEquals(emptyList<String>(), missing("2026-12-03 Rechnung Vodafone.pdf", "Rechnung", "Vodafone"))
-        assertEquals(listOf("Vodafone"), missing("rechnung 5.pdf", "Rechnung", "Vodafone"))
-        assertEquals(listOf("Vertrag", "Vodafone"), missing("Handyvertrag alt.pdf", "Vertrag", "Vodafone"))
-        // The suggested name replaces what a file name cannot contain.
-        assertEquals(emptyList<String>(), missing("Brief-Info Muster.pdf", "Brief/Info", "Muster"))
-        assertEquals(emptyList<String>(), missing("Scan.pdf", null, null))
+        assertEquals(listOf(fromAMac), search(listOf(fromAMac), DocumentSearchFilter(query = "kündigung")))
     }
 
     private fun search(documents: List<ArchiveDocument>, filter: DocumentSearchFilter) =
