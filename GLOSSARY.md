@@ -46,7 +46,7 @@ _Avoid_: Target, remote, destination
 
 **Restore**:
 Bringing the **Backup** of another phone or archive into this **Archive**, without overwriting what is there. Afterwards the **Backup location** belongs to this archive.
-_Avoid_: import, sync
+_Avoid_: Import, sync
 
 **Trash**:
 The folder in the **Backup location** for copies of documents that were deleted on the phone. They stay there for 30 days and are not part of the **Backup** any more.

@@ -246,11 +246,13 @@ class ArchiveRepository(
     ) = withContext(Dispatchers.IO) {
         val existing = metadataDao.findByUri(rootUri.toString(), document.uri.toString())
             ?: throw ArchiveException(R.string.cause_metadata_missing)
+        // What the user has left alone may have been restored from a backup since they saw it.
         metadataDao.update(
             existing.copy(
-                documentDateEpochDay = details.date?.toEpochDay(),
-                kind = details.kind,
-                sender = details.sender,
+                documentDateEpochDay =
+                    if (details.date == document.documentDate) existing.documentDateEpochDay else details.date?.toEpochDay(),
+                kind = if (details.kind == document.kind) existing.kind else details.kind,
+                sender = if (details.sender == document.sender) existing.sender else details.sender,
                 updatedAt = currentTimeMillis()
             )
         )

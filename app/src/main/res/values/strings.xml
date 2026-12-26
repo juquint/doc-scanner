@@ -19,6 +19,7 @@
     <string name="setup_choose">Choose archive directory</string>
     <string name="reconnect_title">Reconnect your archive</string>
     <string name="reconnect_text">The app could not read the selected directory. Select the same directory again. Your folders and PDFs have not been deleted.</string>
+    <string name="reconnect_restore">On a new phone without your PDFs, choose an empty directory instead. You can then restore your backup in the settings.</string>
     <string name="reconnect_choose">Reconnect archive</string>
 
     <!-- Buttons used in several places -->

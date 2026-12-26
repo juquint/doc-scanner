@@ -22,7 +22,8 @@ import java.util.UUID
 internal class NotArrivedException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 /**
- * The files in a backup location, or in the archive while a backup is restored into it. Paths are relative to it: `folder/file`, or a bare name directly in it.
+ * The files in a backup location, or in the archive while a backup is restored into it. Paths are
+ * relative to it: `folder/file`, or a bare name directly in it.
  * An instance remembers what it has listed, so use a new one for each run.
  *
  * An access that fails ends the operation at once, except that a refused renaming is repeated, and
@@ -117,12 +118,11 @@ internal class BackupStorage(
 
     private suspend fun findOrCreateFolder(requestedName: String): String {
         val entries = entriesIn(ROOT)
-        val existing = entries.filter { it.isDirectory }.let { folders ->
-            folders.find { it.name == requestedName }
-                ?: folders.find { it.name.equals(requestedName, ignoreCase = true) }
-        }
-        if (existing != null) return existing.name
-        val name = uniqueName(requestedName, entries.map { it.name })
+        val (folders, files) = entries.partition { it.isDirectory }
+        folders.find { it.name == requestedName }?.let { return it.name }
+        // If a file has the name, the folder got a number the first time.
+        val name = uniqueName(requestedName, files.map { it.name })
+        folders.find { it.name.equals(name, ignoreCase = true) }?.let { return it.name }
         val created = resolver.entryAt(create(root, Document.MIME_TYPE_DIR, name))
         entries += created
         listings[created.name] = mutableListOf()

@@ -35,9 +35,9 @@ internal class BackupRestorer(
 
     /** Paths of the copies whose documents are in the archive by now. */
     suspend fun restoredPaths(): Set<String> =
-        backupDao.documents(location.locationUri).mapNotNull { it.file?.path }.toSet()
+        backupDao.documents(location.copiesKey).mapNotNull { it.file?.path }.toSet()
 
-    /** A folder that is there already keeps its colour, unless it never got one. */
+    /** A folder that is there already keeps its colour. Only one made outside the app may have none. */
     suspend fun restoreFolders(folders: List<BackupFolder>) {
         archive.forgetListings()
         for (folder in folders) {
@@ -73,13 +73,15 @@ internal class BackupRestorer(
      * It may have a number in its name.
      */
     private suspend fun findSame(source: ListedEntry, document: BackupDocument, folder: String): ListedEntry? {
-        val restored = backupDao.documents(location.locationUri).map { it.documentId }.toSet()
+        val restored = backupDao.documents(location.copiesKey).map { it.documentId }.toSet()
         val taken = metadataDao.listForArchive(location.archiveUri).filter { it.id in restored }
             .map { it.documentUri }.toSet()
         val numbered = document.name.substringBeforeLast('.') + " ("
         return archive.filesIn(folder)
             .filter { it.name.equals(document.name, ignoreCase = true) || it.name.startsWith(numbered, ignoreCase = true) }
             .filter { it.size != null && it.size == source.size && it.uri.toString() !in taken }
+            // The one with the very same name first: its numbered neighbour may be a document of its own.
+            .sortedByDescending { it.name.equals(document.name, ignoreCase = true) }
             .firstOrNull { hasSameContent(it.uri, source.uri) }
     }
 
@@ -131,7 +133,7 @@ internal class BackupRestorer(
         val restored = checkNotNull(metadataDao.findByUri(location.archiveUri, uri))
         backupDao.putDocument(
             BackedUpDocumentEntity(
-                locationUri = location.locationUri,
+                locationUri = location.copiesKey,
                 documentId = restored.id,
                 folderName = document.folder,
                 name = if (document.isOutdated) nameOf(document.path) else document.name,
@@ -160,12 +162,12 @@ internal class BackupRestorer(
      * document gets. [missing] names the documents whose PDFs were no longer there.
      */
     suspend fun finish(trash: List<TrashedDocument>, missing: List<String>) = database.withTransaction {
-        val known = backupDao.documents(location.locationUri)
+        val known = backupDao.documents(location.copiesKey)
         val paths = known.mapNotNull { it.file?.path }.toSet()
         val lowest = minOf(0L, known.minOfOrNull { it.documentId } ?: 0L)
         backupDao.putDocuments(
             trash.filterNot { it.path in paths }.mapIndexed { index, trashed ->
-                trashed.copy(id = lowest - 1 - index).asCopyIn(location.locationUri)
+                trashed.copy(id = lowest - 1 - index).asCopyIn(location.copiesKey)
             }
         )
         backupDao.setMissingDocuments(

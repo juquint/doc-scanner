@@ -138,7 +138,7 @@ class ArchiveBackup(
 
     private fun observe(location: BackupLocationEntity): Flow<BackupStatus> = combine(
         database.documentMetadataDao().observeArchive(location.archiveUri),
-        backupDao.observeDocuments(location.locationUri),
+        backupDao.observeDocuments(location.copiesKey),
         database.folderMetadataDao().observeArchive(location.archiveUri),
         database.documentMetadataDao().observeAllIds()
     ) { documents, copies, folders, allIds ->
@@ -175,7 +175,7 @@ class ArchiveBackup(
         try {
             adopt(archive, uri, restores)
         } catch (error: Exception) {
-            if (!hadAccess) release(uri)
+            if (!hadAccess) release(uri) else if (restores) releaseUnlessUsed(uri)
             throw when (error) {
                 is CancellationException, is ArchiveException -> error
                 is BackupException -> ArchiveException(UiText(error.problem.text), error)
@@ -193,6 +193,10 @@ class ArchiveBackup(
         val stored = backupDao.ownLocation(archive.toString(), identity)
         val isCurrent = stored?.locationUri == uri.toString()
         val otherId = data?.backupId?.takeUnless { it == backupId || isCurrent && it == stored.restoresFrom }
+        // A backup that is to be restored but gone is no empty folder. It may come back.
+        if (data == null && (restores || isCurrent && stored.restoresFrom != null)) {
+            throw BackupException(BackupProblem.DATA_NOT_READABLE)
+        }
         if (otherId != null && !restores) return OtherBackup(uri, data.documents.size)
         // The same folder can have several addresses, so comparing them is not enough.
         if (!isCurrent && storage.withProbe { resolver.holds(archive, it) }) {

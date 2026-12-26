@@ -124,7 +124,6 @@ fun BackupSection(state: BackupUiState, actions: BackupActions) {
             RemoveLocationButton(enabled = !state.isChecking, onRemove = actions.onRemoveLocation)
         }
     }
-    state.otherBackup?.let { RestoreDialog(it, actions.onRestore, actions.onDeclineRestore) }
     if (state.isChecking) {
         Column(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
@@ -233,8 +232,9 @@ private fun MissingDocuments(names: List<String>, onSeen: () -> Unit) {
     }
 }
 
+/** Offers to restore the backup that is in the folder the user has just chosen. */
 @Composable
-private fun RestoreDialog(backup: OtherBackup, onRestore: () -> Unit, onDecline: () -> Unit) {
+fun RestoreDialog(backup: OtherBackup, onRestore: () -> Unit, onDecline: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDecline,
         title = { Text(stringResource(R.string.backup_restore_title)) },

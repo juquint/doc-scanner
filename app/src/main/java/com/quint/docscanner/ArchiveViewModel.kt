@@ -104,7 +104,8 @@ class ArchiveViewModel(
 
     /**
      * Held by each load, and by each change together with its reload. A load deletes the details of
-     * every document it has not listed, so nothing may be saved or renamed while it runs.
+     * every document it has not listed, so nothing may be saved or renamed while it runs. A backup
+     * that restores documents does not hold it: a load spares what was stored after it had begun.
      */
     private val archiveAccess = Mutex()
 
@@ -140,11 +141,23 @@ class ArchiveViewModel(
         }
     }
 
-    /** Shows what a backup has put into the archive. An open dialog stays. */
-    fun reload() {
-        val rootUri = uiState.rootUri ?: return
+    /**
+     * Shows what a backup has put into the archive. The user has not asked for this, so a message and
+     * an open dialog stay, and a failure is no reason to tell them that the archive is lost.
+     */
+    fun reloadQuietly() {
         viewModelScope.launch {
-            runOperation(R.string.failed_open_archive) { finishAndReload(rootUri) { it } }
+            archiveAccess.withLock {
+                val rootUri = uiState.rootUri ?: return@withLock
+                try {
+                    val archive = readArchive(rootUri)
+                    if (rootUri == uiState.rootUri) uiState = uiState.withArchive(archive)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.w(TAG, "Could not reload the archive", error)
+                }
+            }
         }
     }
 

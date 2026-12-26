@@ -13,6 +13,7 @@ import com.quint.docscanner.acceptance.SampleStorage
 import com.quint.docscanner.acceptance.forgetProcessSingletons
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveDocument
+import com.quint.docscanner.data.ArchiveException
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.DocumentDetails
@@ -34,6 +35,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
 
 /** Restores the backup of one phone into the archive of a new one, which has an address and database of its own. */
@@ -247,6 +249,139 @@ class RestoreTest {
         assertTrue(location.file("Insurance/Car policy.pdf").exists())
     }
 
+    @Test
+    fun detailsEditedFromAnOldList_doNotEraseRestoredOnes() = runBlocking {
+        oldData.documents.forEach { location.file(it.path).copyTo(newFile(it.path)) }
+        val shownBefore = document("Insurance", "Car policy")
+        restore()
+        repository.updateDocumentDetails(newArchive, shownBefore, DocumentDetails(sender = "Entered here"))
+
+        val policy = document("Insurance", "Car policy")
+        assertEquals(DETAILS.copy(sender = "Entered here"), DocumentDetails(policy.documentDate, policy.kind, policy.sender))
+    }
+
+    @Test
+    fun aFolderMadeOutsideTheApp_getsItsColour() = runBlocking {
+        newFile("Taxes").mkdirs()
+        restore()
+        assertEquals(FolderColor.RED, repository.listFolders(newArchive).entries.first { it.name == "Taxes" }.color)
+    }
+
+    @Test
+    fun aFileWithTheNameOfAFolder_staysAndTheFolderIsMadeOnce() = runBlocking {
+        newFile("Taxes").writeText("mine")
+        restore()
+        assertEquals("mine", newFile("Taxes").readText())
+        assertEquals(
+            FILES.map { it.replace("Taxes/", "Taxes (2)/") }.toSet() + "Taxes", newFiles()
+        )
+    }
+
+    @Test
+    fun twoEqualPdfsThatAreStillThere_doNotBecomeThree() = runBlocking {
+        val policy = location.file("Insurance/Car policy.pdf")
+        policy.copyTo(location.file("Insurance/Car policy (2).pdf"))
+        val entry = oldData.documents.single { it.name == "Car policy.pdf" }
+        writeOldData(
+            oldData.copy(
+                documents = oldData.documents +
+                    entry.copy(id = 99, name = "Car policy (2).pdf", path = "Insurance/Car policy (2).pdf")
+            )
+        )
+        val files = FILES + "Insurance/Car policy (2).pdf"
+        files.forEach { location.file(it).copyTo(newFile(it)) }
+        backup.chooseLocation(location.uri, restores = true)
+        assertTrue(run())
+        assertEquals(files, newFiles())
+    }
+
+    /** The first archive of this phone backs up to the same folder. */
+    @Test
+    fun anAbandonedRestore_leavesTheBackupOfAnotherArchiveOnThisPhoneAlone() = runBlocking {
+        restore()
+        val files = location.files()
+        val paths = location.data().documents.map { it.path }.toSet()
+        val trash = location.data().trash
+        val second = secondArchive()
+        select(second)
+        assertEquals(5, backup.chooseLocation(location.uri)?.documents)
+        backup.chooseLocation(location.uri, restores = true)
+        // One PDF arrives.
+        secondStorage.writesLeft = 1
+        assertFalse(run())
+        secondStorage.writesLeft = null
+        secondStorage.isUnreachable = false
+
+        select(newArchive)
+        assertTrue(run())
+        assertEquals(files, location.files())
+        assertEquals(paths, location.data().documents.map { it.path }.toSet())
+        assertEquals(trash, location.data().trash)
+
+        // The second archive has not taken the first one's copies for restored documents.
+        select(second)
+        assertTrue(status().isRestoring)
+        assertTrue(run())
+        assertEquals(FILES, secondStorage.directory.pdfs())
+        // From now on the folder is its own.
+        select(newArchive)
+        assertFalse(run())
+        assertEquals(BackupProblem.OTHER_BACKUP, status().problem)
+        // The first archive can get the folder back.
+        assertEquals(5, backup.chooseLocation(location.uri)?.documents)
+        backup.chooseLocation(location.uri, restores = true)
+        assertTrue(run())
+        assertEquals(files, location.files())
+        assertEquals(FILES, newFiles())
+    }
+
+    @Test
+    fun whatTheOldPhoneBacksUpMeanwhile_isRestoredToo() = runBlocking {
+        startRestore()
+        val entry = oldData.documents.first()
+        newStorage.onWrite = {
+            newStorage.onWrite = {}
+            location.file("Insurance/Late.pdf").writeText("%PDF late")
+            writeOldData(
+                oldData.copy(
+                    documents = oldData.documents +
+                        entry.copy(id = 99, folder = "Insurance", name = "Late.pdf", path = "Insurance/Late.pdf", size = 9)
+                )
+            )
+        }
+        assertTrue(run())
+        assertEquals(FILES + "Insurance/Late.pdf", newFiles())
+        assertEquals(newFiles(), location.data().documents.map { it.path }.toSet())
+    }
+
+    @Test
+    fun choosingTheFolderAgainWithoutItsDataFile_doesNotEndTheRestore() = runBlocking {
+        startRestore()
+        val data = location.file(BackupData.FILE_NAME)
+        val text = data.readText()
+        data.delete()
+        for (restores in listOf(false, true)) {
+            assertTrue(runCatching { backup.chooseLocation(location.uri, restores) }.exceptionOrNull() is ArchiveException)
+        }
+        assertFalse(data.exists())
+        assertTrue(status().isRestoring)
+
+        data.writeText(text)
+        assertTrue(run())
+        assertEquals(FILES, newFiles())
+    }
+
+    private fun writeOldData(data: BackupData) =
+        location.file(BackupData.FILE_NAME).writeText(data.toJson(Instant.EPOCH))
+
+    private lateinit var secondStorage: SampleStorage
+
+    private fun secondArchive(): Uri {
+        secondStorage = SampleStorage(temporaryFolder.newFolder("Second archive"))
+        SampleArchiveProvider.start("$AUTHORITY.second", secondStorage)
+        return DocumentsContract.buildTreeDocumentUri("$AUTHORITY.second", SampleArchiveProvider.ROOT_ID)
+    }
+
     /** Each access to either storage fails once, or loses its answer, or fails several times in a row. */
     @Test
     fun anInterruptionAtAnyAccess_losesAndDoublesNothing() = runBlocking {
@@ -319,8 +454,10 @@ class RestoreTest {
 
     private fun newFile(path: String) = File(newStorage.directory, path)
 
-    private fun newFiles(): Set<String> = newStorage.directory.walkTopDown().filter { it.isFile }
-        .map { it.relativeTo(newStorage.directory).invariantSeparatorsPath }.toSet()
+    private fun newFiles(): Set<String> = newStorage.directory.pdfs()
+
+    private fun File.pdfs(): Set<String> =
+        walkTopDown().filter { it.isFile }.map { it.relativeTo(this).invariantSeparatorsPath }.toSet()
 
     private object IdleScheduler : BackupScheduler {
         override val activity: Flow<BackupActivity?> = flowOf(null)

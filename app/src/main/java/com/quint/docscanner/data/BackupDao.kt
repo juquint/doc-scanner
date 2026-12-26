@@ -57,7 +57,10 @@ interface BackupDao {
         "UPDATE backup_location SET restoresFrom = NULL " +
             "WHERE archiveUri = :archiveUri AND locationUri = :locationUri"
     )
-    suspend fun setRestored(archiveUri: String, locationUri: String)
+    suspend fun clearRestoresFrom(archiveUri: String, locationUri: String)
+
+    @Query("UPDATE backed_up_document SET locationUri = :to WHERE locationUri = :from")
+    suspend fun moveDocuments(from: String, to: String)
 
     @Query(
         "UPDATE backup_location SET missingDocuments = :missing " +
@@ -84,14 +87,14 @@ interface BackupDao {
     suspend fun doubtDocuments(locationUri: String)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun addMissingDocuments(documents: List<BackedUpDocumentEntity>)
+    suspend fun addUnknownDocuments(documents: List<BackedUpDocumentEntity>)
 
     /** Starts [location] with what may still be there from before. The next run checks each file. */
     @Transaction
     suspend fun startLocation(location: BackupLocationEntity, listed: List<BackedUpDocumentEntity>) {
         doubtDocuments(location.locationUri)
         // The rows also know the copies of an interrupted run, which the data file does not name yet.
-        addMissingDocuments(listed)
+        addUnknownDocuments(listed)
         putLocation(location)
     }
 
@@ -101,8 +104,16 @@ interface BackupDao {
     /** Starts [location] with the backup of another phone, of which nothing is in the archive yet. */
     @Transaction
     suspend fun startRestore(location: BackupLocationEntity) {
-        // Left over from when the folder held this phone's backup, or from an abandoned restore.
-        deleteDocuments(location.locationUri)
+        // Left over from an abandoned restore.
+        deleteDocuments(location.copiesKey)
         putLocation(location)
+    }
+
+    /** From now on the files in [location] are this backup's, and no longer those of the one before. */
+    @Transaction
+    suspend fun finishRestore(location: BackupLocationEntity) {
+        deleteDocuments(location.locationUri)
+        moveDocuments(from = location.copiesKey, to = location.locationUri)
+        clearRestoresFrom(location.archiveUri, location.locationUri)
     }
 }

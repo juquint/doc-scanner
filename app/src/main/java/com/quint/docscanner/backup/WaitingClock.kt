@@ -16,7 +16,7 @@ internal class WaitingClock(private val database: ArchiveDatabase, private val c
         val stored = database.backupDao().location(location.archiveUri)
             ?.takeIf { it.locationUri == location.locationUri } ?: return@withTransaction
         val isWaiting = database.documentMetadataDao().listForArchive(location.archiveUri)
-            .waitingFor(database.backupDao().documents(location.locationUri)).isNotEmpty()
+            .waitingFor(database.backupDao().documents(stored.copiesKey)).isNotEmpty()
         val since = when {
             !isWaiting -> null
             // Saved while the run was going on.

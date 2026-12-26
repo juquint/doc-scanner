@@ -33,7 +33,14 @@ data class BackupLocationEntity(
     val restoresFrom: String? = null,
     /** The documents whose PDFs were missing when the backup was restored, one per line. */
     val missingDocuments: String? = null
-)
+) {
+    /**
+     * The [BackedUpDocumentEntity.locationUri] of this backup's copies. Until a restore is finished,
+     * they have a key of their own: the files in the location still belong to another backup, perhaps
+     * to that of another archive on this phone, whose copies are stored under [locationUri].
+     */
+    val copiesKey: String get() = if (restoresFrom == null) locationUri else "restore into $archiveUri"
+}
 
 /**
  * The copy of a document that the app has put, or is about to put, in a backup location. It is kept
@@ -41,8 +48,12 @@ data class BackupLocationEntity(
  */
 @Entity(tableName = "backed_up_document", primaryKeys = ["locationUri", "documentId"])
 data class BackedUpDocumentEntity(
+    /** See [BackupLocationEntity.copiesKey]. */
     val locationUri: String,
-    /** The id of the [DocumentMetadataEntity], which stays the same when a document is renamed. */
+    /**
+     * The id of the [DocumentMetadataEntity], which stays the same when a document is renamed. Negative
+     * for what was in the trash of a restored backup, because this phone has never known the document.
+     */
     val documentId: Long,
     /** Folder, name and modification time that the document had in the archive when it was copied. */
     val folderName: String,

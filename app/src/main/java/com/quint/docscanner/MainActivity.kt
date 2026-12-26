@@ -204,7 +204,7 @@ class MainActivity : ComponentActivity() {
         )[ArchiveViewModel::class.java]
         backupViewModel = ViewModelProvider(
             this,
-            BackupViewModel.Factory(ArchiveBackup(applicationContext), archiveViewModel::showMessage, archiveViewModel::reload)
+            BackupViewModel.Factory(ArchiveBackup(applicationContext), archiveViewModel::showMessage, archiveViewModel::reloadQuietly)
         )[BackupViewModel::class.java]
         appearance = Appearance.current(this)
         // On a new phone the choice has been transferred, but Android does not know it yet.
@@ -371,6 +371,8 @@ fun ArchiveScreen(
             }
     }
 
+    // On any screen, because checking the folder can take a while.
+    backup.otherBackup?.let { RestoreDialog(it, backupActions.onRestore, backupActions.onDeclineRestore) }
     if (settingsOpen) {
         SettingsScreen(
             language = language,
@@ -546,6 +548,12 @@ private fun ArchiveReconnectContent(onChooseRoot: () -> Unit) {
         Text(
             stringResource(R.string.reconnect_text),
             style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+        Text(
+            stringResource(R.string.reconnect_restore),
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
         )

@@ -15,6 +15,7 @@
     <string name="setup_choose">Archivverzeichnis auswählen</string>
     <string name="reconnect_title">Verbinde dein Archiv neu</string>
     <string name="reconnect_text">Die App konnte das gewählte Verzeichnis nicht lesen. Wähle dasselbe Verzeichnis noch einmal aus. Deine Ordner und PDFs wurden nicht gelöscht.</string>
+    <string name="reconnect_restore">Auf einem neuen Handy ohne deine PDFs wähle stattdessen ein leeres Verzeichnis. Danach kannst du dein Backup in den Einstellungen wiederherstellen.</string>
     <string name="reconnect_choose">Archiv neu verbinden</string>
 
     <!-- Buttons used in several places -->
