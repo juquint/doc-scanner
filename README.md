@@ -10,7 +10,7 @@ An Android app that scans paper documents to PDF and files them in folders you c
 
 The release needs a passed CI run on `main` for the same code. Right after a merge it waits for that run, and if CI failed it publishes nothing.
 
-If CI failed, get it to pass on `main` before you start the release again. If the release itself fails, just start it again. The exception is a failure in the last step, "Publish release": then publish the draft on the Releases page by hand.
+If CI failed, get it to pass on `main` before you start the release again. If the release itself fails, just start it again, with two exceptions. If "Set version and changelog" fails, the message names what has to be corrected in `CHANGELOG.md` first. If the last step, "Publish release", fails, publish the draft on the Releases page by hand.
 
 ### Trying a release first
 

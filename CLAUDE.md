@@ -43,6 +43,6 @@ This holds in cloud sessions too. The user explicitly permits them to create and
 
 ### Changelog and releases
 
-A PR that changes something the user can notice adds a line under "Unreleased" in `CHANGELOG.md`: in German, from the user's point of view, under `### Neu`, `### Geändert` or `### Behoben`. Do not touch the released sections or set version numbers.
+A PR that changes something the user can notice adds a line under "Unreleased" in `CHANGELOG.md`: in German, from the user's point of view, under `### Neu`, `### Geändert` or `### Behoben`. The app shows the file itself, so keep each entry on one line and without Markdown formatting. Do not touch the released sections or set version numbers.
 
 Releases are published by `.github/workflows/release.yml`, which only the user starts. See `docs/adr/0002-distribute-as-registered-apk.md`.

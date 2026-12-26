@@ -15,7 +15,7 @@ enum class Appearance(private val nightMode: Int) {
     DARK(UiModeManager.MODE_NIGHT_YES);
 
     fun save(context: Context) {
-        preferences(context).edit { putString(KEY, name) }
+        settingsPreferences(context).edit { putString(KEY, name) }
         handToAndroid(context)
     }
 
@@ -28,11 +28,8 @@ enum class Appearance(private val nightMode: Int) {
         private const val KEY = "appearance"
 
         fun current(context: Context): Appearance {
-            val chosen = preferences(context).getString(KEY, null)
+            val chosen = settingsPreferences(context).getString(KEY, null)
             return entries.firstOrNull { it.name == chosen } ?: SYSTEM
         }
-
-        private fun preferences(context: Context) =
-            context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     }
 }

@@ -79,7 +79,6 @@ android {
     }
     buildFeatures {
         compose = true
-        buildConfig = true
     }
     sourceSets {
         // MigrationTestHelper reads the exported schemas from the assets.
@@ -91,6 +90,29 @@ android {
             all { it.maxHeapSize = "2g" }
         }
     }
+}
+
+/** The app shows the changelog, so it goes into the assets as it is. */
+abstract class CopyChangelog : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val changelog: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        changelog.get().asFile.copyTo(assets.file("CHANGELOG.md").get().asFile, overwrite = true)
+    }
+}
+
+val copyChangelog = tasks.register<CopyChangelog>("copyChangelog") {
+    changelog = rootProject.layout.projectDirectory.file("CHANGELOG.md")
+}
+
+androidComponents {
+    onVariants { it.sources.assets?.addGeneratedSourceDirectory(copyChangelog, CopyChangelog::assets) }
 }
 
 ksp {

@@ -92,6 +92,10 @@
     <string name="backup_problem_took_too_long">Android hat das Backup angehalten, weil es zu lange gedauert hat. Die App macht später weiter.</string>
     <string name="backup_problem_documents_failed">Einige Dokumente konnten nicht gesichert werden. Die App versucht es weiter.</string>
     <string name="version">Version %1$s</string>
+    <string name="whats_new">Was ist neu</string>
+    <string name="not_released_yet">Noch nicht veröffentlicht</string>
+    <string name="updated_to_version">Die App wurde auf Version %1$s aktualisiert</string>
+    <string name="dismiss">Schließen</string>
 
     <!-- Searching and sorting -->
     <string name="search_placeholder">Titel und Ordner durchsuchen</string>
