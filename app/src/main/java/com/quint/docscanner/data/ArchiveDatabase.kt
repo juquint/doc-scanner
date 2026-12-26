@@ -14,9 +14,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LearnedSenderEntity::class,
         LearnedSenderMarkEntity::class,
         BackupLocationEntity::class,
-        BackedUpDocumentEntity::class
+        BackedUpDocumentEntity::class,
+        UnrestoredDocumentEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 abstract class ArchiveDatabase : RoomDatabase() {
@@ -36,7 +37,7 @@ abstract class ArchiveDatabase : RoomDatabase() {
                 "archive_metadata.db"
             ).addMigrations(
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
-                MIGRATION_7_8, MIGRATION_8_9
+                MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10
             )
                 .build()
                 .also { instance = it }
@@ -147,6 +148,23 @@ abstract class ArchiveDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE backup_location ADD COLUMN restoresFrom TEXT")
                 db.execSQL("ALTER TABLE backup_location ADD COLUMN missingDocuments TEXT")
+            }
+        }
+
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS unrestored_document (" +
+                        "copiesKey TEXT NOT NULL, " +
+                        "path TEXT NOT NULL, " +
+                        "title TEXT NOT NULL, " +
+                        "size INTEGER NOT NULL, " +
+                        "updatedAt INTEGER NOT NULL, " +
+                        "state TEXT NOT NULL, " +
+                        "turn INTEGER NOT NULL, " +
+                        "stoppedRuns INTEGER NOT NULL, " +
+                        "PRIMARY KEY(copiesKey, path))"
+                )
             }
         }
     }

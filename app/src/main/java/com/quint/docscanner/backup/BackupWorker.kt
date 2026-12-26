@@ -26,7 +26,9 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         val isDone = try {
             runner.run(runAttemptCount) { number, total -> setProgress(workDataOf(NUMBER to number, TOTAL to total)) }
         } catch (error: CancellationException) {
-            if (stopReason == WorkInfo.STOP_REASON_TIMEOUT) withContext(NonCancellable) { runner.reportTimeout() }
+            // Android can also end a long run by saying that the app has used up its time.
+            val tookTooLong = stopReason == WorkInfo.STOP_REASON_TIMEOUT || stopReason == WorkInfo.STOP_REASON_QUOTA
+            if (tookTooLong) withContext(NonCancellable) { runner.reportTimeout() }
             throw error
         }
         runner.nextExpiry()?.let { WorkManagerBackupScheduler(applicationContext).scheduleCleanup(it) }

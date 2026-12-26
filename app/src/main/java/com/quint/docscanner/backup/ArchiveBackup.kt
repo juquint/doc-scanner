@@ -15,6 +15,8 @@ import com.quint.docscanner.data.BackedUpDocumentEntity
 import com.quint.docscanner.data.BackupLocationEntity
 import com.quint.docscanner.data.CopiedFile
 import com.quint.docscanner.data.DocumentMetadataEntity
+import com.quint.docscanner.data.UnrestoredDocumentEntity
+import com.quint.docscanner.data.UnrestoredState
 import com.quint.docscanner.data.hasLastingAccess
 import com.quint.docscanner.data.listAllEntriesIn
 import com.quint.docscanner.data.rootOf
@@ -49,7 +51,9 @@ data class BackupStatus(
     /** Whether the backup of another phone still has to be put into the archive. */
     val isRestoring: Boolean = false,
     /** Documents, as folder and name, whose PDFs were missing in the restored backup. */
-    val missingDocuments: List<String> = emptyList()
+    val missingDocuments: List<String> = emptyList(),
+    /** All that is left to restore, once each has failed. The user can go on without it. */
+    val failedDocuments: List<FailedDocument> = emptyList()
 ) {
     val waitingDocuments: Int get() = outstanding.count { it is OutstandingChange.Document }
 
@@ -61,6 +65,9 @@ data class BackupStatus(
         const val DAYS_UNTIL_STALLED = 7L
     }
 }
+
+/** [title] is for the user: folder and name. [path] says where the PDF is in the backup location. */
+data class FailedDocument(val path: String, val title: String)
 
 /** Two are equal if one run does both. */
 sealed interface OutstandingChange {
@@ -100,6 +107,12 @@ interface BackupControl {
 
     /** The user has seen [BackupStatus.missingDocuments]. */
     suspend fun forgetMissingDocuments()
+
+    /**
+     * Finishes the restore without those [BackupStatus.failedDocuments] that are at [paths], and then
+     * backs up what is new. Their PDFs stay in the location.
+     */
+    suspend fun skipFailedDocuments(paths: List<String>)
 
     /** What is already in the location stays there. */
     suspend fun removeLocation()
@@ -145,8 +158,9 @@ class ArchiveBackup(
         database.documentMetadataDao().observeArchive(location.archiveUri),
         backupDao.observeDocuments(location.copiesKey),
         database.folderMetadataDao().observeArchive(location.archiveUri),
-        database.documentMetadataDao().observeAllIds()
-    ) { documents, copies, folders, allIds ->
+        database.documentMetadataDao().observeAllIds(),
+        backupDao.observeUnrestored(location.copiesKey)
+    ) { documents, copies, folders, allIds, unrestored ->
         val waiting = documents.waitingFor(copies).map { OutstandingChange.Document(it.id, it.version()) }
         val known = allIds.toSet()
         val deleted = copies.filter { it.documentId !in known && it.canGoToTrash }
@@ -166,9 +180,15 @@ class ArchiveBackup(
             waitingSince = location.waitingSince,
             hasLeftovers = copies.any { it.hasLeftover },
             isRestoring = location.restoresFrom != null,
-            missingDocuments = location.missingDocuments?.lines().orEmpty()
+            missingDocuments = location.missingDocuments?.lines().orEmpty(),
+            failedDocuments = unrestored.failedIfNoneIsUndecided()
         )
     }
+
+    /** Empty as long as a run may still bring in others by itself. */
+    private fun List<UnrestoredDocumentEntity>.failedIfNoneIsUndecided(): List<FailedDocument> =
+        if (any { it.state == UnrestoredState.UNDECIDED }) emptyList()
+        else filter { it.state == UnrestoredState.FAILED }.map { FailedDocument(it.path, it.title) }.sortedBy { it.title }
 
     private fun DocumentMetadataEntity.version() = listOf(folderName, name, updatedAt, fileLastModifiedAt)
 
@@ -297,6 +317,14 @@ class ArchiveBackup(
         val location = archiveRootUri.first()?.let { backupDao.ownLocation(it.toString(), identity) }
             ?: return@withContext
         backupDao.setMissingDocuments(location.archiveUri, location.locationUri, null)
+    }
+
+    override suspend fun skipFailedDocuments(paths: List<String>) = withContext(Dispatchers.IO) {
+        val location = archiveRootUri.first()?.let { backupDao.ownLocation(it.toString(), identity) }
+            ?: return@withContext
+        backupDao.skipUnrestored(location, paths)
+        // A run that is trying to fetch them again can take minutes.
+        scheduler.restart(location.allowsMobileData)
     }
 
     override suspend fun noteWaiting() = withContext(Dispatchers.IO) {

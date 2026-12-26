@@ -12,6 +12,7 @@ import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_5_6
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_6_7
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_7_8
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_8_9
+import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_9_10
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -198,13 +199,31 @@ class ArchiveMigrationTest {
     }
 
     @Test
-    fun from1To9_keepsDocuments() {
+    fun from9To10_keepsAnUnfinishedRestore() {
+        helper.createDatabase(database, 9).use { db ->
+            db.execSQL(
+                "INSERT INTO backup_location (archiveUri, locationUri, backupId, allowsMobileData, restoresFrom) " +
+                    "VALUES ('archive', 'location', 'id', 1, 'other')"
+            )
+        }
+
+        helper.runMigrationsAndValidate(database, 10, true, MIGRATION_9_10).use { db ->
+            assertEquals(
+                listOf("archive|location|id|1|other"),
+                rows(db, "SELECT archiveUri, locationUri, backupId, allowsMobileData, restoresFrom FROM backup_location")
+            )
+            assertEquals(emptyList<String>(), rows(db, "SELECT * FROM unrestored_document"))
+        }
+    }
+
+    @Test
+    fun from1To10_keepsDocuments() {
         helper.createDatabase(database, 1).use(::insertVersion1Documents)
 
         helper.runMigrationsAndValidate(
-            database, 9, true,
+            database, 10, true,
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
-            MIGRATION_7_8, MIGRATION_8_9
+            MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10
         ).use { db ->
             assertVersion1DocumentsSurvived(db)
         }

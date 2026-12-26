@@ -1,5 +1,7 @@
 package com.quint.docscanner.acceptance
 
+import android.app.LocaleManager
+import android.os.LocaleList
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -342,6 +344,57 @@ class BackupWalkthroughTest {
         app.screenshot("restore-documents")
         assertTrue(app.archive.file("Home/Rental contract.pdf").exists())
         // What was on the phone has joined the backup.
+        assertTrue(app.backupLocation.file("Taxes/Tax return 2024.pdf").exists())
+    }
+
+    @Test
+    fun aRestoreHeldUpByOnePdf_canBeFinishedWithoutIt() {
+        putOtherPhonesBackup()
+        val blocked = "Home/Power bill.pdf"
+        app.backupLocation.storage.unreadable += blocked
+        app.openSampleArchive()
+        openSettings()
+        app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
+        app.waitForText(app.text(R.string.backup_restore_title))
+        app.compose.onNodeWithText(app.text(R.string.backup_restore)).performClick()
+        app.waitForText(app.text(R.string.backup_restore_unfinished))
+        connect()
+
+        app.waitForText(blocked)
+        waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 1 } }
+        app.waitForText(app.text(R.string.backup_problem_restore_failed))
+        // The message about the start covers the button.
+        app.compose.mainClock.advanceTimeBy(20_000)
+        app.compose.onNodeWithText(app.text(R.string.backup_restore_skip)).performScrollTo()
+        app.screenshot("restore-failed")
+        val localeManager = app.compose.activity.getSystemService(LocaleManager::class.java)
+        localeManager.applicationLocales = LocaleList.forLanguageTags("de")
+        app.deliverLanguageChange()
+        app.compose.onNodeWithText("Ohne sie fortfahren").performScrollTo()
+        app.screenshot("de-restore-failed")
+        app.compose.onNodeWithText("Ohne sie fortfahren").performClick()
+        app.waitForText("Ohne diese Dokumente fortfahren?")
+        app.screenshot("de-restore-skip")
+        app.compose.onNodeWithText("Abbrechen").performClick()
+        localeManager.applicationLocales = LocaleList.getEmptyLocaleList()
+        app.deliverLanguageChange()
+        app.compose.onNodeWithText(app.text(R.string.backup_restore_skip)).performScrollTo().performClick()
+        app.waitForText(app.text(R.string.backup_restore_skip_title))
+        app.compose.onNodeWithText("The date, kind and sender of these documents", substring = true).assertExists()
+        app.compose.onNodeWithText("Their PDFs stay in the backup location", substring = true).assertExists()
+        app.screenshot("restore-skip")
+        app.compose.onNodeWithText(app.text(R.string.cancel)).performClick()
+        app.compose.onNodeWithText(blocked).assertExists()
+
+        app.compose.onNodeWithText(app.text(R.string.backup_restore_skip)).performScrollTo().performClick()
+        app.compose.onNode(hasText(app.text(R.string.backup_restore_skip)) and hasAnyAncestor(isDialog())).performClick()
+        waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 0 } }
+        connect()
+        app.waitForText("No documents waiting")
+        app.compose.onNodeWithText(blocked).assertDoesNotExist()
+        app.compose.waitForIdle()
+        app.screenshot("restore-skipped")
+        assertTrue(app.backupLocation.file(blocked).exists())
         assertTrue(app.backupLocation.file("Taxes/Tax return 2024.pdf").exists())
     }
 

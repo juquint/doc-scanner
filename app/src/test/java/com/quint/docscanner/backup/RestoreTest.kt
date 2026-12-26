@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,6 +39,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.FileNotFoundException
 import java.time.Instant
 import java.time.LocalDate
 import java.util.concurrent.CountDownLatch
@@ -426,6 +428,340 @@ class RestoreTest {
         assertEquals(FILES, location.data().documents.map { it.path }.toSet())
     }
 
+    @Test
+    fun aPdfThatCannotBeRead_isNamedAndTheUserCanGoOnWithoutIt() = runBlocking {
+        val before = location.file(BLOCKED).readBytes()
+        location.storage.unreadable += BLOCKED
+        startRestore()
+        assertFalse(run())
+
+        assertEquals(FILES - BLOCKED, newFiles())
+        assertEquals(listOf(FailedDocument(BLOCKED, BLOCKED)), status().failedDocuments)
+        assertEquals(BackupProblem.RESTORE_FAILED, status().problem)
+        assertEquals(oldData, location.data())
+        // The app goes on trying as long as the user does not decide.
+        assertFalse(run())
+        assertTrue(status().isRestoring)
+
+        // Android ended the app while the PDF arrived.
+        val unfinished = newFile(BackupStorage.unfinishedPath(BLOCKED)).apply { writeText("%PDF") }
+        backup.skipFailedDocuments(status().failedDocuments.map { it.path })
+        assertEquals(emptyList<FailedDocument>(), status().failedDocuments)
+        assertNull(status().problem)
+        assertTrue(run())
+        assertFalse(unfinished.exists())
+        assertFalse(status().isRestoring)
+        assertEquals(emptyList<String>(), status().missingDocuments)
+
+        // The new scan has the same name.
+        saveScan("Car policy")
+        assertTrue(run())
+        assertArrayEquals(before, location.file(BLOCKED).readBytes())
+        assertEquals(FILES - BLOCKED + "Insurance/Car policy (2).pdf", location.data().documents.map { it.path }.toSet())
+        repository.deleteDocument(newArchive, ArchiveFolder("Insurance"), document("Insurance", "Car policy"))
+        assertTrue(run())
+        assertArrayEquals(before, location.file(BLOCKED).readBytes())
+    }
+
+    @Test
+    fun aFailedDocumentThatArrivesAfterAll_isNoLongerListed() = runBlocking {
+        location.storage.unreadable += listOf(BLOCKED, "Taxes/Tax return 2024.pdf")
+        startRestore()
+        assertFalse(run())
+        assertEquals(2, status().failedDocuments.size)
+
+        location.storage.unreadable -= BLOCKED
+        assertFalse(run())
+        assertEquals(listOf("Taxes/Tax return 2024.pdf"), status().failedDocuments.map { it.path })
+        location.storage.unreadable.clear()
+        assertTrue(run())
+        assertEquals(emptyList<FailedDocument>(), status().failedDocuments)
+        assertEquals(FILES, newFiles())
+    }
+
+    /** A run gives up after a few failures. Each run here is a new one, as after opening the app. */
+    @Test
+    fun documentsAreOfferedOnlyWhenEachHasBeenTried() = runBlocking {
+        location.storage.unreadable += FILES
+        startRestore()
+        assertFalse(run())
+        assertEquals(emptyList<FailedDocument>(), status().failedDocuments)
+        assertFalse(run())
+        assertEquals(FILES, status().failedDocuments.map { it.path }.toSet())
+
+        // The one that can be read again gets its turn although others go on failing.
+        location.storage.unreadable -= BLOCKED
+        repeat(2) { assertFalse(run()) }
+        assertEquals(setOf(BLOCKED), newFiles())
+        assertEquals(FILES - BLOCKED, status().failedDocuments.map { it.path }.toSet())
+    }
+
+    @Test
+    fun aDocumentTheOldPhoneAddsMeanwhile_isTriedBeforeTheOfferReturns() = runBlocking {
+        location.storage.unreadable += BLOCKED
+        startRestore()
+        assertFalse(run())
+        val entry = oldData.documents.first()
+        location.file("Insurance/Late.pdf").writeText("%PDF late")
+        writeOldData(
+            oldData.copy(
+                documents = oldData.documents +
+                    entry.copy(id = 99, folder = "Insurance", name = "Late.pdf", path = "Insurance/Late.pdf", size = 9)
+            )
+        )
+        backup.skipFailedDocuments(listOf(BLOCKED))
+        assertTrue(run())
+        assertEquals(FILES - BLOCKED + "Insurance/Late.pdf", newFiles())
+    }
+
+    @Test
+    fun aPdfThatNeedsLongerThanARun_isOfferedAfterTwoRunsThatBeganWithIt() = runBlocking {
+        startRestore()
+        val last = oldData.documents.last().path
+        stopRunWhenReading(last)
+        // Others came first, so the time may just have been too short.
+        assertEquals(FILES - last, newFiles())
+        assertEquals(emptyList<FailedDocument>(), status().failedDocuments)
+
+        // The connection may have broken once.
+        stopRunWhenReading(last)
+        assertEquals(emptyList<FailedDocument>(), status().failedDocuments)
+        stopRunWhenReading(last)
+        assertEquals(listOf(last), status().failedDocuments.map { it.path })
+        assertEquals(BackupProblem.TOOK_TOO_LONG, status().problem)
+        backup.skipFailedDocuments(listOf(last))
+        assertTrue(run())
+        assertFalse(status().isRestoring)
+        assertTrue(newStorage.directory.walk().none { it.name.endsWith(BackupStorage.UNFINISHED) })
+    }
+
+    /** Neither the PDF that is gone nor the one that takes too long may use up every run. */
+    @Test
+    fun aFailedDocument_getsItsTurnBesideOneThatTakesTooLong() = runBlocking {
+        location.file("Taxes/Tax return 2024.pdf").delete()
+        val slow = oldData.documents.last().path
+        location.storage.unreadable += BLOCKED
+        startRestore()
+        // It begins the second and the fourth run.
+        repeat(4) { stopRunWhenReading(slow) }
+        assertEquals(setOf(BLOCKED, slow), status().failedDocuments.map { it.path }.toSet())
+
+        location.storage.unreadable -= BLOCKED
+        repeat(2) { if (BLOCKED !in newFiles()) stopRunWhenReading(slow) }
+        assertTrue(BLOCKED in newFiles())
+        assertEquals(listOf(slow), status().failedDocuments.map { it.path })
+    }
+
+    /** The connection is too poor for the first PDF of the backup. */
+    @Test
+    fun aPdfThatLosesTheConnectionEachTime_doesNotHoldUpTheOthers() = runBlocking {
+        startRestore()
+        val first = oldData.documents.first().path
+        location.storage.onRead = {
+            if (it == first) {
+                location.storage.isUnreachable = true
+                throw FileNotFoundException("Connection lost")
+            }
+        }
+        repeat(2) {
+            assertFalse(run())
+            location.storage.isUnreachable = false
+        }
+        assertEquals(FILES - first, newFiles())
+        assertEquals(emptyList<FailedDocument>(), status().failedDocuments)
+    }
+
+    /** Android can end the app or stop the run without a chance to note it. */
+    @Test
+    fun aRunThatIsStoppedForAnotherReason_doesNotBeginWithTheSamePdfAgain() = runBlocking {
+        startRestore()
+        val first = oldData.documents.first().path
+        stopRunWhenReading(first, reportsTimeout = false)
+        stopRunWhenReading(first, reportsTimeout = false)
+        assertEquals(FILES - first, newFiles())
+        assertEquals(emptyList<FailedDocument>(), status().failedDocuments)
+    }
+
+    /** It fails in the 6th minute of each run, say, and Android stops the run during the second try. */
+    @Test
+    fun aPdfThatFailsLateInEachRun_isOfferedToo() = runBlocking {
+        startRestore()
+        val last = oldData.documents.last().path
+        stopRunWhenReading(last)
+        repeat(2) {
+            assertEquals(emptyList<FailedDocument>(), status().failedDocuments)
+            var reads = 0
+            stopRunWhenReading(last) { if (++reads == 1) throw FileNotFoundException("Read error") }
+            assertEquals(2, reads)
+        }
+        assertEquals(listOf(last), status().failedDocuments.map { it.path })
+    }
+
+    /** The drive hangs before it reports the error, and Android stops the run meanwhile. */
+    @Test
+    fun aPdfThatFailsOnlyAfterTheRunWasStopped_isOfferedToo() = runBlocking {
+        startRestore()
+        val last = oldData.documents.last().path
+        stopRunWhenReading(last)
+        repeat(2) {
+            assertEquals(emptyList<FailedDocument>(), status().failedDocuments)
+            var reads = 0
+            stopRunWhenReading(last, afterStop = { throw FileNotFoundException("Read error") }) {
+                if (++reads == 1) throw FileNotFoundException("Read error")
+            }
+            assertEquals(2, reads)
+        }
+        assertEquals(listOf(last), status().failedDocuments.map { it.path })
+    }
+
+    @Test
+    fun runsStoppedWhileTheConnectionIsLost_areNotTheDocumentsFault() = runBlocking {
+        startRestore()
+        val last = oldData.documents.last().path
+        stopRunWhenReading(last)
+        repeat(3) {
+            val storage = location.storage
+            val runner = BackupRunner(app, PATIENCE)
+            storage.isListingWaiting = false
+            storage.onRead = {
+                if (it == last) {
+                    storage.listingGate = CountDownLatch(1)
+                    storage.slowFolder = SampleArchiveProvider.ROOT_ID
+                    throw FileNotFoundException("Connection lost")
+                }
+            }
+            withContext(Dispatchers.IO) {
+                val stopped = async { runCatching { runner.run() } }
+                withTimeout(30_000) { while (!storage.isListingWaiting) delay(10) }
+                stopped.cancel()
+                storage.isUnreachable = true
+                storage.listingGate.countDown()
+                stopped.join()
+            }
+            runner.reportTimeout()
+            storage.slowFolder = null
+            storage.isUnreachable = false
+            storage.onRead = {}
+        }
+        assertEquals(emptyList<FailedDocument>(), status().failedDocuments)
+        assertTrue(run())
+        assertEquals(FILES, newFiles())
+    }
+
+    @Test
+    fun anotherPdfAtThePathOfASkippedOne_isRestored() = runBlocking {
+        location.storage.unreadable += BLOCKED
+        startRestore()
+        assertFalse(run())
+        backup.skipFailedDocuments(listOf(BLOCKED))
+        location.storage.unreadable.clear()
+        location.file(BLOCKED).writeText("%PDF new")
+        writeOldData(
+            oldData.copy(
+                documents = oldData.documents.map { if (it.path == BLOCKED) it.copy(size = 8, updatedAt = it.updatedAt + 1) else it }
+            )
+        )
+        assertTrue(run())
+        assertEquals("%PDF new", newFile(BLOCKED).readText())
+    }
+
+    @Test
+    fun aSkippedPdfThatTheTrashListsToo_isNotDeleted() = runBlocking {
+        val trashed = oldData.trash.single()
+        writeOldData(
+            oldData.copy(documents = oldData.documents.map { if (it.path == BLOCKED) it.copy(path = trashed.path) else it })
+        )
+        location.storage.unreadable += trashed.path
+        startRestore()
+        assertFalse(run())
+        backup.skipFailedDocuments(listOf(trashed.path))
+        assertTrue(run())
+        assertTrue(BackupRunner(app, PATIENCE) { System.currentTimeMillis() + 31 * DAY }.run())
+        assertTrue(location.file(trashed.path).exists())
+    }
+
+    /** Android ends the run while it reads the PDF at [path]. */
+    private suspend fun stopRunWhenReading(
+        path: String,
+        reportsTimeout: Boolean = true,
+        afterStop: () -> Unit = {},
+        beforeReading: () -> Unit = {}
+    ) = withContext(Dispatchers.IO) {
+        val runner = BackupRunner(app, PATIENCE)
+        val isReading = CountDownLatch(1)
+        val gate = CountDownLatch(1)
+        location.storage.onRead = {
+            if (it == path) {
+                beforeReading()
+                isReading.countDown()
+                gate.await(30, TimeUnit.SECONDS)
+                afterStop()
+            }
+        }
+        val stopped = async { runCatching { runner.run() } }
+        assertTrue(isReading.await(30, TimeUnit.SECONDS))
+        stopped.cancel()
+        gate.countDown()
+        stopped.join()
+        location.storage.onRead = {}
+        if (reportsTimeout) runner.reportTimeout()
+    }
+
+    @Test
+    fun aLostConnectionOrArchive_isNotTheDocumentsFault() = runBlocking {
+        for (storage in listOf(location.storage, newStorage)) for (attempts in 1..2) {
+            backup.removeLocation()
+            startRestore()
+            var reads = 0
+            location.storage.onRead = {
+                // Lost while the last document is read for the first or second time.
+                if (it == oldData.documents.last().path) {
+                    if (++reads == attempts) storage.isUnreachable = true
+                    throw FileNotFoundException("Read error")
+                }
+            }
+            assertFalse(run())
+            assertEquals(attempts, reads)
+            assertEquals(emptyList<FailedDocument>(), status().failedDocuments)
+            storage.isUnreachable = false
+            location.storage.onRead = {}
+            assertTrue(run())
+            assertEquals(FILES, newFiles())
+            // Start again with an empty phone and the old backup.
+            location.file(BackupData.FILE_NAME).delete()
+            writeOldData(oldData)
+            newStorage.directory.listFiles()!!.forEach { it.deleteRecursively() }
+            repository.reconcileArchive(newArchive, emptySet(), repository.knownDocumentIds(newArchive))
+        }
+    }
+
+    @Test
+    fun aMissingPdfBesideAFailedOne_isNamedAsMissing() = runBlocking {
+        location.file("Taxes/Tax return 2024.pdf").delete()
+        location.storage.unreadable += BLOCKED
+        startRestore()
+        assertFalse(run())
+        assertEquals(listOf(BLOCKED), status().failedDocuments.map { it.path })
+
+        // It has gone since the user looked, so nobody may say that it stays there.
+        location.file(BLOCKED).delete()
+        assertTrue(run())
+        assertEquals(listOf(BLOCKED, "Taxes/Tax return 2024.pdf"), status().missingDocuments)
+    }
+
+    @Test
+    fun aNewRestore_forgetsWhatWasSkippedBefore() = runBlocking {
+        location.storage.unreadable += BLOCKED
+        startRestore()
+        assertFalse(run())
+        backup.skipFailedDocuments(listOf(BLOCKED))
+        backup.removeLocation()
+        location.storage.unreadable.clear()
+        startRestore()
+        assertTrue(run())
+        assertEquals(FILES, newFiles())
+    }
+
     private fun writeOldData(data: BackupData) =
         location.file(BackupData.FILE_NAME).writeText(data.toJson(Instant.EPOCH))
 
@@ -526,6 +862,7 @@ class RestoreTest {
     private companion object {
         const val AUTHORITY = "com.quint.docscanner.newphone"
         const val PATIENCE = 1_000L
+        const val BLOCKED = "Insurance/Car policy.pdf"
         const val DAY = 24 * 60 * 60 * 1_000L
         const val ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         val DETAILS = DocumentDetails(LocalDate.of(2026, 3, 1), "Police", "Musterversicherung")

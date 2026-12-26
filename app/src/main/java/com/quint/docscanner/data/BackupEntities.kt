@@ -108,6 +108,49 @@ data class BackedUpDocumentEntity(
     }
 }
 
+/** A document of the backup that is being restored and is not in the archive yet. */
+@Entity(tableName = "unrestored_document", primaryKeys = ["copiesKey", "path"])
+data class UnrestoredDocumentEntity(
+    /** See [BackupLocationEntity.copiesKey]. */
+    val copiesKey: String,
+    /** Where its PDF is, relative to the backup location. */
+    val path: String,
+    /** Folder and name, for the user. */
+    val title: String,
+    /** With [updatedAt], tells whether the backup still has the same document there. */
+    val size: Long,
+    val updatedAt: Long,
+    val state: UnrestoredState = UnrestoredState.UNDECIDED,
+    /**
+     * A run begins with the lowest. Each try gets the highest before it starts, so that a document
+     * that ends the run in whatever way does not hold up the others. See also `BackupDao.putFirst`.
+     */
+    val turn: Long = 0,
+    /** How many runs began with this document and took too long, so that Android stopped them while fetching it. */
+    val stoppedRuns: Int = 0
+) {
+    fun isSameAs(other: UnrestoredDocumentEntity) =
+        path == other.path && size == other.size && updatedAt == other.updatedAt
+}
+
+/** Stored by name. */
+enum class UnrestoredState {
+    /** Not tried yet, or cut short, for example because the connection was lost. */
+    UNDECIDED,
+
+    /**
+     * Fetching its PDF failed while the backup location and the archive answered, or two runs that began
+     * with it were stopped while fetching it.
+     */
+    FAILED,
+
+    /** Its PDF is no longer in the backup location. This does not hold up the restore. */
+    GONE,
+
+    /** The user goes on without it. */
+    SKIPPED
+}
+
 /** The documents whose current PDF or details are not among [copies]. */
 fun List<DocumentMetadataEntity>.waitingFor(copies: List<BackedUpDocumentEntity>): List<DocumentMetadataEntity> {
     val copyOf = copies.associateBy { it.documentId }

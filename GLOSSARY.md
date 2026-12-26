@@ -48,6 +48,10 @@ _Avoid_: Target, remote, destination
 Bringing the **Backup** of another phone or archive into this **Archive**, without overwriting what is there. Afterwards the **Backup location** belongs to this archive.
 _Avoid_: Import, sync
 
+**Skipped document**:
+A document of a **Backup** that a **Restore** could not fetch and that the user chose to go on without. Its PDF stays in the **Backup location** but is not part of the **Backup** any more.
+_Avoid_: Ignored document, lost document, missing document
+
 **Trash**:
 The folder in the **Backup location** for copies of documents that were deleted on the phone. They stay there for 30 days and are not part of the **Backup** any more.
 _Avoid_: Recycle bin, deleted items, archive

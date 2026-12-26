@@ -109,6 +109,13 @@ class SampleStorage(val directory: File) {
     /** The id of a file that loses the connection as soon as it is opened for writing. */
     var losesConnectionAt: String? = null
 
+    /** Ids of files that cannot be opened for reading. */
+    val unreadable = mutableSetOf<String>()
+
+    /** Called with its id whenever a file is opened for reading. */
+    @Volatile
+    var onRead: (id: String) -> Unit = {}
+
     /** Called whenever a file is opened for writing. */
     @Volatile
     var onWrite: () -> Unit = {}
@@ -260,6 +267,10 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         val file = existing(documentId)
         failIf(storage.fails())
         val isWrite = 'w' in mode
+        if (!isWrite) {
+            storage.onRead(documentId)
+            failIf(documentId in storage.unreadable)
+        }
         if (isWrite) {
             if (documentId == storage.losesConnectionAt) storage.isUnreachable = true
             failIf(storage.isUnreachable)

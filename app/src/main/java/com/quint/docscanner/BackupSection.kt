@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.quint.docscanner.backup.BackupActivity
 import com.quint.docscanner.backup.BackupStatus
+import com.quint.docscanner.backup.FailedDocument
 import com.quint.docscanner.backup.OtherBackup
 
 class BackupActions(
@@ -40,7 +41,8 @@ class BackupActions(
     val onBackUpNow: () -> Unit,
     val onRestore: () -> Unit,
     val onDeclineRestore: () -> Unit,
-    val onMissingDocumentsSeen: () -> Unit
+    val onMissingDocumentsSeen: () -> Unit,
+    val onSkipFailedDocuments: (paths: List<String>) -> Unit
 )
 
 /** Tells the user where they will see it that the backup has not worked for days. */
@@ -89,6 +91,9 @@ fun BackupSection(state: BackupUiState, actions: BackupActions) {
         BackupState(status, state.activity)
         if (status.missingDocuments.isNotEmpty()) {
             MissingDocuments(status.missingDocuments, actions.onMissingDocumentsSeen)
+        }
+        if (status.failedDocuments.isNotEmpty()) {
+            FailedDocuments(status.failedDocuments, actions.onSkipFailedDocuments)
         }
         Button(
             onClick = actions.onBackUpNow,
@@ -230,6 +235,43 @@ private fun MissingDocuments(names: List<String>, onSeen: () -> Unit) {
         )
         names.forEach { SecondaryText(it) }
         TextButton(onClick = onSeen) { Text(stringResource(R.string.ok)) }
+    }
+}
+
+/** Names what holds up the restore, and offers to finish it without these documents. */
+@Composable
+private fun FailedDocuments(documents: List<FailedDocument>, onSkip: (paths: List<String>) -> Unit) {
+    // The user decides about what was listed when they were asked, even if it changes meanwhile.
+    var askedAbout by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+    Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Text(
+            stringResource(R.string.backup_restore_failed),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error
+        )
+        documents.forEach { SecondaryText(it.title) }
+        SecondaryText(stringResource(R.string.backup_restore_failed_hint))
+        TextButton(onClick = { askedAbout = ArrayList(documents.map { it.path }) }) {
+            Text(stringResource(R.string.backup_restore_skip))
+        }
+    }
+    askedAbout?.let { paths ->
+        AlertDialog(
+            onDismissRequest = { askedAbout = null },
+            title = { Text(stringResource(R.string.backup_restore_skip_title)) },
+            text = { Text(stringResource(R.string.backup_restore_skip_text)) },
+            confirmButton = {
+                Button(onClick = {
+                    askedAbout = null
+                    onSkip(paths)
+                }) {
+                    Text(stringResource(R.string.backup_restore_skip))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { askedAbout = null }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
     }
 }
 

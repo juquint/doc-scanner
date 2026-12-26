@@ -144,6 +144,7 @@ class BackupViewModelTest {
         }
 
         override suspend fun forgetMissingDocuments() = Unit
+        override suspend fun skipFailedDocuments(paths: List<String>) = Unit
         override suspend fun removeLocation() = Unit
         override suspend fun allowMobileData(allowed: Boolean) = Unit
         override suspend fun scheduleRun() = check(!fails)
