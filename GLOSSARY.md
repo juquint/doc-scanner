@@ -44,6 +44,10 @@ _Avoid_: Sync, mirror, cloud copy
 The second directory, outside the **Archive**, that the user has chosen for the **Backup**. It holds the backup of one archive from one phone.
 _Avoid_: Target, remote, destination
 
+**Trash**:
+The folder in the **Backup location** for copies of documents that were deleted on the phone. They stay there for 30 days and are not part of the **Backup** any more.
+_Avoid_: Recycle bin, deleted items, archive
+
 **Waiting document**:
 A document whose PDF or details have changed since they last reached the **Backup location**, or have never been there.
 _Avoid_: Pending upload, dirty document, unsynced document

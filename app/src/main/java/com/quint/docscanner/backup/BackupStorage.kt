@@ -25,9 +25,10 @@ internal class NotArrivedException(message: String, cause: Throwable? = null) : 
  * The files in a backup location. Paths are relative to it: `folder/file`, or a bare name directly in it.
  * An instance remembers what it has listed, so use a new one for each run.
  *
- * An access that fails ends the operation at once, except that a refused renaming is repeated. The
- * caller cannot tell then how far it got, and has to look again after [forgetListings]. Only a
- * [NotArrivedException] comes after a wait.
+ * An access that fails ends the operation at once, except that a refused renaming is repeated, and
+ * that a refused move counts if the file has moved all the same. After a failure, the caller cannot
+ * tell how far it got, and has to look again after [forgetListings]. Only a [NotArrivedException]
+ * comes after a wait.
  */
 internal class BackupStorage(
     private val resolver: ContentResolver,
@@ -105,6 +106,16 @@ internal class BackupStorage(
 
     /** The name of the folder for [requestedName], which is created if it is missing. */
     suspend fun ensureFolder(requestedName: String): String {
+        // A folder of the archive could be called like the trash.
+        if (requestedName.equals(TrashedDocument.FOLDER, ignoreCase = true)) {
+            return ensureFolder("$requestedName (2)")
+        }
+        return findOrCreateFolder(requestedName)
+    }
+
+    suspend fun ensureTrash(): String = findOrCreateFolder(TrashedDocument.FOLDER)
+
+    private suspend fun findOrCreateFolder(requestedName: String): String {
         val entries = entriesIn(ROOT)
         val existing = entries.filter { it.isDirectory }.let { folders ->
             folders.find { it.name == requestedName }
@@ -122,6 +133,31 @@ internal class BackupStorage(
         entriesIn(folderOf(path)).find { it.name == nameOf(path) && !it.isDirectory }
 
     suspend fun namesIn(folder: String): List<String> = entriesIn(folder).map { it.name }
+
+    /**
+     * Moves [file] to [folder] without sending it. As with [rename], only new listings prove that it
+     * has worked. Nothing may be called like it in [folder].
+     */
+    suspend fun move(file: CopiedFile, folder: String) {
+        val entry = find(file.path) ?: throw IOException("A copy is gone")
+        val source = checkNotNull(uriOf(folderOf(file.path))) { "The folder is missing" }
+        val target = checkNotNull(uriOf(folder)) { "The target folder is missing" }
+        val refusal = try {
+            DocumentsContract.moveDocument(resolver, entry.uri, source, target)
+            null
+        } catch (error: Exception) {
+            error
+        }
+        val hasArrived = listAgain(folder).any { it.name == entry.name && it.hasSize(file.size) }
+        val hasLeft = listAgain(folderOf(file.path)).none { it.name == entry.name }
+        if (!hasArrived || !hasLeft) throw IOException("Could not move a copy", refusal)
+    }
+
+    /** Gives [file] another name in its folder, which must be free there. */
+    suspend fun rename(file: CopiedFile, name: String) {
+        val entry = find(file.path) ?: throw IOException("A copy is gone")
+        rename(file.path, entry.uri, name, file.size)
+    }
 
     /** False if [file] has been changed since the app put it there, so that it must stay. */
     suspend fun deleteUnchanged(file: CopiedFile): Boolean {

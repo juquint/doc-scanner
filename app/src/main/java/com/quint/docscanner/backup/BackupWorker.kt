@@ -29,6 +29,7 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
             if (stopReason == WorkInfo.STOP_REASON_TIMEOUT) withContext(NonCancellable) { runner.reportTimeout() }
             throw error
         }
+        runner.nextExpiry()?.let { WorkManagerBackupScheduler(applicationContext).scheduleCleanup(it) }
         return if (isDone) Result.success() else Result.retry()
     }
 
@@ -38,12 +39,23 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
     }
 }
 
+/** Plans a run when a copy has been in the trash for long enough, even if nothing else has changed. */
+class TrashCleanupWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        ArchiveBackup(applicationContext).scheduleRun()
+        return Result.success()
+    }
+}
+
 /** What Android is doing with the backup right now. */
 sealed interface BackupActivity {
     /** [number] and [total] count the documents of this run. Both are 0 until the first one is sent. */
     data class Running(val number: Int, val total: Int) : BackupActivity
 
-    /** Starts when the network allows, but not before [notBefore], which is in the past unless a try has failed. */
+    /**
+     * Starts when the network allows, but not before [notBefore]. That is in the past unless the last
+     * run has failed or could not delete an old copy.
+     */
     data class Waiting(val notBefore: Long) : BackupActivity
 }
 
@@ -107,6 +119,15 @@ class WorkManagerBackupScheduler(context: Context) : BackupScheduler {
 
     override suspend fun restart(allowsMobileData: Boolean) = enqueue(allowsMobileData, ExistingWorkPolicy.REPLACE)
 
+    /** Replaces the last plan. The run at that time makes the next one. */
+    fun scheduleCleanup(at: Long) {
+        val delay = maxOf(at - System.currentTimeMillis(), MIN_CLEANUP_DELAY_MILLIS)
+        val request = OneTimeWorkRequestBuilder<TrashCleanupWorker>()
+            .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+            .build()
+        workManager.enqueueUniqueWork(CLEANUP_NAME, ExistingWorkPolicy.REPLACE, request)
+    }
+
     private suspend fun unfinishedWork(): List<WorkInfo> =
         workManager.getWorkInfosForUniqueWorkFlow(NAME).first().filterNot { it.state.isFinished }
 
@@ -129,6 +150,10 @@ class WorkManagerBackupScheduler(context: Context) : BackupScheduler {
 
     companion object {
         const val NAME = "backup"
+        const val CLEANUP_NAME = "backup-trash"
+
+        /** For a copy that could not be deleted when it was due. */
+        private val MIN_CLEANUP_DELAY_MILLIS = TimeUnit.DAYS.toMillis(1)
         private const val RETRY_MINUTES = 5L
     }
 }

@@ -22,6 +22,7 @@ import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.quint.docscanner.R
 import com.quint.docscanner.backup.WorkManagerBackupScheduler
+import com.quint.docscanner.data.ArchiveDatabase
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -97,6 +98,57 @@ class BackupWalkthroughTest {
         connect()
         app.waitForText("No documents waiting")
         assertEquals(5, app.backupLocation.files().size)
+    }
+
+    @Test
+    fun aDocumentDeletedInTheApp_goesToTheTrashOfTheBackup() {
+        app.openSampleArchive()
+        openSettings()
+        app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
+        app.waitForText("5 documents waiting")
+        connect()
+        app.waitForText("No documents waiting")
+        waitUntil { runs().all { it.state.isFinished } }
+        assertTrue(runs(WorkManagerBackupScheduler.CLEANUP_NAME).isEmpty())
+        app.compose.onNodeWithContentDescription(app.text(R.string.back)).performClick()
+
+        app.compose.onNodeWithContentDescription(app.text(R.string.document_options, "Car policy.pdf")).performClick()
+        app.compose.onNodeWithText(app.text(R.string.delete)).performClick()
+        app.waitForText(app.text(R.string.delete_title))
+        app.compose.onNode(hasText(app.text(R.string.delete)) and hasAnyAncestor(isDialog())).performClick()
+        app.waitForText(app.text(R.string.document_deleted))
+        connect()
+
+        waitUntil { app.backupLocation.file("docscanner-trash/Car policy.pdf").exists() }
+        waitUntil { runs().all { it.state.isFinished } }
+        assertTrue(!app.backupLocation.file("Insurance/Car policy.pdf").exists())
+        // Planned even if the app is never opened again.
+        val daysLeft = (runs(WorkManagerBackupScheduler.CLEANUP_NAME).single().nextScheduleTimeMillis -
+            System.currentTimeMillis()) / (24 * 60 * 60 * 1_000.0)
+        assertEquals(30.0, daysLeft, 0.1)
+    }
+
+    @Test
+    fun aBackupThatHasNotWorkedFor7Days_isNoticedInTheDocuments() {
+        app.openSampleArchive()
+        openSettings()
+        app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
+        app.waitForText("5 documents waiting")
+        app.backupLocation.storage.isUnreachable = true
+        connect()
+        app.waitForText(app.text(R.string.backup_problem_not_reachable))
+        app.compose.onNodeWithContentDescription(app.text(R.string.back)).performClick()
+        app.compose.onNodeWithText(app.text(R.string.backup_stalled_title, 7)).assertDoesNotExist()
+
+        val dao = ArchiveDatabase.getInstance(RuntimeEnvironment.getApplication()).backupDao()
+        runBlocking {
+            dao.putLocation(dao.allLocations().single().copy(waitingSince = System.currentTimeMillis() - 8 * 24 * 60 * 60 * 1_000L))
+        }
+        app.waitForText(app.text(R.string.backup_stalled_title, 7))
+        app.screenshot("backup-stalled")
+
+        app.compose.onNodeWithText(app.text(R.string.backup_stalled_action)).performClick()
+        app.waitForText(app.text(R.string.backup_now))
     }
 
     @Test
@@ -267,8 +319,8 @@ class BackupWalkthroughTest {
         app.compose.onNodeWithContentDescription(app.text(R.string.settings)).performClick()
     }
 
-    private fun runs(): List<WorkInfo> = WorkManager.getInstance(RuntimeEnvironment.getApplication())
-        .getWorkInfosForUniqueWork(WorkManagerBackupScheduler.NAME).get()
+    private fun runs(name: String = WorkManagerBackupScheduler.NAME): List<WorkInfo> =
+        WorkManager.getInstance(RuntimeEnvironment.getApplication()).getWorkInfosForUniqueWork(name).get()
 
     private fun waitingRun(): WorkInfo = runs().first { it.state == WorkInfo.State.ENQUEUED }
 

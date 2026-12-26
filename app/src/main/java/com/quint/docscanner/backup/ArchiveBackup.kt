@@ -18,6 +18,7 @@ import com.quint.docscanner.data.DocumentMetadataEntity
 import com.quint.docscanner.data.hasLastingAccess
 import com.quint.docscanner.data.listAllEntriesIn
 import com.quint.docscanner.data.rootOf
+import com.quint.docscanner.data.waitingFor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 
 /** The backup of the current archive, as the user sees it. */
 data class BackupStatus(
@@ -38,14 +40,36 @@ data class BackupStatus(
     val lastSuccessAt: Long?,
     val problem: BackupProblem?,
     val problemDetail: String?,
-    /** What the backup location does not have yet. */
-    val outstanding: Set<OutstandingChange>
+    /** What a run has to do. */
+    val outstanding: Set<OutstandingChange>,
+    /** Since when documents have been waiting without a successful run, as far as the app knows. */
+    val waitingSince: Long?,
+    /** Whether a run could not delete an old copy yet, although the document itself is backed up. */
+    val hasLeftovers: Boolean
 ) {
-    val waitingDocuments: Int get() = outstanding.count { it.documentId != null }
+    val waitingDocuments: Int get() = outstanding.count { it is OutstandingChange.Document }
+
+    /** Whether the user has to be told that the backup has not worked for days. */
+    fun isStalled(now: Long) = waitingDocuments > 0 && waitingSince != null &&
+        now - waitingSince >= TimeUnit.DAYS.toMillis(DAYS_UNTIL_STALLED)
+
+    companion object {
+        const val DAYS_UNTIL_STALLED = 7L
+    }
 }
 
-/** A document, or the folders if [documentId] is null, in a [version] that is not backed up. */
-data class OutstandingChange(val documentId: Long?, val version: Any)
+/** Two are equal if one run does both. */
+sealed interface OutstandingChange {
+    /** A document that is not backed up in this [version]. The only kind that counts as waiting. */
+    data class Document(val id: Long, val version: Any) : OutstandingChange
+    data class Folders(val colors: String) : OutstandingChange
+
+    /** A copy whose document was deleted on the phone. */
+    data class Deleted(val id: Long) : OutstandingChange
+
+    /** A copy that has been in the trash for long enough. */
+    data class Expired(val id: Long) : OutstandingChange
+}
 
 interface BackupControl {
     /** Null while the current archive has no backup location. */
@@ -61,8 +85,11 @@ interface BackupControl {
     suspend fun removeLocation()
     suspend fun allowMobileData(allowed: Boolean)
 
-    /** Called when something new is [BackupStatus.outstanding]. */
+    /** Called when something new is [BackupStatus.outstanding], and when a copy in the trash is due. */
     suspend fun scheduleRun()
+
+    /** Called when documents have begun or stopped waiting. */
+    suspend fun noteWaiting()
 
     /** Called when the user opens the app. Starts a run if the last one has left something undone. */
     suspend fun retryNow()
@@ -75,7 +102,8 @@ interface BackupControl {
 class ArchiveBackup(
     context: Context,
     private val scheduler: BackupScheduler = WorkManagerBackupScheduler(context.applicationContext),
-    private val patienceMillis: Long = BackupStorage.PATIENCE_MILLIS
+    private val patienceMillis: Long = BackupStorage.PATIENCE_MILLIS,
+    private val currentTimeMillis: () -> Long = System::currentTimeMillis
 ) : BackupControl {
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
@@ -96,11 +124,16 @@ class ArchiveBackup(
     private fun observe(location: BackupLocationEntity): Flow<BackupStatus> = combine(
         database.documentMetadataDao().observeArchive(location.archiveUri),
         backupDao.observeDocuments(location.locationUri),
-        database.folderMetadataDao().observeArchive(location.archiveUri)
-    ) { documents, copies, folders ->
-        val copyOf = copies.associateBy { it.documentId }
-        val waiting = documents.filterNot { copyOf[it.id]?.isUpToDateWith(it) == true }
-            .map { OutstandingChange(it.id, it.version()) }
+        database.folderMetadataDao().observeArchive(location.archiveUri),
+        database.documentMetadataDao().observeAllIds()
+    ) { documents, copies, folders, allIds ->
+        val waiting = documents.waitingFor(copies).map { OutstandingChange.Document(it.id, it.version()) }
+        val known = allIds.toSet()
+        val deleted = copies.filter { it.documentId !in known && it.canGoToTrash }
+            .map { OutstandingChange.Deleted(it.documentId) }
+        val now = currentTimeMillis()
+        val expired = copies.filter { it.isExpired(now) }
+            .map { OutstandingChange.Expired(it.documentId) }
         val colors = folders.signature()
         BackupStatus(
             locationName = location.name,
@@ -108,8 +141,10 @@ class ArchiveBackup(
             lastSuccessAt = location.lastSuccessAt,
             problem = BackupProblem.entries.find { it.name == location.problem },
             problemDetail = location.problemDetail,
-            outstanding = waiting.toSet() +
-                setOfNotNull(OutstandingChange(null, colors).takeIf { colors != location.savedFolderColors })
+            outstanding = waiting.toSet() + deleted + expired +
+                setOfNotNull(OutstandingChange.Folders(colors).takeIf { colors != location.savedFolderColors }),
+            waitingSince = location.waitingSince,
+            hasLeftovers = copies.any { it.hasLeftover }
         )
     }
 
@@ -159,7 +194,7 @@ class ArchiveBackup(
                 name = name,
                 allowsMobileData = current?.allowsMobileData ?: false
             )
-            backupDao.startLocation(location, data?.documents.orEmpty().map { it.asCopyIn(uri) })
+            backupDao.startLocation(location, data?.documents.orEmpty().map { it.asCopyIn(uri) } + data?.trash.orEmpty().map { it.asCopyIn(uri) })
             current?.let { releaseUnlessUsed(it.locationUri.toUri()) }
         }
         // Another archive that the user has switched to meanwhile has a setting of its own.
@@ -188,6 +223,17 @@ class ArchiveBackup(
         previous = CopiedFile(path, size).takeIf { isOutdated }
     )
 
+    private fun TrashedDocument.asCopyIn(location: Uri) = BackedUpDocumentEntity(
+        locationUri = location.toString(),
+        documentId = id,
+        folderName = folder,
+        name = name,
+        sourceModifiedAt = null,
+        file = CopiedFile(path, size),
+        isComplete = false,
+        trashedAt = trashedAt
+    )
+
     override suspend fun removeLocation() = withContext(Dispatchers.IO) {
         val archive = archiveRootUri.first()?.toString() ?: return@withContext
         val location = backupDao.ownLocation(archive, identity) ?: return@withContext
@@ -209,9 +255,17 @@ class ArchiveBackup(
         scheduler.schedule(location.allowsMobileData)
     }
 
+    override suspend fun noteWaiting() = withContext(Dispatchers.IO) {
+        val location = archiveRootUri.first()?.let { backupDao.ownLocation(it.toString(), identity) }
+            ?: return@withContext
+        WaitingClock(database, currentTimeMillis).update(location)
+    }
+
     override suspend fun retryNow() = withContext(Dispatchers.IO) {
         val status = status.first() ?: return@withContext
-        if (status.problem != null || status.outstanding.isNotEmpty()) scheduler.retry(status.allowsMobileData)
+        if (status.problem != null || status.outstanding.isNotEmpty() || status.hasLeftovers) {
+            scheduler.retry(status.allowsMobileData)
+        }
     }
 
     override suspend fun backUpNow() = withContext(Dispatchers.IO) {

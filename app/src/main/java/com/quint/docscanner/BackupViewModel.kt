@@ -23,12 +23,17 @@ data class BackupUiState(
     val activity: BackupActivity? = null,
     /** While a chosen location is being checked, which can take a while over a network. */
     val isChecking: Boolean = false,
-    val canChoose: Boolean = false
-)
+    val canChoose: Boolean = false,
+    /** When the user last opened the app. */
+    val openedAt: Long = System.currentTimeMillis()
+) {
+    val isStalled: Boolean get() = status?.isStalled(openedAt) == true
+}
 
 class BackupViewModel(
     private val backup: BackupControl,
-    private val showMessage: (UiText) -> Unit
+    private val showMessage: (UiText) -> Unit,
+    private val currentTimeMillis: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
     var uiState by mutableStateOf(BackupUiState())
         private set
@@ -48,21 +53,28 @@ class BackupViewModel(
                     // Covers every change, whether made in the app or noticed when loading the archive.
                     // What only disappears has been backed up by a run.
                     val outstanding = status?.outstanding.orEmpty()
-                    if (!known.containsAll(outstanding)) backup.scheduleRun()
+                    if (!known.containsAll(outstanding)) tryTo("start the backup") { backup.scheduleRun() }
+                    if (status != null && (status.waitingDocuments > 0) != (status.waitingSince != null)) {
+                        tryTo("note since when documents wait") { backup.noteWaiting() }
+                    }
                     known = outstanding
                 }
         }
     }
 
     fun appOpened() {
-        viewModelScope.launch {
-            try {
-                backup.retryNow()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                Log.w(TAG, "Could not start the backup again", error)
-            }
+        uiState = uiState.copy(openedAt = currentTimeMillis())
+        viewModelScope.launch { tryTo("start the backup again") { backup.retryNow() } }
+    }
+
+    /** For what the user has not asked for. It must neither end the app nor stop watching the state. */
+    private suspend fun tryTo(what: String, block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not $what", error)
         }
     }
 

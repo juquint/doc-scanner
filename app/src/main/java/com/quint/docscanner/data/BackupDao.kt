@@ -42,6 +42,12 @@ interface BackupDao {
     suspend fun setProblem(archiveUri: String, locationUri: String, problem: String, detail: String?)
 
     @Query(
+        "UPDATE backup_location SET waitingSince = :at " +
+            "WHERE archiveUri = :archiveUri AND locationUri = :locationUri"
+    )
+    suspend fun setWaitingSince(archiveUri: String, locationUri: String, at: Long?)
+
+    @Query(
         "UPDATE backup_location SET savedFolderColors = :colors " +
             "WHERE archiveUri = :archiveUri AND locationUri = :locationUri"
     )
@@ -58,6 +64,9 @@ interface BackupDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putDocuments(documents: List<BackedUpDocumentEntity>)
+
+    @Query("DELETE FROM backed_up_document WHERE locationUri = :locationUri AND documentId = :documentId")
+    suspend fun deleteDocument(locationUri: String, documentId: Long)
 
     @Query("UPDATE backed_up_document SET isComplete = 0 WHERE locationUri = :locationUri")
     suspend fun doubtDocuments(locationUri: String)

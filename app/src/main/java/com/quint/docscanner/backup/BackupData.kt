@@ -15,7 +15,9 @@ data class BackupData(
     /** Differs between phones and between archives, see [BackupIdentity]. */
     val backupId: String,
     val folders: List<BackupFolder>,
-    val documents: List<BackupDocument>
+    val documents: List<BackupDocument>,
+    /** Copies of documents that were deleted on the phone. Not part of the archive any more. */
+    val trash: List<TrashedDocument> = emptyList()
 ) {
     fun toJson(savedAt: Instant): String = JSONObject()
         .put("format", FORMAT)
@@ -23,6 +25,7 @@ data class BackupData(
         .put("savedAt", savedAt.toString())
         .put("folders", JSONArray(folders.map { JSONObject().put("name", it.name).put("color", it.color.name) }))
         .put("documents", JSONArray(documents.map { it.toJson() }))
+        .put("trash", JSONArray(trash.map { it.toJson() }))
         .toString(2)
 
     companion object {
@@ -44,7 +47,9 @@ data class BackupData(
                         FolderColor.of(folder.getString("color"))
                     )
                 },
-                documents = root.getJSONArray("documents").objects().map(BackupDocument::fromJson)
+                documents = root.getJSONArray("documents").objects().map(BackupDocument::fromJson),
+                // Missing in files from before there was a trash.
+                trash = root.optJSONArray("trash")?.objects().orEmpty().map(TrashedDocument::fromJson)
             )
         }
     }
@@ -99,6 +104,38 @@ data class BackupDocument(
             updatedAt = json.getLong("updatedAt"),
             fileModifiedAt = if (json.isNull("fileModifiedAt")) null else json.getLong("fileModifiedAt"),
             isOutdated = json.optBoolean("outdated")
+        )
+    }
+}
+
+data class TrashedDocument(
+    val id: Long,
+    /** Folder and name the document had on the phone. */
+    val folder: String,
+    val name: String,
+    val path: String,
+    val size: Long,
+    val trashedAt: Long
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("folder", folder)
+        .put("name", name)
+        .put("path", path)
+        .put("size", size)
+        .put("trashedAt", trashedAt)
+
+    companion object {
+        /** The folder in the backup location. Fixed, or a change of language would make a second one. */
+        const val FOLDER = "docscanner-trash"
+
+        fun fromJson(json: JSONObject) = TrashedDocument(
+            id = json.getLong("id"),
+            folder = json.getString("folder"),
+            name = json.getString("name"),
+            path = json.getString("path"),
+            size = json.getLong("size"),
+            trashedAt = json.getLong("trashedAt")
         )
     }
 }

@@ -3,6 +3,7 @@ package com.quint.docscanner.data
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import java.util.concurrent.TimeUnit
 
 /** Where an archive is backed up to, and how that is going. An archive without a row has no backup. */
 @Entity(tableName = "backup_location")
@@ -22,7 +23,9 @@ data class BackupLocationEntity(
     /** The technical cause of [problem], if there is one. */
     val problemDetail: String? = null,
     /** The folder colours in the last saved data file, to notice when they change. */
-    val savedFolderColors: String? = null
+    val savedFolderColors: String? = null,
+    /** Since when documents have been waiting without a successful run. Null if none are known to. */
+    val waitingSince: Long? = null
 )
 
 /**
@@ -46,12 +49,33 @@ data class BackedUpDocumentEntity(
      * has chosen the location again. The next run then looks.
      */
     val isComplete: Boolean,
-    /** An older copy, kept until the data file names the new one and it can be deleted. */
+    /**
+     * An older copy, kept until the data file names the new one and it can be deleted. While a copy is
+     * renamed or moved, the place that it leaves.
+     */
     @Embedded(prefix = "previous_")
     val previous: CopiedFile? = null,
     /** `updatedAt` of the document when its details were last saved in the data file. */
-    val savedDetailsAt: Long? = null
+    val savedDetailsAt: Long? = null,
+    /**
+     * When [file] was to be moved to the trash, because the document was deleted on the phone. Stored
+     * before the move, and kept if that fails: only [isInTrash] says that it is there.
+     */
+    val trashedAt: Long? = null
 ) {
+    val isInTrash get() = isComplete && trashedAt != null
+
+    /** Whether there is something of a document that no longer exists to move to the trash. */
+    val canGoToTrash get() = !isInTrash && (file != null || previous != null)
+
+    /** Whether an older copy is left beside the current one. */
+    val hasLeftover get() = isComplete && previous != null
+
+    fun isExpired(now: Long) = expiresAt?.let { it <= now } == true
+
+    /** When it has been in the trash for long enough. Null if it is not there. */
+    val expiresAt get() = trashedAt?.takeIf { isInTrash }?.plus(TimeUnit.DAYS.toMillis(DAYS_IN_TRASH))
+
     /** Whether the PDF of [document] is in the backup location under its current name. */
     fun holdsFileOf(document: DocumentMetadataEntity) = isComplete &&
         folderName == document.folderName &&
@@ -60,6 +84,16 @@ data class BackedUpDocumentEntity(
 
     fun isUpToDateWith(document: DocumentMetadataEntity) =
         holdsFileOf(document) && savedDetailsAt == document.updatedAt
+
+    companion object {
+        const val DAYS_IN_TRASH = 30L
+    }
+}
+
+/** The documents whose current PDF or details are not among [copies]. */
+fun List<DocumentMetadataEntity>.waitingFor(copies: List<BackedUpDocumentEntity>): List<DocumentMetadataEntity> {
+    val copyOf = copies.associateBy { it.documentId }
+    return filterNot { copyOf[it.id]?.isUpToDateWith(it) == true }
 }
 
 /**
