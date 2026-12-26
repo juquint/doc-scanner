@@ -14,6 +14,10 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 - Die Suche findet Dokumente auch über Art und Absender. Bei mehreren Wörtern ist die Reihenfolge egal: „Vodafone Rechnung“ findet auch „2026-12-03 Rechnung Vodafone“
 
+### Behoben
+
+- Die Suche findet auch Dokumente, deren Name Umlaute enthält und von einem anderen Computer stammt, zum Beispiel einem Mac
+
 ## 1.6.0 - 2026-12-26
 
 ### Neu
