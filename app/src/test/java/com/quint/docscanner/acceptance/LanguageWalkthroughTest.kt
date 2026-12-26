@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -109,7 +110,7 @@ class LanguageWalkthroughTest {
     /** Opens every screen and dialog once, for looking at them. */
     private fun tour(language: String) {
         fun screenshot(name: String) = app.screenshot("$language-$name")
-        fun click(id: Int) = app.compose.onNode(hasText(app.text(id)) and hasClickAction()).performClick()
+        fun click(id: Int) = app.compose.onAllNodes(hasText(app.text(id)) and hasClickAction()).onFirst().performClick()
 
         app.waitForText(app.text(R.string.setup_choose))
         screenshot("setup")
@@ -127,13 +128,25 @@ class LanguageWalkthroughTest {
         screenshot("date-filter-range")
         click(R.string.apply)
         screenshot("date-range-active")
-        click(R.string.filter_date_clear)
+        click(R.string.filters_reset)
         click(R.string.filter_date)
         click(R.string.date_filter_month)
         screenshot("date-filter-month")
         click(R.string.apply)
         screenshot("date-filter-active")
-        click(R.string.filter_date_clear)
+        click(R.string.filters_reset)
+
+        click(R.string.kind)
+        screenshot("kind-filter")
+        click(R.string.cancel)
+        click(R.string.sender)
+        screenshot("sender-filter")
+        click(R.string.without_sender)
+        click(R.string.apply)
+        screenshot("sender-filter-active")
+        click(R.string.without_sender)
+        screenshot("sender-filter-clear")
+        click(R.string.filter_clear)
 
         openMenu()
         screenshot("document-menu")

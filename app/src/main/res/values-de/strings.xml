@@ -98,11 +98,12 @@
     <string name="dismiss">Schließen</string>
 
     <!-- Searching and sorting -->
-    <string name="search_placeholder">Titel und Ordner durchsuchen</string>
+    <string name="search_placeholder">Dokumente durchsuchen</string>
     <string name="search_clear">Suche löschen</string>
     <string name="filter_all">Alle</string>
     <string name="filter_date">Datum</string>
-    <string name="filter_date_clear">Datum entfernen</string>
+    <string name="filter_clear">Auswahl leeren</string>
+    <string name="filters_reset">Filter zurücksetzen</string>
     <string name="filter_date_label">%1$s: %2$s</string>
     <string name="date_range">%1$s – %2$s</string>
     <string name="no_documents">Hier sind noch keine Dokumente.</string>
@@ -118,6 +119,13 @@
     <string name="sort_name_ascending">Name A–Z</string>
     <string name="sort_name_descending">Name Z–A</string>
 
+    <!-- Filters for kind and sender -->
+    <string name="kind_filter_title">Nach Art filtern</string>
+    <string name="sender_filter_title">Nach Absender filtern</string>
+    <string name="sender_filter_search">Absender suchen</string>
+    <string name="no_matching_senders">Keine passenden Absender.</string>
+    <string name="without_kind">Ohne Art</string>
+    <string name="without_sender">Ohne Absender</string>
     <!-- Date filter -->
     <string name="date_filter_title">Nach Datum filtern</string>
     <string name="date_field">Datumsfeld</string>

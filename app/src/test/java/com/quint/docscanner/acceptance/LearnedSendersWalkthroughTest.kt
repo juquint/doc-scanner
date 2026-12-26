@@ -65,8 +65,8 @@ class LearnedSendersWalkthroughTest {
         assertEquals("Musterfunk", app.document("Phone bill.pdf").sender)
         app.finishScan { MUSTERFUNK_PAGE }
         app.waitForText("Recognized automatically, please check")
-        app.compose.onNodeWithText("Sender").assertTextContains("Musterfunk Service")
-        app.compose.onNodeWithText("Sender").performTextReplacement("must")
+        app.compose.onNode(field("Sender")).assertTextContains("Musterfunk Service")
+        app.compose.onNode(field("Sender")).performTextReplacement("must")
         app.screenshot("learned-senders-after-deleting")
         app.compose.onNodeWithText("Musterfunk").assertIsDisplayed()
     }
@@ -110,8 +110,8 @@ class LearnedSendersWalkthroughTest {
 
     private fun saveScan(sender: String, page: List<String>, fileName: String = sender) {
         app.finishScan { page }
-        app.waitForText(app.text(R.string.sender))
-        app.compose.onNodeWithText(app.text(R.string.sender)).performTextReplacement(sender)
+        app.waitForField(app.text(R.string.sender))
+        app.compose.onNode(field(app.text(R.string.sender))).performTextReplacement(sender)
         app.compose.onNodeWithText(app.text(R.string.pdf_name)).performScrollTo().performTextReplacement(fileName)
         app.compose.onNodeWithText(app.text(R.string.save)).performClick()
         app.waitForText(app.text(R.string.document_saved, "$fileName.pdf"))

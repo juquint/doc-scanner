@@ -4,6 +4,16 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+### Neu
+
+- Du kannst Dokumente jetzt nach Art und Absender filtern, auch nach mehreren zugleich, zum Beispiel alle Rechnungen von Vodafone. Mit „Ohne Art“ und „Ohne Absender“ findest du Dokumente, bei denen noch etwas fehlt, und kannst sie nacheinander ergänzen
+- „Filter zurücksetzen“ entfernt die Suche und alle Filter auf einmal. Einen einzelnen Filter entfernst du in seinem Fenster mit „Auswahl leeren“
+- Die Dokumentenliste zeigt Art und Absender, wenn sie nicht schon im Namen stehen
+
+### Geändert
+
+- Die Suche findet Dokumente auch über Art und Absender. Bei mehreren Wörtern ist die Reihenfolge egal: „Vodafone Rechnung“ findet auch „2026-12-03 Rechnung Vodafone“
+
 ## 1.6.0 - 2026-12-26
 
 ### Neu

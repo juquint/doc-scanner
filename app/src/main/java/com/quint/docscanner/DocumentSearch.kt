@@ -39,20 +39,28 @@ data class DocumentSearchFilter(
     val query: String = "",
     val folderName: String? = null,
     val dateFilter: DocumentDateFilter? = null,
-    val sortOrder: DocumentSortOrder = DocumentSortOrder.FILE_NEWEST
-)
+    val sortOrder: DocumentSortOrder = DocumentSortOrder.FILE_NEWEST,
+    val kinds: DetailFilter = DetailFilter(),
+    val senders: DetailFilter = DetailFilter()
+) {
+    /** Whether documents are filtered by one of their details. */
+    val filtersByDetails: Boolean get() = dateFilter != null || kinds.isActive || senders.isActive
+
+    /** Without the search and all filters, but in the same order. */
+    fun reset() = DocumentSearchFilter(sortOrder = sortOrder)
+}
 
 fun filterAndSortDocuments(
     documents: List<ArchiveDocument>,
     filter: DocumentSearchFilter,
     zoneId: ZoneId = ZoneId.systemDefault()
 ): List<ArchiveDocument> {
-    val query = filter.query.trim()
+    val words = filter.query.split(WHITESPACE).filter(String::isNotEmpty)
     val matching = documents.filter { document ->
         (filter.folderName == null || document.folderName == filter.folderName) &&
-            (query.isEmpty() ||
-                document.name.contains(query, ignoreCase = true) ||
-                document.folderName?.contains(query, ignoreCase = true) == true) &&
+            words.all(document::mentions) &&
+            filter.kinds.matches(document.kind) &&
+            filter.senders.matches(document.sender) &&
             matchesDateFilter(document, filter.dateFilter, zoneId)
     }
 
@@ -75,6 +83,11 @@ fun filterAndSortDocuments(
         DocumentSortOrder.NAME_DESCENDING -> matching.sortedByDescending { it.name.lowercase() }
     }
 }
+
+private val WHITESPACE = Regex("""\s+""")
+
+private fun ArchiveDocument.mentions(word: String): Boolean =
+    listOfNotNull(name, folderName, kind, sender).any { it.contains(word, ignoreCase = true) }
 
 private fun matchesDateFilter(
     document: ArchiveDocument,

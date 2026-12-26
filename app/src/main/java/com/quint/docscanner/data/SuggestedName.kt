@@ -26,5 +26,5 @@ internal fun firstFreeName(name: String, takenNames: Collection<String>): String
         takenNames.none { it.equals(fileName, ignoreCase = true) }
     }
 
-private fun String.withoutForbiddenCharacters() =
+internal fun String.withoutForbiddenCharacters() =
     replace(Regex("""\s*[/\\:|]\s*"""), "-").replace(Regex("""[*?"<>\p{Cc}]"""), "").trim(' ', '-')

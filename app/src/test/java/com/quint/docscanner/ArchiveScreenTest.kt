@@ -23,6 +23,7 @@ import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -34,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.quint.docscanner.acceptance.field
 import com.quint.docscanner.acceptance.option
 import com.quint.docscanner.backup.BackupStatus
 import com.quint.docscanner.backup.OtherBackup
@@ -217,8 +219,8 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText("Recognizing sender…").assertIsDisplayed()
 
         dialog.recognise(LocalDate.of(2026, 8, 20), "Rechnung", "Stadtwerke Berlin")
-        composeRule.onNodeWithText("Kind").assertTextContains("Rechnung")
-        composeRule.onNodeWithText("Sender").assertTextContains("Stadtwerke Berlin")
+        composeRule.onNode(field("Kind")).assertTextContains("Rechnung")
+        composeRule.onNode(field("Sender")).assertTextContains("Stadtwerke Berlin")
         composeRule.onNodeWithText("Save").performClick()
 
         assertEquals(
@@ -231,12 +233,12 @@ class ArchiveScreenTest {
     fun changedOrClearedFields_areNotOverwrittenByTheRecognisedOnes() {
         val dialog = openScanDialog()
         composeRule.onNodeWithText("Recognizing kind…").performTextInput("x")
-        composeRule.onNodeWithText("Kind").performTextClearance()
+        composeRule.onNode(field("Kind")).performTextClearance()
         composeRule.onNodeWithText("Recognizing sender…").performTextInput("Vodafone")
 
         dialog.recognise(LocalDate.of(2026, 8, 20), "Rechnung", "Stadtwerke Berlin")
-        composeRule.onNodeWithText("Kind").assertTextEquals("Kind", "")
-        composeRule.onNodeWithText("Sender").assertTextContains("Vodafone")
+        composeRule.onNode(field("Kind")).assertTextEquals("Kind", "")
+        composeRule.onNode(field("Sender")).assertTextContains("Vodafone")
         composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Vodafone")
     }
 
@@ -245,8 +247,8 @@ class ArchiveScreenTest {
         val dialog = openScanDialog()
         dialog.recognise(LocalDate.of(2026, 8, 20), "Rechnung", "Stadtwerke Berlin")
 
-        composeRule.onNodeWithText("Kind").performTextReplacement("Zahlung / Mahnung")
-        composeRule.onNodeWithText("Sender").performTextReplacement("Müller: Partner ")
+        composeRule.onNode(field("Kind")).performTextReplacement("Zahlung / Mahnung")
+        composeRule.onNode(field("Sender")).performTextReplacement("Müller: Partner ")
         composeRule.onNodeWithText("PDF name")
             .assertTextContains("2026-08-20 Zahlung-Mahnung Müller-Partner")
         composeRule.onNodeWithText("Save").performClick()
@@ -256,9 +258,9 @@ class ArchiveScreenTest {
             dialog.savedDetails
         )
 
-        composeRule.onNodeWithText("Kind").performTextClearance()
+        composeRule.onNode(field("Kind")).performTextClearance()
         composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Müller-Partner")
-        composeRule.onNodeWithText("Sender").performTextReplacement(" ")
+        composeRule.onNode(field("Sender")).performTextReplacement(" ")
         composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Dokument")
         composeRule.onNodeWithText("Save").performClick()
         assertEquals(DocumentDetails(LocalDate.of(2026, 8, 20)), dialog.savedDetails.last())
@@ -271,7 +273,7 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText("Reset name").assertDoesNotExist()
 
         composeRule.onNodeWithText("PDF name").performTextReplacement("Mine")
-        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        composeRule.onNode(field("Sender")).performTextReplacement("Vodafone")
         composeRule.onNodeWithText("PDF name").assertTextContains("Mine")
         composeRule.onNodeWithText("Save").performClick()
         assertEquals(listOf("Mine"), dialog.savedNames)
@@ -280,7 +282,7 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText("Reset name").performScrollTo().performClick()
         composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Rechnung Vodafone")
         composeRule.onNodeWithText("Reset name").assertDoesNotExist()
-        composeRule.onNodeWithText("Kind").performTextClearance()
+        composeRule.onNode(field("Kind")).performTextClearance()
         composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Vodafone")
     }
 
@@ -297,7 +299,7 @@ class ArchiveScreenTest {
 
         composeRule.onNodeWithText("PDF name").performTextReplacement("Mine")
         listOf("Kind", "Sender", "Reset name", "Set document date").forEach {
-            composeRule.onNodeWithText(it).assertDoesNotExist()
+            composeRule.onNode(field(it)).assertDoesNotExist()
         }
     }
 
@@ -356,21 +358,21 @@ class ArchiveScreenTest {
         dialog.recognise(LocalDate.of(2026, 8, 20), sender = "Vodafone")
 
         // Opened on a filled field, it still shows what else there is.
-        composeRule.onNodeWithText("Sender").performClick()
+        composeRule.onNode(field("Sender")).performClick()
         assertEquals(listOf("Stadt Bonn", "Stadtwerke Berlin", "Vodafone"), offered())
-        composeRule.onNodeWithText("Sender").performTextReplacement(" STADT")
+        composeRule.onNode(field("Sender")).performTextReplacement(" STADT")
         assertEquals(listOf("Stadt Bonn", "Stadtwerke Berlin"), offered())
-        composeRule.onNodeWithText("Sender").performTextReplacement("berlin")
+        composeRule.onNode(field("Sender")).performTextReplacement("berlin")
         assertEquals(listOf("Stadtwerke Berlin"), offered())
 
         // Nothing left to choose, so the list does not cover the fields below.
-        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        composeRule.onNode(field("Sender")).performTextReplacement("Vodafone")
         assertEquals(emptyList<String>(), offered())
 
-        composeRule.onNodeWithText("Sender").performTextReplacement("berlin")
-        composeRule.onNodeWithText("Stadtwerke Berlin").performClick()
+        composeRule.onNode(field("Sender")).performTextReplacement("berlin")
+        composeRule.onNode(hasText("Stadtwerke Berlin") and hasAnyAncestor(isPopup())).performClick()
         assertEquals(emptyList<String>(), offered())
-        composeRule.onNodeWithText("Sender").assertTextContains("Stadtwerke Berlin")
+        composeRule.onNode(field("Sender")).assertTextContains("Stadtwerke Berlin")
         composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Stadtwerke Berlin")
         composeRule.onNodeWithText("Save").performClick()
         assertEquals("Stadtwerke Berlin", dialog.savedDetails.single().sender)
@@ -407,15 +409,15 @@ class ArchiveScreenTest {
 
         // The same for what was recognised, or both spellings would end up in the archive.
         dialog.recognise(LocalDate.of(2026, 8, 20), "Rechnung", "VODAFONE")
-        composeRule.onNodeWithText("Sender").assertTextContains("Vodafone")
+        composeRule.onNode(field("Sender")).assertTextContains("Vodafone")
 
         dialog.recognise(LocalDate.of(2026, 8, 20), "Mahnung", "Shop")
-        composeRule.onNodeWithText("Kind").performTextReplacement(" spendenBRIEF ")
-        composeRule.onNodeWithText("Sender").performTextReplacement(" vodafone")
+        composeRule.onNode(field("Kind")).performTextReplacement(" spendenBRIEF ")
+        composeRule.onNode(field("Sender")).performTextReplacement(" vodafone")
         composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Spendenbrief Vodafone")
         composeRule.onNodeWithText("Save").performClick()
-        composeRule.onNodeWithText("Kind").performTextReplacement("rechnung")
-        composeRule.onNodeWithText("Sender").performTextReplacement("vodafone Shop")
+        composeRule.onNode(field("Kind")).performTextReplacement("rechnung")
+        composeRule.onNode(field("Sender")).performTextReplacement("vodafone Shop")
         composeRule.onNodeWithText("Save").performClick()
 
         val date = LocalDate.of(2026, 8, 20)
@@ -434,12 +436,12 @@ class ArchiveScreenTest {
             filed("a", kind = "spendenbrief", sender = "vodafone"), filed("b", kind = "spendenbrief", sender = "vodafone")
         )
         dialog.recognise(LocalDate.of(2026, 8, 20), "SPENDENBRIEF", "VODAFONE")
-        composeRule.onNodeWithText("Kind").assertTextContains("spendenbrief")
-        composeRule.onNodeWithText("Sender").assertTextContains("vodafone")
+        composeRule.onNode(field("Kind")).assertTextContains("spendenbrief")
+        composeRule.onNode(field("Sender")).assertTextContains("vodafone")
 
         // What was typed in between does not matter.
-        listOf("", "Vod", "Vodafone").forEach { composeRule.onNodeWithText("Sender").performTextReplacement(it) }
-        listOf("", "Spenden", "Spendenbrief").forEach { composeRule.onNodeWithText("Kind").performTextReplacement(it) }
+        listOf("", "Vod", "Vodafone").forEach { composeRule.onNode(field("Sender")).performTextReplacement(it) }
+        listOf("", "Spenden", "Spendenbrief").forEach { composeRule.onNode(field("Kind")).performTextReplacement(it) }
         composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Spendenbrief Vodafone")
         composeRule.onNodeWithText("Save").performClick()
 
@@ -453,17 +455,17 @@ class ArchiveScreenTest {
     fun aNewScan_startsWithoutWhatWasTypedForTheLastOne() {
         val dialog = openScanDialog(filed("a", kind = "Spendenbrief", sender = "Vodafone"))
         dialog.recognise(null, "Spendenbrief", "Vodafone")
-        composeRule.onNodeWithText("Kind").performTextReplacement("SPENDENBRIEF")
-        composeRule.onNodeWithText("Sender").performTextReplacement("VODAFONE")
+        composeRule.onNode(field("Kind")).performTextReplacement("SPENDENBRIEF")
+        composeRule.onNode(field("Sender")).performTextReplacement("VODAFONE")
 
         dialog.state = dialog.state.copy(pendingScanUri = Uri.parse("content://scanner/next-document"))
-        composeRule.onNodeWithText("Kind").assertTextContains("Spendenbrief")
-        composeRule.onNodeWithText("Sender").assertTextContains("Vodafone")
+        composeRule.onNode(field("Kind")).assertTextContains("Spendenbrief")
+        composeRule.onNode(field("Sender")).assertTextContains("Vodafone")
 
         // Typed into fields that show nothing yet, so it corrects nothing.
         dialog.recognise(null)
-        composeRule.onNodeWithText("Kind").performTextReplacement("SPENDENBRIEF")
-        composeRule.onNodeWithText("Sender").performTextReplacement("VODAFONE")
+        composeRule.onNode(field("Kind")).performTextReplacement("SPENDENBRIEF")
+        composeRule.onNode(field("Sender")).performTextReplacement("VODAFONE")
         composeRule.onNodeWithText("Save").performClick()
         assertEquals(DocumentDetails(null, "Spendenbrief", "Vodafone"), dialog.savedDetails.single())
     }
@@ -472,23 +474,23 @@ class ArchiveScreenTest {
     fun afterAndroidEndedTheApp_theNextScanShowsNothingTypedForTheLastOne() {
         val app = restorableScreen(scan("first", RecognizedDocument(LocalDate.of(2026, 7, 14), "Rechnung", "Musterfunk")))
         composeRule.onNodeWithText("No date").performClick()
-        composeRule.onNodeWithText("Kind").performTextReplacement("Mahnung")
-        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        composeRule.onNode(field("Kind")).performTextReplacement("Mahnung")
+        composeRule.onNode(field("Sender")).performTextReplacement("Vodafone")
         composeRule.onNodeWithText("PDF name").performTextReplacement("My own name")
 
         app.endAndRestart()
         app.state = scan("next", RecognizedDocument(LocalDate.of(2026, 3, 12), "Vertrag", "Stadtwerke"))
 
         composeRule.onNodeWithText("12 Mar 2026").assertIsDisplayed()
-        composeRule.onNodeWithText("Kind").assertTextContains("Vertrag")
-        composeRule.onNodeWithText("Sender").assertTextContains("Stadtwerke")
+        composeRule.onNode(field("Kind")).assertTextContains("Vertrag")
+        composeRule.onNode(field("Sender")).assertTextContains("Stadtwerke")
         composeRule.onNodeWithText("PDF name").assertTextContains("2026-03-12 Vertrag Stadtwerke")
     }
 
     @Test
     fun afterAndroidEndedTheApp_theLastSuggestionDoesNotCountAsSeenForTheNextScan() {
         val app = restorableScreen(scan("first", RecognizedDocument(sender = "Musterfunk")))
-        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        composeRule.onNode(field("Sender")).performTextReplacement("Vodafone")
 
         app.endAndRestart()
         app.state = scan("next").copy(isRecognizing = true)
@@ -530,8 +532,8 @@ class ArchiveScreenTest {
         val app = restorableScreen(
             editing(filed("first", "Rechnung", "Musterfunk").copy(documentDate = LocalDate.of(2026, 7, 14)))
         )
-        composeRule.onNodeWithText("Kind").performTextReplacement("Mahnung")
-        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        composeRule.onNode(field("Kind")).performTextReplacement("Mahnung")
+        composeRule.onNode(field("Sender")).performTextReplacement("Vodafone")
         composeRule.onNodeWithText("14 Jul 2026").performClick()
 
         app.endAndRestart()
@@ -549,8 +551,8 @@ class ArchiveScreenTest {
     fun rotating_keepsWhatWasTypedForAScan() {
         val app = restorableScreen(scan("first", RecognizedDocument(LocalDate.of(2026, 7, 14), "Rechnung", "Musterfunk")))
         composeRule.onNodeWithText("No date").performClick()
-        composeRule.onNodeWithText("Kind").performTextReplacement("Mahnung")
-        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        composeRule.onNode(field("Kind")).performTextReplacement("Mahnung")
+        composeRule.onNode(field("Sender")).performTextReplacement("Vodafone")
         composeRule.onNodeWithText("PDF name").performTextReplacement("My own name")
         composeRule.onNodeWithText("Set document date").performClick()
 
@@ -560,8 +562,8 @@ class ArchiveScreenTest {
         composeRule.onNode(hasText("Cancel") and hasAnyAncestor(isDialog()) and hasAnySibling(hasText("OK")))
             .performClick()
         composeRule.onNodeWithText("Set document date").assertIsDisplayed()
-        composeRule.onNodeWithText("Kind").assertTextContains("Mahnung")
-        composeRule.onNodeWithText("Sender").assertTextContains("Vodafone")
+        composeRule.onNode(field("Kind")).assertTextContains("Mahnung")
+        composeRule.onNode(field("Sender")).assertTextContains("Vodafone")
         composeRule.onNodeWithText("PDF name").assertTextContains("My own name")
         composeRule.onNodeWithText("Save").performClick()
         assertEquals(listOf(true), app.suggestionsSeen)
@@ -576,8 +578,8 @@ class ArchiveScreenTest {
 
         app.state = editing(filed("first", "Rechnung", "Musterfunk").copy(documentDate = LocalDate.of(2026, 7, 14)))
         composeRule.onNodeWithText("Clear document date").performClick()
-        composeRule.onNodeWithText("Kind").performTextReplacement("Mahnung")
-        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        composeRule.onNode(field("Kind")).performTextReplacement("Mahnung")
+        composeRule.onNode(field("Sender")).performTextReplacement("Vodafone")
         app.rotate()
         composeRule.onNodeWithText("Save").performClick()
         assertEquals(listOf(DocumentDetails(null, "Mahnung", "Vodafone")), app.editedDetails)
@@ -643,8 +645,8 @@ class ArchiveScreenTest {
 
         dialog.recognise(null, "Spendenbrief", "VODAFONE")
         // Changed again, now that there is a result. The fields never showed it.
-        composeRule.onNodeWithText("Kind").performTextReplacement("SPENDENBRIEF")
-        composeRule.onNodeWithText("Sender").performTextReplacement("VODAFONE")
+        composeRule.onNode(field("Kind")).performTextReplacement("SPENDENBRIEF")
+        composeRule.onNode(field("Sender")).performTextReplacement("VODAFONE")
         composeRule.onNodeWithText("Save").performClick()
 
         assertEquals(DocumentDetails(null, "Spendenbrief", "Vodafone"), dialog.savedDetails.single())
@@ -660,7 +662,7 @@ class ArchiveScreenTest {
         )
 
         dialog.recognise(null, sender = "Shop", marks = listOf(iban, domain))
-        composeRule.onNodeWithText("Sender").assertTextContains("Musterfunk Mobil")
+        composeRule.onNode(field("Sender")).assertTextContains("Musterfunk Mobil")
         composeRule.onNodeWithText("Learned, recognized by DE89 3704 0044 0532 0130 00").assertIsDisplayed()
 
         dialog.recognise(null, sender = "Shop", marks = listOf(domain))
@@ -668,16 +670,16 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText(byApp).assertDoesNotExist()
 
         dialog.recognise(null, kind = "Rechnung", sender = "Shop")
-        composeRule.onNodeWithText("Sender").assertTextContains("Shop")
+        composeRule.onNode(field("Sender")).assertTextContains("Shop")
         composeRule.onNodeWithText(byApp).assertIsDisplayed()
 
         dialog.recognise(null, kind = "Rechnung")
         composeRule.onNodeWithText(byApp).assertDoesNotExist()
 
         dialog.recognise(null, sender = "Shop")
-        composeRule.onNodeWithText("Sender").performTextReplacement("Shop 2")
+        composeRule.onNode(field("Sender")).performTextReplacement("Shop 2")
         composeRule.onNodeWithText(byApp).assertDoesNotExist()
-        composeRule.onNodeWithText("Sender").performTextClearance()
+        composeRule.onNode(field("Sender")).performTextClearance()
         composeRule.onNodeWithText(byApp).assertDoesNotExist()
     }
 
@@ -712,10 +714,10 @@ class ArchiveScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Kind").performTextReplacement("Spendenbrief")
-        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        composeRule.onNode(field("Kind")).performTextReplacement("Spendenbrief")
+        composeRule.onNode(field("Sender")).performTextReplacement("Vodafone")
         composeRule.onNodeWithText("Save").performClick()
-        composeRule.onNodeWithText("Sender").performTextReplacement("MUSTERfunk")
+        composeRule.onNode(field("Sender")).performTextReplacement("MUSTERfunk")
         composeRule.onNodeWithText("Save").performClick()
 
         assertEquals(listOf("Spendenbrief", "Spendenbrief"), saved.map { it.kind })
@@ -740,10 +742,10 @@ class ArchiveScreenTest {
         }
 
         composeRule.onNodeWithText("Save").performClick()
-        composeRule.onNodeWithText("Sender").performTextReplacement("Musterfunk")
+        composeRule.onNode(field("Sender")).performTextReplacement("Musterfunk")
         composeRule.onNodeWithText("Save").performClick()
-        composeRule.onNodeWithText("Kind").performTextReplacement("Rechnung")
-        composeRule.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        composeRule.onNode(field("Kind")).performTextReplacement("Rechnung")
+        composeRule.onNode(field("Sender")).performTextReplacement("Vodafone")
         composeRule.onNodeWithText("Save").performClick()
 
         assertEquals(listOf("Spendenbrief", "Spendenbrief", "Rechnung"), saved.map { it.kind })
@@ -905,7 +907,7 @@ class ArchiveScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Search titles and folders").performTextInput("Taxes")
+        composeRule.onNodeWithText("Search documents").performTextInput("Taxes")
 
         composeRule.onNodeWithText("Assessment").assertIsDisplayed()
         composeRule.onNodeWithText("Car policy").assertDoesNotExist()
@@ -945,8 +947,16 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText("Document date:", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
-        composeRule.onNodeWithText("Clear date").performClick()
+            .performClick()
+        composeRule.onNodeWithText("Clear selection").performClick()
+        composeRule.onNodeWithText("Date").assertIsDisplayed().performClick()
+        // Nothing to clear without a filter.
+        composeRule.onNodeWithText("Clear selection").assertDoesNotExist()
+        composeRule.onNodeWithText("Month").performClick()
+        composeRule.onNodeWithText("Apply").performClick()
+        composeRule.onAllNodesWithText("Reset filters").onFirst().performClick()
         composeRule.onNodeWithText("Date").assertIsDisplayed()
+        composeRule.onNodeWithText("Reset filters").assertDoesNotExist()
     }
 
     @Test
@@ -1211,6 +1221,13 @@ private fun TestArchiveScreen(
                 searchFilter = screenState.searchFilter.copy(dateFilter = dateFilter)
             )
         },
+        onKindFilterChange = {
+            screenState = screenState.copy(searchFilter = screenState.searchFilter.copy(kinds = it))
+        },
+        onSenderFilterChange = {
+            screenState = screenState.copy(searchFilter = screenState.searchFilter.copy(senders = it))
+        },
+        onResetFilters = { screenState = screenState.copy(searchFilter = screenState.searchFilter.reset()) },
         language = language,
         onLanguageChange = { language = it },
         appearance = Appearance.SYSTEM,
