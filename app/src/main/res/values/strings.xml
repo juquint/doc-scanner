@@ -104,12 +104,13 @@
     <string name="whats_new_only_in_german" translatable="false">These entries are only available in German.</string>
 
     <!-- Searching and sorting -->
-    <string name="search_placeholder">Search titles and folders</string>
+    <string name="search_placeholder">Search documents</string>
     <string name="search_clear">Clear search</string>
     <string name="filter_all">All</string>
     <string name="filter_date">Date</string>
-    <string name="filter_date_clear">Clear date</string>
-    <string name="filter_date_label">%1$s: %2$s</string>
+    <string name="filter_clear">Clear selection</string>
+    <string name="filters_reset">Reset filters</string>
+    <string name="filter_label">%1$s: %2$s</string>
     <string name="date_range">%1$s–%2$s</string>
     <string name="no_documents">No documents here yet.</string>
     <string name="no_matches">No documents match your filters.</string>
@@ -123,6 +124,14 @@
     <string name="sort_updated_oldest">Updated: oldest</string>
     <string name="sort_name_ascending">Name A–Z</string>
     <string name="sort_name_descending">Name Z–A</string>
+
+    <!-- Filters for kind and sender -->
+    <string name="kind_filter_title">Filter by kind</string>
+    <string name="sender_filter_title">Filter by sender</string>
+    <string name="sender_filter_search">Search senders</string>
+    <string name="filter_nothing_found">Nothing found.</string>
+    <string name="without_kind">No kind</string>
+    <string name="without_sender">No sender</string>
 
     <!-- Date filter -->
     <string name="date_filter_title">Filter by date</string>

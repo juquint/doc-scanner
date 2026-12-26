@@ -15,7 +15,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -250,6 +249,9 @@ class MainActivity : ComponentActivity() {
                     onFolderFilterChange = archiveViewModel::updateFolderFilter,
                     onSortOrderChange = archiveViewModel::updateSortOrder,
                     onDateFilterChange = archiveViewModel::updateDateFilter,
+                    onKindFilterChange = archiveViewModel::updateKindFilter,
+                    onSenderFilterChange = archiveViewModel::updateSenderFilter,
+                    onResetFilters = archiveViewModel::resetFilters,
                     language = language,
                     onLanguageChange = {
                         it.saveAsAppLanguage(this)
@@ -359,6 +361,9 @@ fun ArchiveScreen(
     onFolderFilterChange: (String?) -> Unit,
     onSortOrderChange: (DocumentSortOrder) -> Unit,
     onDateFilterChange: (DocumentDateFilter?) -> Unit,
+    onKindFilterChange: (DetailFilter) -> Unit,
+    onSenderFilterChange: (DetailFilter) -> Unit,
+    onResetFilters: () -> Unit,
     language: AppLanguage,
     onLanguageChange: (AppLanguage) -> Unit,
     appearance: Appearance,
@@ -479,26 +484,32 @@ fun ArchiveScreen(
                 if (state.archiveLoadFailed) {
                     ArchiveReconnectContent(onChooseRoot = onChooseRoot)
                 } else when (destination) {
-                    ArchiveDestination.DOCUMENTS -> DocumentsContent(
-                        state = state,
-                        filter = state.searchFilter,
-                        onQueryChange = onSearchQueryChange,
-                        onFolderFilterChange = onFolderFilterChange,
-                        onSortOrderChange = onSortOrderChange,
-                        onDateFilterChange = onDateFilterChange,
-                        onOpenDocument = onOpenDocument,
-                        onBeginRename = onBeginRename,
-                        onBeginEditDetails = onBeginEditDetails,
-                        onRequestDelete = onRequestDelete,
-                        stalledBackup = backup.status?.takeIf { backup.isStalled },
-                        onOpenSettings = { settingsOpen = true },
-                        updatedTo = installedVersion.takeIf { isUpdateUnseen },
-                        onOpenWhatsNew = {
-                            whatsNewOpen = true
-                            onUpdateSeen()
-                        },
-                        onDismissUpdate = onUpdateSeen
-                    )
+                    // An open filter and what is chosen in it belong to one archive.
+                    ArchiveDestination.DOCUMENTS -> key(state.rootUri) {
+                        DocumentsContent(
+                            state = state,
+                            filter = state.searchFilter,
+                            onQueryChange = onSearchQueryChange,
+                            onFolderFilterChange = onFolderFilterChange,
+                            onSortOrderChange = onSortOrderChange,
+                            onDateFilterChange = onDateFilterChange,
+                            onKindFilterChange = onKindFilterChange,
+                            onSenderFilterChange = onSenderFilterChange,
+                            onResetFilters = onResetFilters,
+                            onOpenDocument = onOpenDocument,
+                            onBeginRename = onBeginRename,
+                            onBeginEditDetails = onBeginEditDetails,
+                            onRequestDelete = onRequestDelete,
+                            stalledBackup = backup.status?.takeIf { backup.isStalled },
+                            onOpenSettings = { settingsOpen = true },
+                            updatedTo = installedVersion.takeIf { isUpdateUnseen },
+                            onOpenWhatsNew = {
+                                whatsNewOpen = true
+                                onUpdateSeen()
+                            },
+                            onDismissUpdate = onUpdateSeen
+                        )
+                    }
                     ArchiveDestination.FOLDERS -> FolderContent(
                         state = state,
                         newFolderName = newFolderName,
@@ -659,6 +670,9 @@ private fun DocumentsContent(
     onFolderFilterChange: (String?) -> Unit,
     onSortOrderChange: (DocumentSortOrder) -> Unit,
     onDateFilterChange: (DocumentDateFilter?) -> Unit,
+    onKindFilterChange: (DetailFilter) -> Unit,
+    onSenderFilterChange: (DetailFilter) -> Unit,
+    onResetFilters: () -> Unit,
     onOpenDocument: (ArchiveDocument) -> Unit,
     onBeginRename: (ArchiveDocument) -> Unit,
     onBeginEditDetails: (ArchiveDocument) -> Unit,
@@ -670,7 +684,7 @@ private fun DocumentsContent(
     onDismissUpdate: () -> Unit
 ) {
     val visibleDocuments = filterAndSortDocuments(state.documents, filter)
-    var dateFilterOpen by rememberSaveable { mutableStateOf(false) }
+    var openFilter by rememberSaveable { mutableStateOf<OpenFilter?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -742,20 +756,27 @@ private fun DocumentsContent(
             }
         }
         item {
-            // A long date range leaves no room for the button, which then goes on a line of its own.
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 FilterChip(
                     selected = filter.dateFilter != null,
-                    onClick = { dateFilterOpen = true },
+                    onClick = { openFilter = OpenFilter.DATE },
                     leadingIcon = { Icon(Icons.Default.CalendarMonth, null) },
                     label = { Text(filter.dateFilter?.displayLabel() ?: stringResource(R.string.filter_date)) }
                 )
-                if (filter.dateFilter != null) {
-                    TextButton(onClick = { onDateFilterChange(null) }) {
-                        Text(stringResource(R.string.filter_date_clear))
-                    }
-                }
+                DetailFilterChip(
+                    filter.kinds, state.kindSelection, R.string.kind, R.string.without_kind,
+                    onClick = { openFilter = OpenFilter.KIND }
+                )
+                DetailFilterChip(
+                    filter.senders, state.senderSelection, R.string.sender, R.string.without_sender,
+                    onClick = { openFilter = OpenFilter.SENDER }
+                )
             }
+            // Below the row, where it is in view however long the chips are.
+            if (filter.hasActiveChip) ResetFiltersButton(onResetFilters)
         }
         item {
             var sortMenuExpanded by remember { mutableStateOf(false) }
@@ -804,15 +825,14 @@ private fun DocumentsContent(
         }
         if (visibleDocuments.isEmpty()) {
             item {
-                Text(
-                    if (filter.query.isBlank() && filter.dateFilter == null) {
-                        stringResource(R.string.no_documents)
-                    } else {
-                        stringResource(R.string.no_matches)
-                    },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 32.dp)
-                )
+                val isNarrowed = filter.query.isNotBlank() || filter.hasActiveChip
+                Column(modifier = Modifier.padding(vertical = 32.dp)) {
+                    Text(
+                        stringResource(if (isNarrowed) R.string.no_matches else R.string.no_documents),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (isNarrowed) ResetFiltersButton(onResetFilters)
+                }
             }
         } else {
             items(visibleDocuments, key = { it.uri.toString() }) { document ->
@@ -827,16 +847,48 @@ private fun DocumentsContent(
         }
     }
 
-    if (dateFilterOpen) {
-        DateFilterDialog(
+    val close = { openFilter = null }
+    when (openFilter) {
+        OpenFilter.DATE -> DateFilterDialog(
             currentFilter = filter.dateFilter,
             onApply = {
                 onDateFilterChange(it)
-                dateFilterOpen = false
+                close()
             },
-            onDismiss = { dateFilterOpen = false }
+            onDismiss = close
         )
+        OpenFilter.KIND -> DetailFilterDialog(
+            title = R.string.kind_filter_title,
+            without = R.string.without_kind,
+            current = filter.kinds,
+            optionsFor = state::kindOptions,
+            onApply = {
+                onKindFilterChange(it)
+                close()
+            },
+            onDismiss = close
+        )
+        OpenFilter.SENDER -> DetailFilterDialog(
+            title = R.string.sender_filter_title,
+            without = R.string.without_sender,
+            current = filter.senders,
+            optionsFor = state::senderOptions,
+            searchLabel = R.string.sender_filter_search,
+            onApply = {
+                onSenderFilterChange(it)
+                close()
+            },
+            onDismiss = close
+        )
+        null -> Unit
     }
+}
+
+private enum class OpenFilter { DATE, KIND, SENDER }
+
+@Composable
+private fun ResetFiltersButton(onClick: () -> Unit) {
+    TextButton(onClick = onClick) { Text(stringResource(R.string.filters_reset)) }
 }
 
 private enum class DateFilterMode { MONTH, CUSTOM_RANGE }
@@ -844,7 +896,7 @@ private enum class DateFilterMode { MONTH, CUSTOM_RANGE }
 @Composable
 private fun DateFilterDialog(
     currentFilter: DocumentDateFilter?,
-    onApply: (DocumentDateFilter) -> Unit,
+    onApply: (DocumentDateFilter?) -> Unit,
     onDismiss: () -> Unit
 ) {
     val initialMonth = currentFilter?.from?.let(YearMonth::from) ?: YearMonth.now()
@@ -967,7 +1019,10 @@ private fun DateFilterDialog(
                 enabled = mode == DateFilterMode.MONTH || customRangeValid
             ) { Text(stringResource(R.string.apply)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
+        dismissButton = {
+            if (currentFilter != null) ClearFilterButton { onApply(null) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        }
     )
 
     if (pickingStart) {
@@ -1004,7 +1059,7 @@ private fun DocumentDateFilter.displayLabel(): String {
             dates.format(untilExclusive.minusDays(1))
         )
     }
-    return stringResource(R.string.filter_date_label, stringResource(field.label), period)
+    return stringResource(R.string.filter_label, stringResource(field.label), period)
 }
 
 @Composable
@@ -1040,6 +1095,15 @@ private fun DocumentCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                val details = remember(document) { document.detailsMissingInName() }
+                if (details.isNotEmpty()) {
+                    Text(
+                        details.joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Text(
                     listOfNotNull(
                         document.folderName,

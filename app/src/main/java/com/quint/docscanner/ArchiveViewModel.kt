@@ -63,6 +63,12 @@ data class ArchiveUiState(
     val kindSelection: DetailSelection by lazy { DetailSelection.ofKinds(documents) }
     val senderSelection: DetailSelection by lazy { DetailSelection.ofSenders(documents, learnedSenders) }
 
+    /** What the filter for the kind offers while [chosen] is selected in it. */
+    fun kindOptions(chosen: DetailFilter) = detailOptions(documents.map { it.kind }, chosen, kindSelection)
+
+    /** The same for the sender. */
+    fun senderOptions(chosen: DetailFilter) = detailOptions(documents.map { it.sender }, chosen, senderSelection)
+
     /** What the sender field of the pending scan starts with, in the spelling of an existing entry. */
     val senderSuggestion: SenderSuggestion? by lazy {
         suggestSender(recognizedDocument, learnedSenders)
@@ -396,6 +402,18 @@ class ArchiveViewModel(
         uiState = uiState.copy(searchFilter = uiState.searchFilter.copy(dateFilter = dateFilter))
     }
 
+    fun updateKindFilter(kinds: DetailFilter) {
+        uiState = uiState.copy(searchFilter = uiState.searchFilter.copy(kinds = kinds))
+    }
+
+    fun updateSenderFilter(senders: DetailFilter) {
+        uiState = uiState.copy(searchFilter = uiState.searchFilter.copy(senders = senders))
+    }
+
+    fun resetFilters() {
+        uiState = uiState.copy(searchFilter = uiState.searchFilter.reset())
+    }
+
     fun requestDelete(document: ArchiveDocument) {
         uiState = uiState.copy(documentPendingDeletion = document, message = null)
     }
@@ -443,7 +461,7 @@ class ArchiveViewModel(
         documentBeingRenamed = null,
         documentBeingEdited = null,
         documentPendingDeletion = null,
-        searchFilter = searchFilter.copy(folderName = null)
+        searchFilter = searchFilter.copy(folderName = null, kinds = DetailFilter(), senders = DetailFilter())
     )
 
     /** Clears the message before it waits, or it would erase the one of the operation it waits for. */

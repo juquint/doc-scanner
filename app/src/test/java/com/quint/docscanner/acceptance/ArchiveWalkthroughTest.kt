@@ -3,8 +3,10 @@ package com.quint.docscanner.acceptance
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onFirst
@@ -129,7 +131,7 @@ class ArchiveWalkthroughTest {
         app.archive.makeSlow()
         app.pickSampleArchive(R.string.change_archive_location)
         app.waitForSlowListing()
-        app.compose.onNodeWithText("Search titles and folders").performTextInput("r")
+        app.compose.onNodeWithText("Search documents").performTextInput("r")
         app.compose.onAllNodes(hasText("Taxes") and hasClickAction()).onFirst().performScrollTo().performClick()
         app.compose.onNodeWithText("File: newest").performClick()
         app.compose.onNodeWithText("Name A–Z").performClick()
@@ -146,7 +148,7 @@ class ArchiveWalkthroughTest {
         assertOnlyTheTaxReturnIsFound()
         app.compose.onNodeWithText("r").assertIsDisplayed()
         app.compose.onNodeWithText("Name A–Z").assertIsDisplayed()
-        app.compose.onNodeWithText("Clear date").assertIsDisplayed()
+        app.compose.onNodeWithText("Reset filters").assertIsDisplayed()
     }
 
     /** "Car policy" is in another folder, the assessment from another month. */
@@ -288,8 +290,8 @@ class ArchiveWalkthroughTest {
         app.waitForText("2026-03-02 Rechnung Stadtwerke Musterstadt")
         app.screenshot("fields-recognized")
 
-        app.compose.onNodeWithText("Kind").performTextReplacement("Brief/Info")
-        app.compose.onNodeWithText("Sender").performTextReplacement("Musterwerke")
+        app.compose.onNode(field("Kind")).performTextReplacement("Brief/Info")
+        app.compose.onNode(field("Sender")).performTextReplacement("Musterwerke")
         app.compose.onNodeWithText("PDF name").assertTextContains("2026-03-02 Brief-Info Musterwerke")
         app.compose.onNodeWithText("PDF name").performTextReplacement("Heating")
         app.screenshot("fields-own-name")
@@ -309,7 +311,7 @@ class ArchiveWalkthroughTest {
         // The next scan starts from its own page, not from what was typed for this one.
         app.finishScan { listOf("Quittung") }
         app.waitForText("Quittung")
-        app.compose.onNodeWithText("Sender").assertTextEquals("Sender", "")
+        app.compose.onNode(field("Sender")).assertTextEquals("Sender", "")
         app.compose.onNodeWithText("PDF name").assertTextContains("Quittung")
         app.screenshot("fields-next-scan")
     }
@@ -356,8 +358,8 @@ class ArchiveWalkthroughTest {
         page.complete(listOf("Stadtwerke Musterstadt GmbH", "Rechnung Nr. 4711", "Rechnungsdatum: 02.03.2026"))
 
         app.waitForText("2 Mar 2026")
-        app.compose.onNodeWithText("Kind").assertTextContains("Brief")
-        app.compose.onNodeWithText("Sender").assertTextContains("Musterwerke")
+        app.compose.onNode(field("Kind")).assertTextContains("Brief")
+        app.compose.onNode(field("Sender")).assertTextContains("Musterwerke")
         app.compose.onNodeWithText("PDF name").assertTextContains("Heating")
         app.compose.onNodeWithText("Reset name").performClick()
         app.compose.onNodeWithText("PDF name").assertTextContains("2026-03-02 Brief Musterwerke")
@@ -379,8 +381,8 @@ class ArchiveWalkthroughTest {
         app.waitForText("Absender wird erkannt …")
         app.screenshot("fields-recognizing-german")
         page.complete(listOf("Kündigung"))
-        app.waitForText("Absender")
-        app.compose.onNodeWithText("Art").assertTextContains("Kündigung")
+        app.waitForField("Absender")
+        app.compose.onNode(field("Art")).assertTextContains("Kündigung")
         app.compose.onNodeWithText("PDF-Name").performTextReplacement("Vertrag beendet")
         app.compose.onNodeWithText("Namen zurücksetzen").assertIsDisplayed()
         app.screenshot("fields-own-name-german")
@@ -394,22 +396,22 @@ class ArchiveWalkthroughTest {
 
         openDetails("Car policy.pdf")
         app.compose.onNodeWithText("1 Mar 2026").assertIsDisplayed()
-        app.compose.onNodeWithText("Kind").assertTextEquals("Kind", "")
-        app.compose.onNodeWithText("Sender").assertTextEquals("Sender", "")
+        app.compose.onNode(field("Kind")).assertTextEquals("Kind", "")
+        app.compose.onNode(field("Sender")).assertTextEquals("Sender", "")
         app.screenshot("details-older-document")
 
         // Cancelling changes nothing, neither what is stored nor what the dialog shows next.
         app.compose.onNodeWithText("Clear document date").performClick()
-        app.compose.onNodeWithText("Kind").performTextReplacement("Rechnung")
-        app.compose.onNodeWithText("Sender").performTextReplacement("Wrong")
+        app.compose.onNode(field("Kind")).performTextReplacement("Rechnung")
+        app.compose.onNode(field("Sender")).performTextReplacement("Wrong")
         app.compose.onNodeWithText("Cancel").performClick()
         assertEquals(before, app.document("Car policy.pdf"))
 
         openDetails("Car policy.pdf")
-        app.compose.onNodeWithText("Kind").assertTextEquals("Kind", "")
-        app.compose.onNodeWithText("Sender").assertTextEquals("Sender", "")
-        app.compose.onNodeWithText("Kind").performTextReplacement("Police/Nachtrag")
-        app.compose.onNodeWithText("Sender").performTextReplacement(" Musterversicherung ")
+        app.compose.onNode(field("Kind")).assertTextEquals("Kind", "")
+        app.compose.onNode(field("Sender")).assertTextEquals("Sender", "")
+        app.compose.onNode(field("Kind")).performTextReplacement("Police/Nachtrag")
+        app.compose.onNode(field("Sender")).performTextReplacement(" Musterversicherung ")
         app.compose.onNodeWithText("1 Mar 2026").performClick()
         app.compose.onNodeWithText("March 15, 2026", substring = true).performClick()
         app.compose.onNodeWithText("OK").performClick()
@@ -424,11 +426,11 @@ class ArchiveWalkthroughTest {
 
         openDetails("Car policy.pdf")
         app.compose.onNodeWithText("15 Mar 2026").assertIsDisplayed()
-        app.compose.onNodeWithText("Kind").assertTextEquals("Kind", "Police/Nachtrag")
-        app.compose.onNodeWithText("Sender").assertTextEquals("Sender", "Musterversicherung")
+        app.compose.onNode(field("Kind")).assertTextEquals("Kind", "Police/Nachtrag")
+        app.compose.onNode(field("Sender")).assertTextEquals("Sender", "Musterversicherung")
         app.compose.onNodeWithText("Clear document date").performClick()
-        app.compose.onNodeWithText("Kind").performTextReplacement("")
-        app.compose.onNodeWithText("Sender").performTextReplacement(" ")
+        app.compose.onNode(field("Kind")).performTextReplacement("")
+        app.compose.onNode(field("Sender")).performTextReplacement(" ")
         app.screenshot("details-cleared")
         saveDetails()
         val cleared = app.document("Car policy.pdf")
@@ -459,8 +461,8 @@ class ArchiveWalkthroughTest {
         app.openSampleArchive()
         app.compose.onNodeWithContentDescription("Weitere Optionen für Car policy.pdf").performClick()
         app.compose.onNodeWithText("Details bearbeiten").performClick()
-        app.compose.onNodeWithText("Art").performTextReplacement("Versicherungsschein")
-        app.compose.onNodeWithText("Absender").performTextReplacement("Musterversicherung")
+        app.compose.onNode(field("Art")).performTextReplacement("Versicherungsschein")
+        app.compose.onNode(field("Absender")).performTextReplacement("Musterversicherung")
         app.screenshot("details-german")
     }
 
@@ -468,30 +470,30 @@ class ArchiveWalkthroughTest {
     fun enteredKindAndSender_areOfferedForTheNextDocument() {
         app.openSampleArchive()
         app.finishScan { listOf("Spendenbrief") }
-        app.waitForText("Kind")
-        app.compose.onNodeWithText("Kind").assertTextEquals("Kind", "").performClick()
+        app.waitForField("Kind")
+        app.compose.onNode(field("Kind")).assertTextEquals("Kind", "").performClick()
         app.compose.onNodeWithText("Abrechnung").assertIsDisplayed()
         app.compose.onNodeWithText("Spendenbrief").assertDoesNotExist()
         app.screenshot("selection-kinds")
-        app.compose.onNodeWithText("Kind").performTextReplacement("rechn")
+        app.compose.onNode(field("Kind")).performTextReplacement("rechn")
         app.compose.onNodeWithText("Beitragsrechnung").assertIsDisplayed()
         app.compose.onNodeWithText("Quittung").assertDoesNotExist()
         app.screenshot("selection-kinds-narrowed")
-        app.compose.onNodeWithText("Kind").performTextReplacement("Spendenbrief")
-        app.compose.onNodeWithText("Sender").performTextReplacement("Musterhilfe")
+        app.compose.onNode(field("Kind")).performTextReplacement("Spendenbrief")
+        app.compose.onNode(field("Sender")).performTextReplacement("Musterhilfe")
         app.screenshot("selection-none-matches")
         app.compose.onNodeWithText("Save").performClick()
         app.waitForText("Document saved as Spendenbrief Musterhilfe.pdf")
 
         // The app offers the new kind, but does not recognise it.
         app.finishScan { listOf("Spendenbrief") }
-        app.waitForText("Kind")
-        app.compose.onNodeWithText("Kind").assertTextEquals("Kind", "").performTextReplacement(" SPENDEN")
+        app.waitForField("Kind")
+        app.compose.onNode(field("Kind")).assertTextEquals("Kind", "").performTextReplacement(" SPENDEN")
         app.compose.onNodeWithText("Spendenbrief").performClick()
-        app.compose.onNodeWithText("Sender").performClick()
+        app.compose.onNode(field("Sender")).performClick()
         app.compose.onNodeWithText("Musterhilfe").assertIsDisplayed()
         app.screenshot("selection-senders")
-        app.compose.onNodeWithText("Sender").performTextReplacement("musterHILFE ")
+        app.compose.onNode(field("Sender")).performTextReplacement("musterHILFE ")
         app.compose.onNodeWithText("PDF name").assertTextContains("Spendenbrief Musterhilfe (2)")
         app.compose.onNodeWithText("PDF name").performTextReplacement("Second letter")
         app.compose.onNodeWithText("Save").performClick()
@@ -500,10 +502,10 @@ class ArchiveWalkthroughTest {
         assertEquals("Musterhilfe", app.document("Second letter.pdf").sender)
 
         openDetails("Car policy.pdf")
-        app.compose.onNodeWithText("Kind").performTextReplacement("versicherung")
+        app.compose.onNode(field("Kind")).performTextReplacement("versicherung")
         app.screenshot("selection-in-details")
         app.compose.onNodeWithText("Versicherungsschein").performClick()
-        app.compose.onNodeWithText("Sender").performClick()
+        app.compose.onNode(field("Sender")).performClick()
         app.compose.onNodeWithText("Musterhilfe").performClick()
         saveDetails()
         assertEquals("Versicherungsschein", app.document("Car policy.pdf").kind)
@@ -515,9 +517,9 @@ class ArchiveWalkthroughTest {
         app.openSampleArchive()
         app.finishScan { musterfunkBill(day = "02.03.2026") }
         app.waitForText("Recognized automatically, please check")
-        app.compose.onNodeWithText("Sender").assertTextContains("Musterfunk Service")
+        app.compose.onNode(field("Sender")).assertTextContains("Musterfunk Service")
         app.screenshot("learn-recognized-automatically")
-        app.compose.onNodeWithText("Sender").performTextReplacement("Musterfunk")
+        app.compose.onNode(field("Sender")).performTextReplacement("Musterfunk")
         app.compose.onNodeWithText("Recognized automatically, please check").assertDoesNotExist()
         app.compose.onNodeWithText("PDF name").performTextReplacement("Phone bill")
         app.screenshot("learn-corrected")
@@ -536,15 +538,15 @@ class ArchiveWalkthroughTest {
         // It is offered even without a document that has it.
         listOf("Phone bill.pdf", "2026-04-02 Mahnung Musterfunk.pdf").forEach {
             openDetails(it)
-            app.compose.onNodeWithText("Sender").performTextReplacement("Someone else")
+            app.compose.onNode(field("Sender")).performTextReplacement("Someone else")
             saveDetails()
         }
         app.finishScan { musterfunkBill(day = "02.05.2026") }
         app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
-        app.compose.onNodeWithText("Sender").performClick()
-        app.compose.onNodeWithText("Someone else").assertIsDisplayed()
+        app.compose.onNode(field("Sender")).performClick()
+        app.compose.onNode(hasText("Someone else") and hasAnyAncestor(isPopup())).assertIsDisplayed()
         app.screenshot("learn-selection-below-the-hint")
-        app.compose.onNodeWithText("Sender").performTextReplacement("must")
+        app.compose.onNode(field("Sender")).performTextReplacement("must")
         app.compose.onNodeWithText("Musterfunk").assertIsDisplayed()
         app.screenshot("learn-selection-narrowed")
     }
@@ -562,14 +564,14 @@ class ArchiveWalkthroughTest {
         assertEquals("Musterfunk Service", app.document("First bill.pdf").sender)
         app.finishScan { musterfunkBill(day = "02.04.2026") }
         app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
-        app.compose.onNodeWithText("Sender").assertTextContains("Musterfunk")
+        app.compose.onNode(field("Sender")).assertTextContains("Musterfunk")
         app.screenshot("replace-2-renamed")
         app.compose.onNodeWithText("Cancel").performClick()
 
         // That IBAN is the user's own, and here it is on a direct debit from someone else.
         app.finishScan { shopBill }
         app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
-        app.compose.onNodeWithText("Sender").assertTextContains("Musterfunk")
+        app.compose.onNode(field("Sender")).assertTextContains("Musterfunk")
         app.screenshot("replace-3-misled-by-iban")
         // Clearing the field teaches nothing, so the next suggestion is still the same.
         saveScanAs("", "Without sender")
@@ -578,20 +580,20 @@ class ArchiveWalkthroughTest {
         saveScanAs("Muster Shop", "Shoes")
 
         app.finishScan { listOf("Rechnung", "IBAN DE89 3704 0044 0532 0130 00") }
-        app.waitForText("Sender")
-        app.compose.onNodeWithText("Sender").assertTextEquals("Sender", "")
+        app.waitForField("Sender")
+        app.compose.onNode(field("Sender")).assertTextEquals("Sender", "")
         app.screenshot("replace-4-iban-no-longer-used")
         app.compose.onNodeWithText("Cancel").performClick()
 
         app.finishScan { shopBill }
         app.waitForText("Learned, recognized by shop.example")
-        app.compose.onNodeWithText("Sender").assertTextContains("Muster Shop")
+        app.compose.onNode(field("Sender")).assertTextContains("Muster Shop")
         app.screenshot("replace-5-shop")
         app.compose.onNodeWithText("Cancel").performClick()
 
         app.finishScan { musterfunkBill(day = "02.05.2026") }
         app.waitForText("Learned, recognized by musterfunk.example")
-        app.compose.onNodeWithText("Sender").assertTextContains("Musterfunk")
+        app.compose.onNode(field("Sender")).assertTextContains("Musterfunk")
         app.screenshot("replace-6-musterfunk")
     }
 
@@ -605,18 +607,18 @@ class ArchiveWalkthroughTest {
         app.finishScan { page.await() }
         app.compose.onNodeWithText("Recognizing sender…").performTextReplacement("Muster Shop")
         page.complete(shopBill)
-        app.waitForText("Sender")
+        app.waitForField("Sender")
         app.screenshot("typed-before-the-suggestion")
         saveScanAs("Muster Shop", "Shoes")
 
         // Both have the IBAN now, so it says nothing any more.
         app.finishScan { ibanOnly }
-        app.waitForText("Sender")
-        app.compose.onNodeWithText("Sender").assertTextEquals("Sender", "")
+        app.waitForField("Sender")
+        app.compose.onNode(field("Sender")).assertTextEquals("Sender", "")
         app.compose.onNodeWithText("Cancel").performClick()
         app.finishScan { shopBill }
         app.waitForText("Learned, recognized by shop.example")
-        app.compose.onNodeWithText("Sender").assertTextContains("Muster Shop")
+        app.compose.onNode(field("Sender")).assertTextContains("Muster Shop")
     }
 
     @Test
@@ -626,13 +628,13 @@ class ArchiveWalkthroughTest {
 
         app.finishScan { musterfunkBill(day = "02.03.2026") }
         app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
-        app.compose.onNodeWithText("Sender").performTextReplacement("Musterfunk")
+        app.compose.onNode(field("Sender")).performTextReplacement("Musterfunk")
         app.compose.activityRule.scenario.recreate()
         saveScanAs("Musterfunk", "Second bill")
 
         app.finishScan { ibanOnly }
         app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
-        app.compose.onNodeWithText("Sender").assertTextContains("Musterfunk")
+        app.compose.onNode(field("Sender")).assertTextContains("Musterfunk")
     }
 
     @Test
@@ -647,14 +649,14 @@ class ArchiveWalkthroughTest {
 
         app.finishScan { shopBill }
         app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
-        app.compose.onNodeWithText("Sender").assertTextContains("vodafone")
+        app.compose.onNode(field("Sender")).assertTextContains("vodafone")
         // The whole word is deleted, the phone turned, and then it is typed again.
-        app.compose.onNodeWithText("Sender").performTextReplacement("")
+        app.compose.onNode(field("Sender")).performTextReplacement("")
         app.compose.activityRule.scenario.recreate()
-        app.waitForText("Sender")
-        app.compose.onNodeWithText("Sender").performTextReplacement("Vodafone")
+        app.waitForField("Sender")
+        app.compose.onNode(field("Sender")).performTextReplacement("Vodafone")
         app.compose.activityRule.scenario.recreate()
-        app.waitForText("Sender")
+        app.waitForField("Sender")
         app.compose.onNodeWithText("PDF name").assertTextContains("Rechnung Vodafone (2)")
         app.screenshot("corrected-case-1-typed")
         saveScanAs("Vodafone", "Third bill")
@@ -662,7 +664,7 @@ class ArchiveWalkthroughTest {
         // Known by a mark of the third bill, so there is still only one learned sender.
         app.finishScan { shopBill }
         app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
-        app.compose.onNodeWithText("Sender").assertTextContains("Vodafone")
+        app.compose.onNode(field("Sender")).assertTextContains("Vodafone")
         app.screenshot("corrected-case-2-suggested")
         app.compose.onNodeWithText("Cancel").performClick()
         app.finishScan { listOf("www.shop.example") }
@@ -671,8 +673,8 @@ class ArchiveWalkthroughTest {
 
         // Typed into an empty field, any case takes the spelling of the entry.
         app.finishScan { listOf("Notiz") }
-        app.waitForText("Sender")
-        app.compose.onNodeWithText("Sender").assertTextEquals("Sender", "").performTextReplacement("vodafone")
+        app.waitForField("Sender")
+        app.compose.onNode(field("Sender")).assertTextEquals("Sender", "").performTextReplacement("vodafone")
         app.compose.onNodeWithText("PDF name").performTextReplacement("Note")
         app.compose.onNodeWithText("Save").performClick()
         app.waitForText("Document saved as Note.pdf")
@@ -680,7 +682,7 @@ class ArchiveWalkthroughTest {
 
         // The first two bills still share the old spelling. Each can be corrected by itself.
         openDetails("First bill.pdf")
-        app.compose.onNodeWithText("Sender").performTextReplacement("VODAFONE")
+        app.compose.onNode(field("Sender")).performTextReplacement("VODAFONE")
         saveDetails()
         assertEquals("VODAFONE", app.document("First bill.pdf").sender)
         assertEquals("vodafone", app.document("Rechnung vodafone.pdf").sender)
@@ -696,7 +698,7 @@ class ArchiveWalkthroughTest {
 
         app.finishScan { ibanOnly }
         app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
-        app.compose.onNodeWithText("Sender").assertTextContains("Vodafone")
+        app.compose.onNode(field("Sender")).assertTextContains("Vodafone")
         app.screenshot("corrected-case-4-suggested-after-deletion")
         app.compose.onNodeWithText("Save").performClick()
         app.waitForText("Document saved as Rechnung Vodafone.pdf")
@@ -731,8 +733,8 @@ class ArchiveWalkthroughTest {
     /** Fills in the dialog for a scan of [page], or the one that is open, and saves it. */
     private fun saveScanAs(sender: String, name: String, page: List<String>? = null) {
         page?.let { app.finishScan { it } }
-        app.waitForText("Sender")
-        app.compose.onNodeWithText("Sender").performTextReplacement(sender)
+        app.waitForField("Sender")
+        app.compose.onNode(field("Sender")).performTextReplacement(sender)
         app.compose.onNodeWithText("PDF name").performTextReplacement(name)
         app.compose.onNodeWithText("Save").performClick()
         app.waitForText("Document saved as $name.pdf")
@@ -763,15 +765,15 @@ class ArchiveWalkthroughTest {
         app.finishScan { listOf("www.musterfunk.example") }
         app.waitForText("Gelernt, erkannt an musterfunk.example")
         app.screenshot("learn-suggested-german")
-        app.compose.onNodeWithText("Absender").performClick()
+        app.compose.onNode(field("Absender")).performClick()
         app.compose.onNodeWithText("Anderer Absender").assertIsDisplayed()
         app.screenshot("learn-selection-on-a-small-screen")
     }
 
     private fun saveScanInGerman(sender: String, page: List<String>) {
         app.finishScan { page }
-        app.waitForText("Absender")
-        app.compose.onNodeWithText("Absender").performTextReplacement(sender)
+        app.waitForField("Absender")
+        app.compose.onNode(field("Absender")).performTextReplacement(sender)
         app.compose.onNodeWithText("PDF-Name").performScrollTo().performTextReplacement(sender)
         app.compose.onNodeWithText("Speichern").performClick()
         app.waitForText("Dokument gespeichert als $sender.pdf")
@@ -782,12 +784,12 @@ class ArchiveWalkthroughTest {
         app.openSampleArchive()
         listOf("Car policy.pdf", "Home contents.pdf").forEach {
             openDetails(it)
-            app.compose.onNodeWithText("Kind").performTextReplacement("Spendenbrief")
+            app.compose.onNode(field("Kind")).performTextReplacement("Spendenbrief")
             saveDetails()
         }
 
         openDetails("Car policy.pdf")
-        app.compose.onNodeWithText("Kind").performTextReplacement("Rechnung")
+        app.compose.onNode(field("Kind")).performTextReplacement("Rechnung")
         saveDetails()
         assertEquals(1, timesOffered("Spendenbrief"))
 
@@ -801,9 +803,9 @@ class ArchiveWalkthroughTest {
     /** How often the selection for a new scan lists [kind]. */
     private fun timesOffered(kind: String): Int {
         app.finishScan()
-        app.waitForText("Kind")
-        app.compose.onNodeWithText("Kind").performTextInput(kind.take(5))
-        val offered = app.compose.onAllNodesWithText(kind).fetchSemanticsNodes().size
+        app.waitForField("Kind")
+        app.compose.onNode(field("Kind")).performTextInput(kind.take(5))
+        val offered = app.compose.onAllNodes(hasText(kind) and hasAnyAncestor(isPopup())).fetchSemanticsNodes().size
         app.compose.onNodeWithText("Cancel").performClick()
         return offered
     }
@@ -813,11 +815,11 @@ class ArchiveWalkthroughTest {
     fun inGerman_theSelectionOffersTheSameKinds() {
         app.openSampleArchive()
         app.finishScan()
-        app.waitForText("Art")
-        app.compose.onNodeWithText("Art").performTextReplacement("kündig")
+        app.waitForField("Art")
+        app.compose.onNode(field("Art")).performTextReplacement("kündig")
         app.screenshot("selection-german")
         app.compose.onNodeWithText("Kündigung").performClick()
-        app.compose.onNodeWithText("Art").assertTextContains("Kündigung")
+        app.compose.onNode(field("Art")).assertTextContains("Kündigung")
     }
 
     @Test

@@ -113,18 +113,121 @@ class DocumentSearchTest {
         )
     }
 
+    @Test
+    fun `every word of the search has to occur, in any field and order`() {
+        val named = document("2026-12-03 Rechnung Vodafone.pdf")
+        val ownName = document("Old phone.pdf", kind = "Rechnung", sender = "Vodafone")
+        val otherSender = document("Heating.pdf", kind = "Rechnung", sender = "Stadtwerke")
+        val inFolder = document("Vodafone.pdf", folder = "Rechnungen")
+
+        assertEquals(
+            listOf(named, ownName, inFolder),
+            search(listOf(named, ownName, otherSender, inFolder), DocumentSearchFilter(query = " vodafone  rechnung "))
+        )
+    }
+
+    @Test
+    fun `a kind matches the whole term in any case`() {
+        val invoice = document("A.pdf", kind = "Rechnung")
+        val capitals = document("B.pdf", kind = "RECHNUNG")
+        val premium = document("C.pdf", kind = "Beitragsrechnung")
+        val none = document("D.pdf")
+
+        assertEquals(
+            listOf(invoice, capitals),
+            search(listOf(invoice, capitals, premium, none), DocumentSearchFilter(kinds = DetailFilter("Rechnung")))
+        )
+    }
+
+    @Test
+    fun `several values of one filter mean or, two filters mean and`() {
+        val invoice = document("A.pdf", kind = "Rechnung", sender = "Vodafone")
+        val premium = document("B.pdf", kind = "Beitragsrechnung", sender = "Vodafone")
+        val contract = document("C.pdf", kind = "Vertrag", sender = "Vodafone")
+        val otherSender = document("D.pdf", kind = "Rechnung", sender = "Stadtwerke")
+
+        assertEquals(
+            listOf(invoice, premium),
+            search(
+                listOf(invoice, premium, contract, otherSender),
+                DocumentSearchFilter(
+                    kinds = DetailFilter("Rechnung", "Beitragsrechnung"),
+                    senders = DetailFilter("Vodafone")
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `documents without a sender can be chosen alone or with others`() {
+        val none = document("A.pdf")
+        val vodafone = document("B.pdf", sender = "Vodafone")
+        val other = document("C.pdf", sender = "Stadtwerke")
+        val all = listOf(none, vodafone, other)
+
+        assertEquals(listOf(none), search(all, DocumentSearchFilter(senders = DetailFilter(null))))
+        assertEquals(
+            listOf(none, vodafone),
+            search(all, DocumentSearchFilter(senders = DetailFilter(null, "Vodafone")))
+        )
+    }
+
+    @Test
+    fun `kind and sender are combined with search, folder and date`() {
+        val matching = document(
+            "Phone.pdf", folder = "Bills", documentDate = LocalDate.of(2025, 6, 10), kind = "Rechnung", sender = "Vodafone"
+        )
+        val others = listOf(
+            matching.copy(kind = "Mahnung"),
+            matching.copy(sender = null),
+            matching.copy(folderName = "Taxes"),
+            matching.copy(name = "Internet.pdf"),
+            matching.copy(documentDate = LocalDate.of(2025, 7, 1))
+        )
+
+        assertEquals(
+            listOf(matching),
+            search(
+                others + matching,
+                DocumentSearchFilter(
+                    query = "phone",
+                    folderName = "Bills",
+                    dateFilter = DocumentDateFilter(
+                        DocumentDateField.DOCUMENT_DATE, LocalDate.of(2025, 6, 1), LocalDate.of(2025, 7, 1)
+                    ),
+                    kinds = DetailFilter("Rechnung"),
+                    senders = DetailFilter("Vodafone")
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `the search finds umlauts that a file name stores in two parts`() {
+        val fromAMac = document("Ku\u0308ndigung.pdf")
+
+        assertEquals(listOf(fromAMac), search(listOf(fromAMac), DocumentSearchFilter(query = "kündigung")))
+    }
+
+    private fun search(documents: List<ArchiveDocument>, filter: DocumentSearchFilter) =
+        filterAndSortDocuments(documents, filter)
+
     private fun document(
         name: String,
         folder: String = "Insurance",
         documentDate: LocalDate? = null,
         createdAt: Long? = null,
-        updatedAt: Long? = null
+        updatedAt: Long? = null,
+        kind: String? = null,
+        sender: String? = null
     ) = ArchiveDocument(
         name = name,
         uri = mock(Uri::class.java),
         lastModified = 1L,
         folderName = folder,
         documentDate = documentDate,
+        kind = kind,
+        sender = sender,
         createdAt = createdAt,
         updatedAt = updatedAt
     )

@@ -123,8 +123,8 @@ class UnreadableArchiveWalkthroughTest {
     fun aScanSavedWhileAFolderCannotBeRead_isNotReportedAsUnsaved() {
         app.openSampleArchive()
         app.finishScan()
-        app.waitForText("Sender")
-        app.compose.onNodeWithText("Sender").performTextReplacement("Musterfunk")
+        app.waitForField("Sender")
+        app.compose.onNode(field("Sender")).performTextReplacement("Musterfunk")
         app.compose.onNodeWithText("PDF name").performTextReplacement("Letter")
         app.archive.makeUnlistable("Medical")
         app.compose.onNodeWithText("Save").performClick()

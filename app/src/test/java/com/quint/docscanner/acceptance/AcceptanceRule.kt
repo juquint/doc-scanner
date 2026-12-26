@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -185,6 +186,11 @@ class AcceptanceRule : TestRule {
         compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     }
 
+    /** Until the dialog has the [field] with this label, which says otherwise while recognising. */
+    fun waitForField(label: String) = compose.waitUntil(TIMEOUT_MILLIS) {
+        compose.onAllNodes(field(label)).fetchSemanticsNodes().isNotEmpty()
+    }
+
     fun waitForTextPart(text: String) = compose.waitUntil(TIMEOUT_MILLIS) {
         compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
     }
@@ -261,6 +267,9 @@ class AcceptanceRule : TestRule {
         const val INSTALLED_AT = 1_800_000_000_000L
     }
 }
+
+/** The field with this label in the open dialog. The filters behind it are called the same. */
+fun field(label: String): SemanticsMatcher = hasText(label) and hasAnyAncestor(isDialog())
 
 /** An option of the settings in the section with the given title, since "System" is in several. */
 fun option(name: String, @StringRes section: Int): SemanticsMatcher {

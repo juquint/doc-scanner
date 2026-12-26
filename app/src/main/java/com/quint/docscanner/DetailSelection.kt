@@ -9,6 +9,13 @@ import java.util.Locale
 /** The order of kinds and senders in every list. Kinds are German, and English sorts umlauts the same way. */
 val ALPHABETICAL: Comparator<Any> = Collator.getInstance(Locale.GERMAN)
 
+/**
+ * The same for spellings that differ only in case. Unlike `lowercase`, it agrees with
+ * `equals(ignoreCase = true)` on every letter, also on the Turkish ı and İ.
+ */
+fun withoutCase(text: String): String =
+    String(CharArray(text.length) { text[it].uppercaseChar().lowercaseChar() })
+
 /** What the field for a kind or a sender offers: [entries] in alphabetical order, each only once. */
 class DetailSelection private constructor(val entries: List<String>) {
     fun narrowedTo(input: String): List<String> =
@@ -16,14 +23,14 @@ class DetailSelection private constructor(val entries: List<String>) {
 
     /** The entry that [input] matches apart from case and spaces around it, or [input] as it is. */
     fun spellingOf(input: String): String =
-        entries.firstOrNull { it.equals(input.trim(), ignoreCase = true) } ?: input
+        entries.firstOrNull { withoutCase(it) == withoutCase(input.trim()) } ?: input
 
     /**
      * The spelling to store when the user has changed a field [from] what it showed [to] their input.
      * If they changed only the case, they corrected it, and theirs counts. Otherwise as [spellingOf].
      */
     fun spellingAfterChange(from: String, to: String): String =
-        if (to.trim().equals(from.trim(), ignoreCase = true)) to else spellingOf(to)
+        if (withoutCase(to.trim()) == withoutCase(from.trim())) to else spellingOf(to)
 
     companion object {
         /** The fixed list and every kind in use. */
@@ -39,7 +46,7 @@ class DetailSelection private constructor(val entries: List<String>) {
 
         /** Of spellings that differ only in case, the first of [names] counts. */
         private fun of(names: List<String>) = DetailSelection(
-            names.distinctBy { it.lowercase(Locale.ROOT) }.sortedWith(ALPHABETICAL)
+            names.distinctBy(::withoutCase).sortedWith(ALPHABETICAL)
         )
     }
 }

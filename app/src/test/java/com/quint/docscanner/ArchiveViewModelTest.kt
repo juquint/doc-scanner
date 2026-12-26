@@ -866,6 +866,36 @@ class ArchiveViewModelTest {
                 viewModel.uiState.searchFilter.sortOrder
             )
             assertEquals(dateFilter, viewModel.uiState.searchFilter.dateFilter)
+
+            viewModel.updateKindFilter(DetailFilter("Rechnung"))
+            viewModel.updateSenderFilter(DetailFilter("Vodafone", null))
+            assertEquals(DetailFilter("Rechnung"), viewModel.uiState.searchFilter.kinds)
+            assertEquals(DetailFilter("Vodafone", null), viewModel.uiState.searchFilter.senders)
+
+            viewModel.resetFilters()
+            assertEquals(
+                DocumentSearchFilter(sortOrder = DocumentSortOrder.UPDATED_NEWEST),
+                viewModel.uiState.searchFilter
+            )
+        }
+
+    @Test
+    fun `filters for kind and sender survive a reload but not a switch to another archive`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            viewModel.updateSearchQuery("policy")
+            viewModel.updateKindFilter(DetailFilter("Rechnung"))
+            viewModel.updateSenderFilter(DetailFilter("Vodafone"))
+            viewModel.updateFolderColor(insurance, FolderColor.RED)
+            advanceUntilIdle()
+            // No document has them. The user removes them, not the app.
+            assertEquals(DetailFilter("Rechnung"), viewModel.uiState.searchFilter.kinds)
+            assertEquals(DetailFilter("Vodafone"), viewModel.uiState.searchFilter.senders)
+
+            viewModel.selectArchiveRoot(mock(Uri::class.java))
+            advanceUntilIdle()
+
+            assertEquals(DocumentSearchFilter(query = "policy"), viewModel.uiState.searchFilter)
         }
 
     @Test

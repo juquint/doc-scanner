@@ -395,7 +395,7 @@ class RenameWalkthroughTest {
         app.openSampleArchive()
         app.finishScan { listOf("Kündigung", "Datum: 05.04.2026") }
         app.waitForText("5 Apr 2026")
-        app.compose.onNodeWithText("Sender").performTextReplacement("Musterwerke")
+        app.compose.onNode(field("Sender")).performTextReplacement("Musterwerke")
         app.compose.onNodeWithText("PDF name").performTextReplacement("letter")
         app.compose.onNodeWithText("Save").performClick()
         app.waitForText("Document saved as letter.pdf")
@@ -439,7 +439,7 @@ class RenameWalkthroughTest {
     private fun enterSender(document: String, sender: String) {
         app.compose.onNodeWithContentDescription("More options for $document.pdf").performClick()
         app.compose.onNodeWithText("Edit details").performClick()
-        app.compose.onNodeWithText("Sender").performTextReplacement(sender)
+        app.compose.onNode(field("Sender")).performTextReplacement(sender)
         app.compose.onNodeWithText("Save").performClick()
         app.compose.waitUntil(10_000) { detailsOf(document).sender == sender }
     }
