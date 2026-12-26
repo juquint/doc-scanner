@@ -79,8 +79,8 @@
     <string name="backup_restore_failed_hint">Wenn das so bleibt, kannst du ohne sie fortfahren.</string>
     <string name="backup_restore_skip">Ohne sie fortfahren</string>
     <string name="backup_restore_skip_title">Ohne diese Dokumente fortfahren?</string>
-    <string name="backup_restore_skip_text">Datum, Art und Absender dieser Dokumente stehen dann nicht mehr im Backup. Ihre PDFs bleiben am Backup-Ort, aber die App holt sie nicht mehr. Danach werden neue Dokumente wieder gesichert.</string>
-    <string name="backup_problem_restore_failed">Einige Dokumente konnten nicht wiederhergestellt werden. Vielleicht kann der Backup-Ort sie nicht lesen, oder das Handy ist voll. Die App versucht es weiter. Neue Dokumente werden erst danach gesichert.</string>
+    <string name="backup_restore_skip_text">Datum, Art und Absender dieser Dokumente stehen dann nicht mehr im Backup. Ihre PDFs bleiben am Backup-Ort, aber die App holt sie nicht mehr. Danach werden neue Dokumente wieder gesichert. Ist das Handy voll, schaffe stattdessen erst Platz: Dann kann die App die Dokumente noch holen.</string>
+    <string name="backup_problem_restore_failed">Einige Dokumente konnten nicht wiederhergestellt werden. Vielleicht kann der Backup-Ort sie nicht lesen, oder das Handy ist voll. Die App versucht es weiter. Neue Dokumente werden erst gesichert, wenn die Wiederherstellung fertig ist.</string>
     <string name="backup_problem_detail">Technische Ursache: %1$s</string>
     <string name="backup_problem_not_reachable">Der Backup-Ort ist gerade nicht erreichbar. Die App versucht es weiter.</string>
     <string name="backup_problem_not_writable">Am Backup-Ort ließ sich nicht alles speichern. Vielleicht ist er voll. Die App versucht es weiter.</string>

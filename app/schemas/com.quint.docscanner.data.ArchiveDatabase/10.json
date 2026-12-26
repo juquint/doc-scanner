@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 10,
-    "identityHash": "e71507cabc6dee5e64b0304f3a70b728",
+    "identityHash": "d40c9425e2e63a02af5feb95efc4eca0",
     "entities": [
       {
         "tableName": "document_metadata",
@@ -404,7 +404,7 @@
       },
       {
         "tableName": "unrestored_document",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`copiesKey` TEXT NOT NULL, `path` TEXT NOT NULL, `name` TEXT NOT NULL, `state` TEXT NOT NULL, `failedAt` INTEGER, PRIMARY KEY(`copiesKey`, `path`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`copiesKey` TEXT NOT NULL, `path` TEXT NOT NULL, `title` TEXT NOT NULL, `size` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `state` TEXT NOT NULL, `turn` INTEGER NOT NULL, PRIMARY KEY(`copiesKey`, `path`))",
         "fields": [
           {
             "fieldPath": "copiesKey",
@@ -419,9 +419,21 @@
             "notNull": true
           },
           {
-            "fieldPath": "name",
-            "columnName": "name",
+            "fieldPath": "title",
+            "columnName": "title",
             "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "size",
+            "columnName": "size",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "INTEGER",
             "notNull": true
           },
           {
@@ -431,9 +443,10 @@
             "notNull": true
           },
           {
-            "fieldPath": "failedAt",
-            "columnName": "failedAt",
-            "affinity": "INTEGER"
+            "fieldPath": "turn",
+            "columnName": "turn",
+            "affinity": "INTEGER",
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -447,7 +460,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e71507cabc6dee5e64b0304f3a70b728')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd40c9425e2e63a02af5feb95efc4eca0')"
     ]
   }
 }

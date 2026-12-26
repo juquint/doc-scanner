@@ -52,7 +52,7 @@ data class BackupStatus(
     val isRestoring: Boolean = false,
     /** Documents, as folder and name, whose PDFs were missing in the restored backup. */
     val missingDocuments: List<String> = emptyList(),
-    /** All that is left to restore, if every run fails to fetch it. The user can go on without it. */
+    /** All that is left to restore, once each has failed. The user can go on without it. */
     val failedDocuments: List<FailedDocument> = emptyList()
 ) {
     val waitingDocuments: Int get() = outstanding.count { it is OutstandingChange.Document }
@@ -66,8 +66,8 @@ data class BackupStatus(
     }
 }
 
-/** [name] is for the user, with the folder. [path] says where the PDF is in the backup location. */
-data class FailedDocument(val path: String, val name: String)
+/** [title] is for the user: folder and name. [path] says where the PDF is in the backup location. */
+data class FailedDocument(val path: String, val title: String)
 
 /** Two are equal if one run does both. */
 sealed interface OutstandingChange {
@@ -188,7 +188,7 @@ class ArchiveBackup(
     /** Empty as long as a run may still bring in others by itself. */
     private fun List<UnrestoredDocumentEntity>.failedIfAllAreTried(): List<FailedDocument> =
         if (any { it.state == UnrestoredState.UNTRIED }) emptyList()
-        else filter { it.state == UnrestoredState.FAILED }.map { FailedDocument(it.path, it.name) }.sortedBy { it.name }
+        else filter { it.state == UnrestoredState.FAILED }.map { FailedDocument(it.path, it.title) }.sortedBy { it.title }
 
     private fun DocumentMetadataEntity.version() = listOf(folderName, name, updatedAt, fileLastModifiedAt)
 

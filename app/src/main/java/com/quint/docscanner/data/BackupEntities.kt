@@ -116,17 +116,27 @@ data class UnrestoredDocumentEntity(
     /** Where its PDF is, relative to the backup location. */
     val path: String,
     /** Folder and name, for the user. */
-    val name: String,
+    val title: String,
+    /** With [updatedAt], tells whether the backup still has the same document there. */
+    val size: Long,
+    val updatedAt: Long,
     val state: UnrestoredState = UnrestoredState.UNTRIED,
-    /** When it last failed, so that the next run begins with another one. */
-    val failedAt: Long? = null
-)
+    /**
+     * A run begins with the lowest. Each try gets the highest before it starts, so that a document
+     * that ends the run in whatever way does not come first again.
+     */
+    val turn: Long = 0
+) {
+    fun isSameAs(other: UnrestoredDocumentEntity) =
+        path == other.path && size == other.size && updatedAt == other.updatedAt
+}
 
-/** Stored by name. A run tries them in this order. */
+/** Stored by name. */
 enum class UnrestoredState {
+    /** Also if a try was cut short, for example because the connection was lost. */
     UNTRIED,
 
-    /** Its PDF could not be fetched, although the backup location and the archive could be reached. */
+    /** Fetching its PDF failed while the backup location and the archive answered, or takes longer than a run. */
     FAILED,
 
     /** Its PDF is no longer in the backup location. This does not hold up the restore. */

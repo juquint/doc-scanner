@@ -380,6 +380,8 @@ class BackupWalkthroughTest {
         app.deliverLanguageChange()
         app.compose.onNodeWithText(app.text(R.string.backup_restore_skip)).performScrollTo().performClick()
         app.waitForText(app.text(R.string.backup_restore_skip_title))
+        app.compose.onNodeWithText("The date, kind and sender of these documents", substring = true).assertExists()
+        app.compose.onNodeWithText("Their PDFs stay in the backup location", substring = true).assertExists()
         app.screenshot("restore-skip")
         app.compose.onNodeWithText(app.text(R.string.cancel)).performClick()
         app.compose.onNodeWithText(blocked).assertExists()

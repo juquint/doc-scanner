@@ -134,6 +134,13 @@ internal class BackupStorage(
 
     suspend fun filesIn(folder: String): List<ListedEntry> = entriesIn(folder).filterNot { it.isDirectory }
 
+    /** Deletes what an interrupted run has left in [folder]. */
+    suspend fun deleteUnfinishedIn(folder: String) {
+        listings -= folder
+        // The first look at a folder does it.
+        entriesIn(folder)
+    }
+
     suspend fun folderNames(): List<String> = entriesIn(ROOT).filter { it.isDirectory }.map { it.name }
 
     suspend fun namesIn(folder: String): List<String> = entriesIn(folder).map { it.name }

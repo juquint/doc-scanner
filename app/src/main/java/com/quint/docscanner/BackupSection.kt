@@ -249,7 +249,7 @@ private fun FailedDocuments(documents: List<FailedDocument>, onSkip: (paths: Lis
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.error
         )
-        documents.forEach { SecondaryText(it.name) }
+        documents.forEach { SecondaryText(it.title) }
         SecondaryText(stringResource(R.string.backup_restore_failed_hint))
         TextButton(onClick = { askedAbout = ArrayList(documents.map { it.path }) }) {
             Text(stringResource(R.string.backup_restore_skip))

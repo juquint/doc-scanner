@@ -142,26 +142,38 @@ interface BackupDao {
     ): List<UnrestoredDocumentEntity> {
         val known = unrestored(copiesKey).associateBy { it.path }
         val updated = documents.map { document ->
-            known[document.path]?.copy(name = document.name) ?: document
+            known[document.path]?.takeIf(document::isSameAs)?.copy(title = document.title) ?: document
         }
         deleteAllUnrestored(copiesKey)
         putUnrestored(updated)
         return updated
     }
 
+    /** Call it before each try. Whatever ends the run then, the next one begins with another document. */
+    @Query(
+        "UPDATE unrestored_document SET turn = " +
+            "(SELECT MAX(turn) + 1 FROM unrestored_document WHERE copiesKey = :copiesKey) " +
+            "WHERE copiesKey = :copiesKey AND path = :path"
+    )
+    suspend fun takeTurn(copiesKey: String, path: String)
+
+    /** The next run begins with this document. */
+    @Query("UPDATE unrestored_document SET turn = -1 WHERE copiesKey = :copiesKey AND path = :path")
+    suspend fun putFirst(copiesKey: String, path: String)
+
     /** What the user has decided meanwhile stays. */
     @Query(
-        "UPDATE unrestored_document SET state = :state, failedAt = :failedAt " +
+        "UPDATE unrestored_document SET state = :state " +
             "WHERE copiesKey = :copiesKey AND path = :path AND state != 'SKIPPED'"
     )
-    suspend fun setUnrestoredState(copiesKey: String, path: String, state: UnrestoredState, failedAt: Long?)
+    suspend fun setUnrestoredState(copiesKey: String, path: String, state: UnrestoredState)
 
     /** Only what still counts as failed: a PDF can have turned out to be gone since the user looked. */
     @Query(
         "UPDATE unrestored_document SET state = 'SKIPPED' " +
             "WHERE copiesKey = :copiesKey AND path = :path AND state = 'FAILED'"
     )
-    suspend fun skipUnrestored(copiesKey: String, path: String)
+    suspend fun skipIfFailed(copiesKey: String, path: String)
 
     @Query(
         "UPDATE backup_location SET problem = NULL, problemDetail = NULL " +
@@ -172,7 +184,7 @@ interface BackupDao {
     /** The user goes on without the documents at [paths], so what held up the restore is settled. */
     @Transaction
     suspend fun skipUnrestored(location: BackupLocationEntity, paths: List<String>) {
-        paths.forEach { skipUnrestored(location.copiesKey, it) }
+        paths.forEach { skipIfFailed(location.copiesKey, it) }
         clearProblem(location.archiveUri, location.locationUri)
     }
 }

@@ -157,9 +157,11 @@ abstract class ArchiveDatabase : RoomDatabase() {
                     "CREATE TABLE IF NOT EXISTS unrestored_document (" +
                         "copiesKey TEXT NOT NULL, " +
                         "path TEXT NOT NULL, " +
-                        "name TEXT NOT NULL, " +
+                        "title TEXT NOT NULL, " +
+                        "size INTEGER NOT NULL, " +
+                        "updatedAt INTEGER NOT NULL, " +
                         "state TEXT NOT NULL, " +
-                        "failedAt INTEGER, " +
+                        "turn INTEGER NOT NULL, " +
                         "PRIMARY KEY(copiesKey, path))"
                 )
             }

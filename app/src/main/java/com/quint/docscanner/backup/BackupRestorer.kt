@@ -12,6 +12,7 @@ import com.quint.docscanner.data.CopiedFile
 import com.quint.docscanner.data.DocumentMetadataEntity
 import com.quint.docscanner.data.FolderMetadataEntity
 import com.quint.docscanner.data.ListedEntry
+import com.quint.docscanner.data.UnrestoredState
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.IOException
@@ -151,7 +152,7 @@ internal class BackupRestorer(
      */
     suspend fun tidyUpAfter(skipped: List<BackupDocument>) {
         archive.forgetListings()
-        skipped.map { it.folder }.distinct().forEach { archive.filesIn(archive.ensureFolder(it)) }
+        skipped.map { it.folder }.distinct().forEach { archive.deleteUnfinishedIn(archive.ensureFolder(it)) }
     }
 
     /** What the user has entered on this phone stays. */
@@ -169,11 +170,13 @@ internal class BackupRestorer(
 
     /**
      * The backup is in the archive. Its trash belongs to this phone from now on, under ids that no
-     * document gets. [missing] names the documents whose PDFs were no longer there.
+     * document gets. [missing] names the documents whose PDFs were no longer there. A PDF that the user
+     * goes on without stays where it is, even if the trash lists it too.
      */
     suspend fun finish(trash: List<TrashedDocument>, missing: List<String>) = database.withTransaction {
         val known = backupDao.documents(location.copiesKey)
-        val paths = known.mapNotNull { it.file?.path }.toSet()
+        val paths = known.mapNotNull { it.file?.path }.toSet() +
+            backupDao.unrestored(location.copiesKey).filter { it.state == UnrestoredState.SKIPPED }.map { it.path }
         val lowest = minOf(0L, known.minOfOrNull { it.documentId } ?: 0L)
         backupDao.putDocuments(
             trash.filterNot { it.path in paths }.mapIndexed { index, trashed ->
