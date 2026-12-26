@@ -244,24 +244,30 @@ class ArchiveRepository(
         document: ArchiveDocument,
         details: DocumentDetails
     ) = withContext(Dispatchers.IO) {
-        val existing = metadataDao.findByUri(rootUri.toString(), document.uri.toString())
-            ?: throw ArchiveException(R.string.cause_metadata_missing)
-        metadataDao.update(
+        // What the user has left alone may have been restored from a backup since they saw it.
+        metadataDao.change(rootUri.toString(), document.uri.toString()) { existing ->
             existing.copy(
-                documentDateEpochDay = details.date?.toEpochDay(),
-                kind = details.kind,
-                sender = details.sender,
+                documentDateEpochDay =
+                    if (details.date == document.documentDate) existing.documentDateEpochDay else details.date?.toEpochDay(),
+                kind = if (details.kind == document.kind) existing.kind else details.kind,
+                sender = if (details.sender == document.sender) existing.sender else details.sender,
                 updatedAt = currentTimeMillis()
             )
-        )
+        } ?: throw ArchiveException(R.string.cause_metadata_missing)
+        Unit
+    }
+
+    override suspend fun knownDocumentIds(rootUri: Uri): Set<Long> = withContext(Dispatchers.IO) {
+        metadataDao.listForArchive(rootUri.toString()).map { it.id }.toSet()
     }
 
     override suspend fun reconcileArchive(
         rootUri: Uri,
-        existingDocumentUris: Set<String>
+        existingDocumentUris: Set<String>,
+        knownBefore: Set<Long>
     ) = withContext(Dispatchers.IO) {
         metadataDao.listForArchive(rootUri.toString())
-            .filterNot { it.documentUri in existingDocumentUris }
+            .filter { it.id in knownBefore && it.documentUri !in existingDocumentUris }
             .forEach { metadataDao.deleteById(it.id) }
     }
 
@@ -486,18 +492,15 @@ class ArchiveRepository(
         folderName: String,
         fileLastModifiedAt: Long?
     ): DocumentMetadataEntity {
-        val existing = metadataDao.findByUri(archiveUri, documentUri)
-        if (existing != null) {
+        metadataDao.change(archiveUri, documentUri) { existing ->
             val detailsChanged = existing.name != name || existing.folderName != folderName
-            val refreshed = existing.copy(
+            existing.copy(
                 name = name,
                 folderName = folderName,
                 updatedAt = if (detailsChanged) currentTimeMillis() else existing.updatedAt,
                 fileLastModifiedAt = fileLastModifiedAt
             )
-            if (refreshed != existing) metadataDao.update(refreshed)
-            return refreshed
-        }
+        }?.let { return it }
 
         val initialTimestamp = fileLastModifiedAt ?: currentTimeMillis()
         val inserted = DocumentMetadataEntity(

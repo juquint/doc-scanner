@@ -33,7 +33,8 @@ import java.time.LocalDate
 
 /**
  * Brings the backup location up to date with the archive. It reads the documents the app knows from
- * its database, so an archive that cannot be read never looks like one without documents.
+ * its database, so an archive that cannot be read never looks like one without documents. If the
+ * location still holds the backup of another phone, the run first restores that into the archive.
  */
 class BackupRunner(
     context: Context,
@@ -52,22 +53,23 @@ class BackupRunner(
      * False if something is left to do and it is worth trying again later. [attempt] counts the
      * tries before this one, so that each begins with another document than the one before. It starts
      * again at 0 when a new run replaces a failed one, as when the user starts it by hand.
-     * [onUpload] is called before each document with its number and how many there are in this run.
+     * [onProgress] is called before each document with its number and how many there are in this run. It
+     * starts again after a restore.
      */
     suspend fun run(
         attempt: Int = 0,
-        onUpload: suspend (number: Int, total: Int) -> Unit = { _, _ -> }
+        onProgress: suspend (number: Int, total: Int) -> Unit = { _, _ -> }
     ): Boolean = withContext(Dispatchers.IO) {
         oneAtATime.withLock {
             val location = currentLocation()
-            location == null || run(location, attempt, onUpload)
+            location == null || run(location, attempt, onProgress)
         }
     }
 
     /** When the next copy has been in the trash for long enough, or null if it is empty. */
     suspend fun nextExpiry(): Long? = withContext(Dispatchers.IO) {
         val location = currentLocation() ?: return@withContext null
-        backupDao.documents(location.locationUri).mapNotNull { it.expiresAt }.minOrNull()
+        backupDao.documents(location.copiesKey).mapNotNull { it.expiresAt }.minOrNull()
     }
 
     /** Android has stopped the run because it took too long. */
@@ -81,11 +83,11 @@ class BackupRunner(
     private suspend fun run(
         location: BackupLocationEntity,
         attempt: Int,
-        onUpload: suspend (number: Int, total: Int) -> Unit
+        onProgress: suspend (number: Int, total: Int) -> Unit
     ): Boolean {
         val storage = BackupStorage(resolver, location.locationUri.toUri(), patienceMillis)
         val isTidy = try {
-            Run(location, storage).backUp(attempt, onUpload)
+            Run(location, storage).backUp(attempt, onProgress)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -111,13 +113,21 @@ class BackupRunner(
         private var savedData: BackupData? = null
 
         /** False if old copies are left to delete. */
-        suspend fun backUp(attempt: Int, onUpload: suspend (number: Int, total: Int) -> Unit): Boolean {
+        suspend fun backUp(attempt: Int, onProgress: suspend (number: Int, total: Int) -> Unit): Boolean {
             if (!resolver.hasLastingAccess(location.locationUri.toUri())) {
                 throw BackupException(BackupProblem.ACCESS_LOST)
             }
             savedData = readData()
-            if (savedData != null && savedData?.backupId != backupId) {
-                throw BackupException(BackupProblem.OTHER_BACKUP)
+            val isRestoring = location.restoresFrom != null
+            when (savedData?.backupId) {
+                backupId -> Unit
+                // A backup that is gone may be back when the network drive is.
+                null -> if (isRestoring) throw BackupException(BackupProblem.DATA_NOT_READABLE)
+                location.restoresFrom -> {
+                    if (!restore(attempt, onProgress)) return true
+                    onProgress(0, 0)
+                }
+                else -> throw BackupException(BackupProblem.OTHER_BACKUP)
             }
             if (savedData != null) retryOnce { storage.finishData() }
             // Read once. What changes from here on starts another run.
@@ -125,9 +135,16 @@ class BackupRunner(
             val documents = database.documentMetadataDao().listForArchive(location.archiveUri).sortedBy { it.id }
             val folders = archiveFolders(folderColors)
             retryOnce { findCopies() }
+            // Before the data file of another phone is replaced.
+            if (!isLocationStillChosen()) return true
             // Before the first PDF: no other phone may take the folder for an empty one, and changed
             // details arrive even if the PDFs do not.
             saveData(folders, documents)
+            // Only now the backup is this phone's own.
+            if (isRestoring) {
+                backupDao.finishRestore(location)
+                copies.replaceAll { _, copy -> copy.copy(locationUri = location.locationUri) }
+            }
             deletePreviousCopies()
 
             emptyTrash()
@@ -136,13 +153,84 @@ class BackupRunner(
             if (!isLocationStillChosen()) return true
             saveData(folders, documents)
 
-            val failure = upload(documents, attempt, onUpload) { saveData(folders, documents) } ?: trashFailure
+            val failure = upload(documents, attempt, onProgress) { saveData(folders, documents) } ?: trashFailure
             if (!isLocationStillChosen()) return true
             saveData(folders, documents)
             deletePreviousCopies()
             backupDao.setSavedFolderColors(location.archiveUri, location.locationUri, folderColors.signature())
             if (failure != null) throw failure
             return copies.values.none { it.hasLeftover }
+        }
+
+        /**
+         * Ends normally only when everything that is still in the backup is in the archive. False if the
+         * user has removed or changed the location meanwhile.
+         */
+        private suspend fun restore(attempt: Int, onProgress: suspend (number: Int, total: Int) -> Unit): Boolean {
+            val archive = BackupStorage(resolver, location.archiveUri.toUri(), patienceMillis)
+            suspend fun checkArchive() = try {
+                archive.checkReachable()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                throw BackupException(BackupProblem.ARCHIVE_UNAVAILABLE, error)
+            }
+            checkArchive()
+            val restorer = BackupRestorer(resolver, database, location, storage, archive)
+            while (true) {
+                val data = savedData!!
+                try {
+                    retryOnce { restorer.restoreFolders(data.folders) }
+                } catch (error: IOException) {
+                    checkArchive()
+                    throw BackupException(BackupProblem.RESTORE_FAILED, error)
+                }
+                val missing = restoreDocuments(data.documents, restorer, ::checkArchive, attempt, onProgress)
+                    ?: return false
+                // The other phone may have backed up something since the data file was read.
+                storage.forgetListings()
+                savedData = readData()
+                if (savedData == data) {
+                    restorer.finish(data.trash, missing.sorted())
+                    return true
+                }
+                when (savedData?.backupId) {
+                    location.restoresFrom -> Unit
+                    null -> throw BackupException(BackupProblem.DATA_NOT_READABLE)
+                    else -> throw BackupException(BackupProblem.OTHER_BACKUP)
+                }
+            }
+        }
+
+        /** Returns the names of those whose PDFs are gone, or null if the location is no longer chosen. */
+        private suspend fun restoreDocuments(
+            documents: List<BackupDocument>,
+            restorer: BackupRestorer,
+            checkArchive: suspend () -> Unit,
+            attempt: Int,
+            onProgress: suspend (number: Int, total: Int) -> Unit
+        ): List<String>? {
+            val restored = restorer.restoredPaths()
+            val waiting = documents.filterNot { it.path in restored }
+            val first = if (waiting.isEmpty()) 0 else attempt % waiting.size
+            val missing = mutableListOf<String>()
+            var failure: BackupException? = null
+            var failures = 0
+            for ((index, document) in (waiting.drop(first) + waiting.take(first)).withIndex()) {
+                if (!isLocationStillChosen()) return null
+                onProgress(index + 1, waiting.size)
+                try {
+                    val isThere = retryOnce { restorer.restore(document) }
+                    if (!isThere) missing += "${document.folder}/${document.name}"
+                } catch (error: IOException) {
+                    checkArchive()
+                    failure = failure ?: BackupException(BackupProblem.RESTORE_FAILED, error)
+                    store(location, failure)
+                    if (++failures == MAX_FAILURES) break
+                }
+            }
+            if (failure != null) throw failure
+            return missing.takeIf { isLocationStillChosen() }
         }
 
         /** Deletes what has been in the trash for long enough. The data file follows afterwards. */
@@ -229,7 +317,7 @@ class BackupRunner(
         private suspend fun upload(
             documents: List<DocumentMetadataEntity>,
             attempt: Int,
-            onUpload: suspend (number: Int, total: Int) -> Unit,
+            onProgress: suspend (number: Int, total: Int) -> Unit,
             save: suspend () -> Unit
         ): BackupException? {
             val waiting = documents.filterNot { copies[it.id]?.holdsFileOf(it) == true }
@@ -241,7 +329,7 @@ class BackupRunner(
             var lastSave = System.nanoTime()
             for ((index, document) in (waiting.drop(first) + waiting.take(first)).withIndex()) {
                 if (!isLocationStillChosen()) return null
-                onUpload(index + 1, waiting.size)
+                onProgress(index + 1, waiting.size)
                 val problem = try {
                     uploadOrFindOut(document)
                     if ((System.nanoTime() - lastSave) / 1_000_000 >= SAVE_INTERVAL_MILLIS) {
@@ -324,7 +412,7 @@ class BackupRunner(
          * own file, and an incomplete one has no [BackedUpDocumentEntity.file].
          */
         private suspend fun findCopies() {
-            backupDao.documents(location.locationUri).forEach { stored ->
+            backupDao.documents(location.copiesKey).forEach { stored ->
                 val found = found(stored)
                 if (found == stored) copies[stored.documentId] = stored else putCopy(found)
             }
@@ -477,6 +565,9 @@ class BackupRunner(
         /** Each can take [BackupStorage.PATIENCE_MILLIS], and Android stops a run after 10 minutes. */
         private const val MAX_FAILURES = 3
         private val oneAtATime = Mutex()
+
+        /** Waits until no run is going on, and lets none begin during [block]. Cancel the run before. */
+        suspend fun <T> betweenRuns(block: suspend () -> T): T = oneAtATime.withLock { block() }
 
         private suspend fun InputStream.copyWhileActive(output: OutputStream): Long {
             val buffer = ByteArray(64 * 1024)

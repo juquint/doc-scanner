@@ -342,7 +342,7 @@ class ArchiveBackupTest {
     }
 
     @Test
-    fun aBackupFromAnotherPhone_isRefusedAndStaysAsItIs() = runBlocking {
+    fun aBackupFromAnotherPhone_isOnlyOfferedAndStaysAsItIs() = runBlocking {
         backUpEverything()
         val before = location.file(BackupData.FILE_NAME).readText()
         // What a new phone has after Android transferred the app's data to it.
@@ -353,7 +353,9 @@ class ArchiveBackupTest {
         saveScan("Letter")
         assertNull(backup.status.first())
         assertTrue(run())
-        assertRefused(location.uri)
+        assertEquals(5, backup.chooseLocation(location.uri)?.documents)
+        assertNull(backup.status.first())
+        backup.declineRestore(location.uri)
 
         assertEquals(before, location.file(BackupData.FILE_NAME).readText())
         assertEquals(ARCHIVED_FILES, location.files())
@@ -384,7 +386,7 @@ class ArchiveBackupTest {
     }
 
     @Test
-    fun theArchiveItself_orAFolderInsideOrAroundIt_isRefused() = runBlocking {
+    fun theArchiveItself_orAFolderInsideOrAroundIt_isRefused(): Unit = runBlocking {
         assertRefused(archive.uri)
         assertRefused(archiveFolder("Insurance"))
 
@@ -433,7 +435,7 @@ class ArchiveBackupTest {
     }
 
     @Test
-    fun whileTheArchiveCannotBeRead_noNewLocationIsAccepted() = runBlocking {
+    fun whileTheArchiveCannotBeRead_noNewLocationIsAccepted(): Unit = runBlocking {
         archive.makeUnlistable("Taxes")
         assertRefused(location.uri)
         archive.makeReadable()
@@ -1186,14 +1188,18 @@ class ArchiveBackupTest {
     }
 
     @Test
-    fun anotherArchive_doesNotGoIntoTheSameBackup() = runBlocking {
+    fun anotherArchive_doesNotGoIntoTheSameBackupUnasked() = runBlocking {
         backUpEverything()
         selectArchive(archiveFolder("Insurance"))
 
         assertNull(backup.status.first())
         assertTrue(run())
-        assertRefused(location.uri)
+        assertEquals(5, backup.chooseLocation(location.uri)?.documents)
+        backup.declineRestore(location.uri)
+        assertNull(backup.status.first())
         assertEquals(ARCHIVED_FILES, location.files())
+        // The first archive still needs it.
+        assertTrue(app.contentResolver.hasLastingAccess(location.uri))
     }
 
     @Test

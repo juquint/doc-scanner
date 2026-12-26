@@ -204,7 +204,7 @@ class MainActivity : ComponentActivity() {
         )[ArchiveViewModel::class.java]
         backupViewModel = ViewModelProvider(
             this,
-            BackupViewModel.Factory(ArchiveBackup(applicationContext), archiveViewModel::showMessage)
+            BackupViewModel.Factory(ArchiveBackup(applicationContext), archiveViewModel::showMessage, archiveViewModel::reloadQuietly)
         )[BackupViewModel::class.java]
         appearance = Appearance.current(this)
         // On a new phone the choice has been transferred, but Android does not know it yet.
@@ -214,7 +214,10 @@ class MainActivity : ComponentActivity() {
             onChooseLocation = { backupLocationLauncher.launch(null) },
             onRemoveLocation = backupViewModel::removeLocation,
             onAllowMobileData = backupViewModel::allowMobileData,
-            onBackUpNow = backupViewModel::backUpNow
+            onBackUpNow = backupViewModel::backUpNow,
+            onRestore = backupViewModel::restoreOtherBackup,
+            onDeclineRestore = backupViewModel::declineRestore,
+            onMissingDocumentsSeen = backupViewModel::forgetMissingDocuments
         )
 
         setContent {
@@ -265,6 +268,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         backupViewModel.appOpened()
+        archiveViewModel.appOpened()
     }
 
     override fun onResume() {
@@ -368,6 +372,8 @@ fun ArchiveScreen(
             }
     }
 
+    // On any screen, because checking the folder can take a while.
+    backup.otherBackup?.let { RestoreDialog(it, backupActions.onRestore, backupActions.onDeclineRestore) }
     if (settingsOpen) {
         SettingsScreen(
             language = language,
@@ -544,6 +550,12 @@ private fun ArchiveReconnectContent(onChooseRoot: () -> Unit) {
             stringResource(R.string.reconnect_text),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+        Text(
+            stringResource(R.string.reconnect_restore),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
         )
         Button(onClick = onChooseRoot) {
@@ -588,6 +600,12 @@ private fun ArchiveSetupScreen(
             Text(
                 stringResource(R.string.setup_text),
                 style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+            Text(
+                stringResource(R.string.setup_restore),
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
             )

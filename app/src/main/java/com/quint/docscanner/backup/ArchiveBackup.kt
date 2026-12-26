@@ -45,7 +45,11 @@ data class BackupStatus(
     /** Since when documents have been waiting without a successful run, as far as the app knows. */
     val waitingSince: Long?,
     /** Whether a run could not delete an old copy yet, although the document itself is backed up. */
-    val hasLeftovers: Boolean
+    val hasLeftovers: Boolean,
+    /** Whether the backup of another phone still has to be put into the archive. */
+    val isRestoring: Boolean = false,
+    /** Documents, as folder and name, whose PDFs were missing in the restored backup. */
+    val missingDocuments: List<String> = emptyList()
 ) {
     val waitingDocuments: Int get() = outstanding.count { it is OutstandingChange.Document }
 
@@ -71,6 +75,9 @@ sealed interface OutstandingChange {
     data class Expired(val id: Long) : OutstandingChange
 }
 
+/** What the user can restore from a folder that holds the backup of another phone or archive. */
+data class OtherBackup(val uri: Uri, val documents: Int, val archive: Uri)
+
 interface BackupControl {
     /** Null while the current archive has no backup location. */
     val status: Flow<BackupStatus?>
@@ -78,8 +85,21 @@ interface BackupControl {
     /** Null while no run is planned. */
     val activity: Flow<BackupActivity?>
 
-    /** Fails with an [ArchiveException] if [uri] is not suitable, and then changes nothing. */
-    suspend fun chooseLocation(uri: Uri)
+    /**
+     * Fails with an [ArchiveException] if [uri] is not suitable, and then changes nothing. Also changes
+     * nothing if it returns another phone's backup: ask the user, then call [restore] or [declineRestore].
+     */
+    suspend fun chooseLocation(uri: Uri): OtherBackup?
+
+    /**
+     * Restores [backup] into the archive it was found for, and continues it from this phone. Fails like
+     * [chooseLocation], also if the user has switched to another archive since.
+     */
+    suspend fun restore(backup: OtherBackup)
+    suspend fun declineRestore(uri: Uri)
+
+    /** The user has seen [BackupStatus.missingDocuments]. */
+    suspend fun forgetMissingDocuments()
 
     /** What is already in the location stays there. */
     suspend fun removeLocation()
@@ -123,7 +143,7 @@ class ArchiveBackup(
 
     private fun observe(location: BackupLocationEntity): Flow<BackupStatus> = combine(
         database.documentMetadataDao().observeArchive(location.archiveUri),
-        backupDao.observeDocuments(location.locationUri),
+        backupDao.observeDocuments(location.copiesKey),
         database.folderMetadataDao().observeArchive(location.archiveUri),
         database.documentMetadataDao().observeAllIds()
     ) { documents, copies, folders, allIds ->
@@ -144,21 +164,32 @@ class ArchiveBackup(
             outstanding = waiting.toSet() + deleted + expired +
                 setOfNotNull(OutstandingChange.Folders(colors).takeIf { colors != location.savedFolderColors }),
             waitingSince = location.waitingSince,
-            hasLeftovers = copies.any { it.hasLeftover }
+            hasLeftovers = copies.any { it.hasLeftover },
+            isRestoring = location.restoresFrom != null,
+            missingDocuments = location.missingDocuments?.lines().orEmpty()
         )
     }
 
     private fun DocumentMetadataEntity.version() = listOf(folderName, name, updatedAt, fileLastModifiedAt)
 
-    override suspend fun chooseLocation(uri: Uri) = withContext(Dispatchers.IO) {
+    override suspend fun chooseLocation(uri: Uri) = chooseLocation(uri, offered = null)
+
+    override suspend fun restore(backup: OtherBackup) {
+        chooseLocation(backup.uri, backup)
+    }
+
+    private suspend fun chooseLocation(uri: Uri, offered: OtherBackup?) = withContext(Dispatchers.IO) {
         val archive = archiveRootUri.first() ?: throw ArchiveException(R.string.cause_no_archive)
         if (resolver.overlap(archive, uri)) throw ArchiveException(R.string.cause_backup_overlaps_archive)
         val hadAccess = resolver.hasLastingAccess(uri)
         resolver.takePersistableUriPermission(uri, ACCESS)
         try {
-            adopt(archive, uri)
+            if (offered != null && offered.archive != archive) {
+                throw ArchiveException(R.string.cause_backup_archive_changed)
+            }
+            adopt(archive, uri, restores = offered != null)
         } catch (error: Exception) {
-            if (!hadAccess) release(uri)
+            if (!hadAccess) release(uri) else if (offered != null) releaseUnlessUsed(uri)
             throw when (error) {
                 is CancellationException, is ArchiveException -> error
                 is BackupException -> ArchiveException(UiText(error.problem.text), error)
@@ -167,13 +198,21 @@ class ArchiveBackup(
         }
     }
 
-    private suspend fun adopt(archive: Uri, uri: Uri) {
+    override suspend fun declineRestore(uri: Uri) = withContext(Dispatchers.IO) { releaseUnlessUsed(uri) }
+
+    private suspend fun adopt(archive: Uri, uri: Uri, restores: Boolean): OtherBackup? {
         val storage = BackupStorage(resolver, uri, patienceMillis)
         val backupId = identity.idFor(archive.toString())
         val data = storage.readData()
-        if (data != null && data.backupId != backupId) throw BackupException(BackupProblem.OTHER_BACKUP)
+        val stored = backupDao.ownLocation(archive.toString(), identity)
+        val isCurrent = stored?.locationUri == uri.toString()
+        val otherId = data?.backupId?.takeUnless { it == backupId || isCurrent && it == stored.restoresFrom }
+        // A backup that is to be restored but gone is no empty folder. It may come back.
+        if (data == null && (restores || isCurrent && stored.restoresFrom != null)) {
+            throw BackupException(BackupProblem.DATA_NOT_READABLE)
+        }
+        if (otherId != null && !restores) return OtherBackup(uri, data.documents.size, archive)
         // The same folder can have several addresses, so comparing them is not enough.
-        val isCurrent = backupDao.ownLocation(archive.toString(), identity)?.locationUri == uri.toString()
         if (!isCurrent && storage.withProbe { resolver.holds(archive, it) }) {
             throw ArchiveException(R.string.cause_backup_overlaps_archive)
         }
@@ -183,7 +222,7 @@ class ArchiveBackup(
         // Read only now: the user may have switched mobile data during the slow steps above.
         val current = backupDao.ownLocation(archive.toString(), identity)
 
-        if (current?.locationUri == uri.toString()) {
+        if (otherId == null && current?.locationUri == uri.toString()) {
             // Chosen again to renew an expired access.
             backupDao.putLocation(current.copy(problem = null, problemDetail = null))
         } else {
@@ -192,13 +231,23 @@ class ArchiveBackup(
                 locationUri = uri.toString(),
                 backupId = backupId,
                 name = name,
-                allowsMobileData = current?.allowsMobileData ?: false
+                allowsMobileData = current?.allowsMobileData ?: false,
+                restoresFrom = otherId
             )
-            backupDao.startLocation(location, data?.documents.orEmpty().map { it.asCopyIn(uri) } + data?.trash.orEmpty().map { it.asCopyIn(uri) })
-            current?.let { releaseUnlessUsed(it.locationUri.toUri()) }
+            if (otherId != null) {
+                // One that is still going on would mix its copies with those of the new restore.
+                scheduler.cancel()
+                BackupRunner.betweenRuns { backupDao.startRestore(location) }
+            } else backupDao.startLocation(
+                location,
+                data?.documents.orEmpty().map { it.asCopyIn(uri) } +
+                    data?.trash.orEmpty().map { it.asCopyIn(uri.toString()) }
+            )
+            current?.takeIf { it.locationUri != uri.toString() }?.let { releaseUnlessUsed(it.locationUri.toUri()) }
         }
         // Another archive that the user has switched to meanwhile has a setting of its own.
-        if (archiveRootUri.first() == archive) scheduler.restart(current?.allowsMobileData ?: false)
+        if (archiveRootUri.first() == archive) scheduler.restart(current?.allowsMobileData ?: false) else scheduleRun()
+        return null
     }
 
     /** Takes the folder for this phone, which also shows right away whether the app can write there. */
@@ -223,17 +272,6 @@ class ArchiveBackup(
         previous = CopiedFile(path, size).takeIf { isOutdated }
     )
 
-    private fun TrashedDocument.asCopyIn(location: Uri) = BackedUpDocumentEntity(
-        locationUri = location.toString(),
-        documentId = id,
-        folderName = folder,
-        name = name,
-        sourceModifiedAt = null,
-        file = CopiedFile(path, size),
-        isComplete = false,
-        trashedAt = trashedAt
-    )
-
     override suspend fun removeLocation() = withContext(Dispatchers.IO) {
         val archive = archiveRootUri.first()?.toString() ?: return@withContext
         val location = backupDao.ownLocation(archive, identity) ?: return@withContext
@@ -255,6 +293,12 @@ class ArchiveBackup(
         scheduler.schedule(location.allowsMobileData)
     }
 
+    override suspend fun forgetMissingDocuments() = withContext(Dispatchers.IO) {
+        val location = archiveRootUri.first()?.let { backupDao.ownLocation(it.toString(), identity) }
+            ?: return@withContext
+        backupDao.setMissingDocuments(location.archiveUri, location.locationUri, null)
+    }
+
     override suspend fun noteWaiting() = withContext(Dispatchers.IO) {
         val location = archiveRootUri.first()?.let { backupDao.ownLocation(it.toString(), identity) }
             ?: return@withContext
@@ -263,7 +307,7 @@ class ArchiveBackup(
 
     override suspend fun retryNow() = withContext(Dispatchers.IO) {
         val status = status.first() ?: return@withContext
-        if (status.problem != null || status.outstanding.isNotEmpty() || status.hasLeftovers) {
+        if (status.problem != null || status.isRestoring || status.outstanding.isNotEmpty() || status.hasLeftovers) {
             scheduler.retry(status.allowsMobileData)
         }
     }
@@ -275,7 +319,7 @@ class ArchiveBackup(
     }
 
     private suspend fun releaseUnlessUsed(uri: Uri) {
-        if (backupDao.allLocations().none { it.locationUri == uri.toString() }) release(uri)
+        if (backupDao.allLocations().none { it.locationUri == uri.toString() && identity.owns(it) }) release(uri)
     }
 
     private suspend fun release(uri: Uri) {

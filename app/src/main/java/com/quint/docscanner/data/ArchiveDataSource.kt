@@ -38,13 +38,20 @@ interface ArchiveDataSource {
         document: ArchiveDocument
     )
 
-    /** Replaces all three details, so an empty one is cleared. The file keeps its name. */
+    /** Stores each detail that differs from the one in [document], so an empty one is cleared. The file keeps its name. */
     suspend fun updateDocumentDetails(
         rootUri: Uri,
         document: ArchiveDocument,
         details: DocumentDetails
     )
 
-    /** Deletes the details of all other documents, so call it only if every [Listing] was complete. */
-    suspend fun reconcileArchive(rootUri: Uri, existingDocumentUris: Set<String>)
+    /** The documents whose details are stored. Ask before listing the archive for [reconcileArchive]. */
+    suspend fun knownDocumentIds(rootUri: Uri): Set<Long>
+
+    /**
+     * Deletes the details of all other documents in [knownBefore], so call it only if every [Listing]
+     * was complete. A document that a backup has restored since the listing began is not in
+     * [existingDocumentUris] either, but is not gone.
+     */
+    suspend fun reconcileArchive(rootUri: Uri, existingDocumentUris: Set<String>, knownBefore: Set<Long>)
 }

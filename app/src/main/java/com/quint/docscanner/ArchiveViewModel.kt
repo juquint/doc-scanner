@@ -102,9 +102,13 @@ class ArchiveViewModel(
     /** How often the user has chosen a folder, which may have been the selected one again. */
     private var folderChoices = 0
 
+    /** Whether a backup may have restored documents that are not shown, because loading them failed. */
+    private var hasMissedReload = false
+
     /**
      * Held by each load, and by each change together with its reload. A load deletes the details of
-     * every document it has not listed, so nothing may be saved or renamed while it runs.
+     * every document that was known when it began and that it has not listed, so nothing may be saved
+     * or renamed while it runs. A backup that restores documents does not hold it: those are new.
      */
     private val archiveAccess = Mutex()
 
@@ -136,6 +140,32 @@ class ArchiveViewModel(
             // reload is what makes reconnecting an expired Android folder grant work.
             if (isSameArchive || !isObserved) {
                 loadArchive(uri)
+            }
+        }
+    }
+
+    fun appOpened() {
+        if (hasMissedReload) reloadQuietly()
+    }
+
+    /**
+     * Shows what a backup has put into the archive. The user has not asked for this, so a message and
+     * an open dialog stay, and a failure is no reason to tell them that the archive is lost.
+     */
+    fun reloadQuietly() {
+        viewModelScope.launch {
+            archiveAccess.withLock {
+                val rootUri = uiState.rootUri ?: return@withLock
+                try {
+                    val archive = readArchive(rootUri)
+                    if (rootUri == uiState.rootUri) uiState = uiState.withArchive(archive)
+                    hasMissedReload = false
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.w(TAG, "Could not reload the archive", error)
+                    hasMissedReload = true
+                }
             }
         }
     }
@@ -418,7 +448,8 @@ class ArchiveViewModel(
 
     /** Clears the message before it waits, or it would erase the one of the operation it waits for. */
     private suspend fun withArchiveAccess(block: suspend () -> Unit) {
-        uiState = uiState.copy(message = null)
+        // Busy already while waiting, or the user would tap again: a quiet reload does not show.
+        uiState = uiState.copy(message = null, isLoading = true)
         archiveAccess.withLock {
             uiState = uiState.copy(isLoading = true)
             block()
@@ -500,13 +531,14 @@ class ArchiveViewModel(
      * Call it before `uiState.copy(...)`, not inside, or what changes meanwhile is overwritten.
      */
     private suspend fun readArchive(rootUri: Uri): LoadedArchive {
+        val knownBefore = repository.knownDocumentIds(rootUri)
         val folders = repository.listFolders(rootUri)
         val rootName = repository.rootName(rootUri)
         val listings = folders.entries.map { folder -> repository.listDocuments(rootUri, folder) }
         val documents = listings.flatMap { it.entries }.sortedByDescending(ArchiveDocument::lastModified)
         // While the storage provider is still loading, a missing document need not be deleted.
         if (folders.isComplete && listings.all { it.isComplete }) {
-            repository.reconcileArchive(rootUri, documents.map { it.uri.toString() }.toSet())
+            repository.reconcileArchive(rootUri, documents.map { it.uri.toString() }.toSet(), knownBefore)
         }
         return LoadedArchive(rootName, folders, documents)
     }

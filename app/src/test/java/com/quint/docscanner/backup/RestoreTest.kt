@@ -1,0 +1,540 @@
+package com.quint.docscanner.backup
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.quint.docscanner.acceptance.SampleArchive
+import com.quint.docscanner.acceptance.SampleArchiveProvider
+import com.quint.docscanner.acceptance.SampleBackupLocation
+import com.quint.docscanner.acceptance.SampleStorage
+import com.quint.docscanner.acceptance.forgetProcessSingletons
+import com.quint.docscanner.data.ArchiveDatabase
+import com.quint.docscanner.data.ArchiveDocument
+import com.quint.docscanner.data.ArchiveException
+import com.quint.docscanner.data.ArchiveFolder
+import com.quint.docscanner.data.ArchiveRepository
+import com.quint.docscanner.data.DocumentDetails
+import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.data.hasLastingAccess
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** Restores the backup of one phone into the archive of a new one, which has an address and database of its own. */
+@RunWith(AndroidJUnit4::class)
+class RestoreTest {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private lateinit var location: SampleBackupLocation
+    private lateinit var repository: ArchiveRepository
+    private lateinit var backup: ArchiveBackup
+    private lateinit var newStorage: SampleStorage
+    private lateinit var newArchive: Uri
+    private lateinit var oldData: BackupData
+
+    /** The old phone backs up its archive, with one document in the trash. Then a new phone starts. */
+    @Before
+    fun moveToANewPhone() = runBlocking {
+        forgetProcessSingletons()
+        repository = ArchiveRepository(app)
+        backup = ArchiveBackup(app, IdleScheduler, PATIENCE)
+        val archive = SampleArchive(temporaryFolder.root)
+        location = SampleBackupLocation(temporaryFolder.root)
+        select(archive.uri)
+        repository.updateDocumentDetails(
+            archive.uri, document("Insurance", "Car policy", archive.uri), DETAILS
+        )
+        repository.createFolder(archive.uri, "Empty")
+        repository.updateFolderColor(archive.uri, ArchiveFolder("Empty"), FolderColor.RED)
+        val scan = temporaryFolder.newFile().apply { writeText("%PDF Deleted") }
+        repository.savePdf(Uri.fromFile(scan), archive.uri, ArchiveFolder("Insurance"), "Deleted", DocumentDetails())
+        backup.chooseLocation(location.uri)
+        assertTrue(run())
+        repository.deleteDocument(archive.uri, ArchiveFolder("Insurance"), document("Insurance", "Deleted", archive.uri))
+        assertTrue(run())
+        oldData = location.data()
+        assertEquals(1, oldData.trash.size)
+
+        withContext(Dispatchers.IO) { ArchiveDatabase.getInstance(app).clearAllTables() }
+        File(app.noBackupFilesDir, "backup-phone-id").delete()
+        newStorage = SampleStorage(temporaryFolder.newFolder("New phone"))
+        SampleArchiveProvider.start(AUTHORITY, newStorage)
+        newArchive = DocumentsContract.buildTreeDocumentUri(AUTHORITY, SampleArchiveProvider.ROOT_ID)
+        select(newArchive)
+    }
+
+    @Test
+    fun everythingButTheTrash_comesBackWithItsDetails() = runBlocking {
+        startRestore()
+        assertTrue(status().isRestoring)
+        assertTrue(run())
+
+        assertFalse(status().isRestoring)
+        assertEquals(emptyList<String>(), status().missingDocuments)
+        assertEquals(FILES, newFiles())
+        FILES.forEach { assertArrayEquals(location.file(it).readBytes(), newFile(it).readBytes()) }
+        assertEquals(
+            oldData.folders.map { it.name to it.color },
+            repository.listFolders(newArchive).entries.map { it.name to it.color }
+        )
+        assertTrue(oldData.folders.any { it.name == "Empty" })
+        val policy = document("Insurance", "Car policy")
+        assertEquals(DETAILS, DocumentDetails(policy.documentDate, policy.kind, policy.sender))
+        val old = oldData.documents.single { it.name == "Car policy.pdf" }
+        assertEquals(old.addedAt, policy.createdAt)
+        assertEquals(old.updatedAt, policy.updatedAt)
+    }
+
+    @Test
+    fun afterwards_thisPhoneContinuesTheBackupWithoutSendingItAgain() = runBlocking {
+        val copies = location.files()
+        location.storage.writes = 0
+        restore()
+
+        assertEquals(copies, location.files())
+        // Only the data file.
+        assertEquals(1, location.storage.writes)
+        assertEquals(emptySet<OutstandingChange>(), status().outstanding)
+        val data = location.data()
+        assertFalse(data.backupId == oldData.backupId)
+        assertEquals(oldData.documents.map { it.path }.toSet(), data.documents.map { it.path }.toSet())
+        assertEquals(oldData.trash.map { it.path to it.trashedAt }, data.trash.map { it.path to it.trashedAt })
+
+        saveScan("Letter")
+        repository.deleteDocument(newArchive, ArchiveFolder("Insurance"), document("Insurance", "Car policy"))
+        assertTrue(run())
+        assertEquals(
+            copies - "Insurance/Car policy.pdf" + "Insurance/Letter.pdf" + "docscanner-trash/Car policy.pdf",
+            location.files()
+        )
+        // The old phone's trash is still emptied.
+        assertTrue(BackupRunner(app, PATIENCE) { System.currentTimeMillis() + 31 * DAY }.run())
+        assertTrue(location.files().none { it.startsWith(TrashedDocument.FOLDER) })
+    }
+
+    @Test
+    fun aDocumentOnThePhone_isNeverOverwritten() = runBlocking {
+        saveScan("Car policy")
+        val own = newFile("Insurance/Car policy.pdf").readBytes()
+        repository.updateFolderColor(newArchive, ArchiveFolder("Insurance"), FolderColor.GREEN)
+        restore()
+
+        assertArrayEquals(own, newFile("Insurance/Car policy.pdf").readBytes())
+        assertEquals(FILES + "Insurance/Car policy (2).pdf", newFiles())
+        assertEquals("Police", document("Insurance", "Car policy (2)").kind)
+        assertNull(document("Insurance", "Car policy").kind)
+        assertEquals(FolderColor.GREEN, repository.listFolders(newArchive).entries.first { it.name == "Insurance" }.color)
+        // Both are in the backup, each with its own content.
+        assertEquals(6, location.data().documents.size)
+        location.data().documents.forEach {
+            assertArrayEquals(newFile("${it.folder}/${it.name}").readBytes(), location.file(it.path).readBytes())
+        }
+    }
+
+    /** As after the app was installed again: the PDFs are still there, their details are lost. */
+    @Test
+    fun aDocumentThatIsStillOnThePhone_getsItsDetailsBackAndNoSecondPdf() = runBlocking {
+        oldData.documents.forEach { location.file(it.path).copyTo(newFile(it.path)) }
+        assertNull(document("Insurance", "Car policy").kind)
+        repository.updateDocumentDetails(
+            newArchive, document("Insurance", "Car policy"), DocumentDetails(sender = "Entered here")
+        )
+        restore()
+
+        assertEquals(FILES, newFiles())
+        val policy = document("Insurance", "Car policy")
+        assertEquals(DETAILS.copy(sender = "Entered here"), DocumentDetails(policy.documentDate, policy.kind, policy.sender))
+    }
+
+    @Test
+    fun aMissingPdf_isNamedAndDoesNotHoldUpTheOthers() = runBlocking {
+        location.file("Insurance/Car policy.pdf").delete()
+        restore()
+
+        assertEquals(FILES - "Insurance/Car policy.pdf", newFiles())
+        assertEquals(listOf("Insurance/Car policy.pdf"), status().missingDocuments)
+        assertFalse(status().isRestoring)
+        backup.forgetMissingDocuments()
+        assertEquals(emptyList<String>(), status().missingDocuments)
+    }
+
+    @Test
+    fun aRestoreThatIsAbandoned_leavesTheBackupAsItWasAndCanBeStartedAgain() = runBlocking {
+        val before = location.file(BackupData.FILE_NAME).readText()
+        startRestore()
+        // The third PDF is the last one that arrives.
+        newStorage.writesLeft = 3
+        assertFalse(run())
+        assertTrue(status().isRestoring)
+        backup.removeLocation()
+        assertEquals(before, location.file(BackupData.FILE_NAME).readText())
+
+        newStorage.writesLeft = null
+        newStorage.isUnreachable = false
+        restore()
+        assertEquals(FILES, newFiles())
+        assertEquals(oldData.documents.map { it.path }.toSet(), location.data().documents.map { it.path }.toSet())
+    }
+
+    @Test
+    fun anUnreachableLocation_isNamedAndTheRestoreContinuesLater() = runBlocking {
+        startRestore()
+        location.storage.isUnreachable = true
+        assertFalse(run())
+        assertTrue(status().problem in setOf(BackupProblem.NOT_REACHABLE, BackupProblem.DATA_NOT_READABLE))
+        location.storage.isUnreachable = false
+
+        // Granting the access again does not ask once more.
+        assertNull(backup.chooseLocation(location.uri))
+        assertTrue(status().isRestoring)
+        assertTrue(run())
+        assertEquals(FILES, newFiles())
+    }
+
+    @Test
+    fun aFullPhone_isNamedAndTheBackupStays() = runBlocking {
+        startRestore()
+        newStorage.losesWrites = true
+        assertFalse(run())
+        assertEquals(BackupProblem.RESTORE_FAILED, status().problem)
+        assertEquals(oldData, location.data())
+        assertEquals(emptySet<String>(), newFiles())
+    }
+
+    @Test
+    fun ifTheDataFileIsGone_nothingIsTakenForAnEmptyBackup() = runBlocking {
+        startRestore()
+        val data = location.file(BackupData.FILE_NAME)
+        val text = data.readText()
+        data.delete()
+        assertFalse(run())
+        assertEquals(BackupProblem.DATA_NOT_READABLE, status().problem)
+        assertFalse(data.exists())
+
+        data.writeText(text)
+        assertTrue(run())
+        assertEquals(FILES, newFiles())
+    }
+
+    /** A load deletes the details of documents that it has not listed. */
+    @Test
+    fun aDocumentRestoredWhileTheAppLoadsTheArchive_keepsItsDetails() = runBlocking {
+        val knownBefore = repository.knownDocumentIds(newArchive)
+        val listed = emptySet<String>()
+        restore()
+        repository.reconcileArchive(newArchive, listed, knownBefore)
+
+        assertEquals("Police", document("Insurance", "Car policy").kind)
+        assertTrue(run())
+        assertTrue(location.file("Insurance/Car policy.pdf").exists())
+    }
+
+    @Test
+    fun detailsEditedFromAnOldList_doNotEraseRestoredOnes() = runBlocking {
+        oldData.documents.forEach { location.file(it.path).copyTo(newFile(it.path)) }
+        val shownBefore = document("Insurance", "Car policy")
+        restore()
+        repository.updateDocumentDetails(newArchive, shownBefore, DocumentDetails(sender = "Entered here"))
+
+        val policy = document("Insurance", "Car policy")
+        assertEquals(DETAILS.copy(sender = "Entered here"), DocumentDetails(policy.documentDate, policy.kind, policy.sender))
+    }
+
+    @Test
+    fun aFolderMadeOutsideTheApp_getsItsColour() = runBlocking {
+        newFile("Taxes").mkdirs()
+        restore()
+        assertEquals(FolderColor.RED, repository.listFolders(newArchive).entries.first { it.name == "Taxes" }.color)
+    }
+
+    @Test
+    fun aFileWithTheNameOfAFolder_staysAndTheFolderIsMadeOnce() = runBlocking {
+        newFile("Taxes").writeText("mine")
+        restore()
+        assertEquals("mine", newFile("Taxes").readText())
+        assertEquals(
+            FILES.map { it.replace("Taxes/", "Taxes (2)/") }.toSet() + "Taxes", newFiles()
+        )
+    }
+
+    @Test
+    fun twoEqualPdfsThatAreStillThere_doNotBecomeThree() = runBlocking {
+        val policy = location.file("Insurance/Car policy.pdf")
+        policy.copyTo(location.file("Insurance/Car policy (2).pdf"))
+        val entry = oldData.documents.single { it.name == "Car policy.pdf" }
+        writeOldData(
+            oldData.copy(
+                documents = oldData.documents +
+                    entry.copy(id = 99, name = "Car policy (2).pdf", path = "Insurance/Car policy (2).pdf")
+            )
+        )
+        val files = FILES + "Insurance/Car policy (2).pdf"
+        files.forEach { location.file(it).copyTo(newFile(it)) }
+        // The numbered one comes first.
+        newStorage.listsAscending = true
+        backup.restore(backup.chooseLocation(location.uri)!!)
+        assertTrue(run())
+        assertEquals(files, newFiles())
+    }
+
+    /** The first archive of this phone backs up to the same folder. */
+    @Test
+    fun anAbandonedRestore_leavesTheBackupOfAnotherArchiveOnThisPhoneAlone() = runBlocking {
+        restore()
+        val files = location.files()
+        val paths = location.data().documents.map { it.path }.toSet()
+        val trash = location.data().trash
+        val second = secondArchive()
+        select(second)
+        backup.restore(backup.chooseLocation(location.uri)!!)
+        // One PDF arrives.
+        secondStorage.writesLeft = 1
+        assertFalse(run())
+        secondStorage.writesLeft = null
+        secondStorage.isUnreachable = false
+
+        select(newArchive)
+        assertTrue(run())
+        assertEquals(files, location.files())
+        assertEquals(paths, location.data().documents.map { it.path }.toSet())
+        assertEquals(trash, location.data().trash)
+
+        // The second archive has not taken the first one's copies for restored documents.
+        select(second)
+        assertTrue(status().isRestoring)
+        assertTrue(run())
+        assertEquals(FILES, secondStorage.directory.pdfs())
+        // From now on the folder is its own.
+        select(newArchive)
+        assertFalse(run())
+        assertEquals(BackupProblem.OTHER_BACKUP, status().problem)
+        // The first archive can get the folder back.
+        backup.restore(backup.chooseLocation(location.uri)!!)
+        assertTrue(run())
+        assertEquals(files, location.files())
+        assertEquals(FILES, newFiles())
+    }
+
+    @Test
+    fun whatTheOldPhoneBacksUpMeanwhile_isRestoredToo() = runBlocking {
+        startRestore()
+        val entry = oldData.documents.first()
+        newStorage.onWrite = {
+            newStorage.onWrite = {}
+            location.file("Insurance/Late.pdf").writeText("%PDF late")
+            writeOldData(
+                oldData.copy(
+                    documents = oldData.documents +
+                        entry.copy(id = 99, folder = "Insurance", name = "Late.pdf", path = "Insurance/Late.pdf", size = 9)
+                )
+            )
+        }
+        assertTrue(run())
+        assertEquals(FILES + "Insurance/Late.pdf", newFiles())
+        assertEquals(newFiles(), location.data().documents.map { it.path }.toSet())
+    }
+
+    @Test
+    fun choosingTheFolderAgainWithoutItsDataFile_doesNotEndTheRestore() = runBlocking {
+        startRestore()
+        val data = location.file(BackupData.FILE_NAME)
+        val text = data.readText()
+        data.delete()
+        assertTrue(runCatching { backup.chooseLocation(location.uri) }.exceptionOrNull() is ArchiveException)
+        assertFalse(data.exists())
+        assertTrue(status().isRestoring)
+
+        data.writeText(text)
+        assertTrue(run())
+        assertEquals(FILES, newFiles())
+    }
+
+    @Test
+    fun acceptingABackupThatHasJustGone_setsNothingUpAndGivesTheAccessBack() = runBlocking {
+        val offered = backup.chooseLocation(location.uri)!!
+        location.file(BackupData.FILE_NAME).delete()
+
+        assertTrue(runCatching { backup.restore(offered) }.exceptionOrNull() is ArchiveException)
+
+        assertFalse(location.file(BackupData.FILE_NAME).exists())
+        assertNull(backup.status.first())
+        assertFalse(app.contentResolver.hasLastingAccess(location.uri))
+    }
+
+    @Test
+    fun anOffer_isOnlyForTheArchiveItWasMadeFor() = runBlocking {
+        val offered = backup.chooseLocation(location.uri)!!
+        select(secondArchive())
+
+        assertTrue(runCatching { backup.restore(offered) }.exceptionOrNull() is ArchiveException)
+
+        assertNull(backup.status.first())
+        assertEquals(oldData, location.data())
+    }
+
+    /** Android stops a run only at its next step, so the old one may still be working. */
+    @Test
+    fun aNewRestore_beginsOnlyWhenTheRunBeforeHasEnded() = runBlocking {
+        startRestore()
+        val isWriting = CountDownLatch(1)
+        val gate = CountDownLatch(1)
+        newStorage.onWrite = {
+            isWriting.countDown()
+            gate.await(30, TimeUnit.SECONDS)
+        }
+        val oldRun = async(Dispatchers.IO) { run() }
+        withContext(Dispatchers.IO) { isWriting.await(30, TimeUnit.SECONDS) }
+        val offered = OtherBackup(location.uri, 5, newArchive)
+        backup.removeLocation()
+        app.contentResolver.takePersistableUriPermission(location.uri, ACCESS)
+        val restart = async(Dispatchers.IO) { backup.restore(offered) }
+        delay(500)
+        assertFalse(restart.isCompleted)
+
+        newStorage.onWrite = {}
+        gate.countDown()
+        oldRun.await()
+        restart.await()
+        assertEquals(oldData, location.data())
+        assertTrue(run())
+        assertEquals(FILES, newFiles())
+        assertEquals(FILES, location.data().documents.map { it.path }.toSet())
+    }
+
+    private fun writeOldData(data: BackupData) =
+        location.file(BackupData.FILE_NAME).writeText(data.toJson(Instant.EPOCH))
+
+    private lateinit var secondStorage: SampleStorage
+
+    private fun secondArchive(): Uri {
+        secondStorage = SampleStorage(temporaryFolder.newFolder("Second archive"))
+        SampleArchiveProvider.start("$AUTHORITY.second", secondStorage)
+        return DocumentsContract.buildTreeDocumentUri("$AUTHORITY.second", SampleArchiveProvider.ROOT_ID)
+    }
+
+    /** Each access to either storage fails once, or loses its answer, or fails several times in a row. */
+    @Test
+    fun anInterruptionAtAnyAccess_losesAndDoublesNothing() = runBlocking {
+        val backupBefore = File(temporaryFolder.root, "before").also { location.directory.copyRecursively(it) }
+        var rounds = 0
+        for (storage in listOf(location.storage, newStorage)) for (losesOnlyAnswers in listOf(false, true)) {
+            for (length in listOf(1, 4)) {
+                var failing = 1
+                do {
+                    rounds++
+                    backup.removeLocation()
+                    location.directory.listFiles()!!.forEach { it.deleteRecursively() }
+                    backupBefore.copyRecursively(location.directory)
+                    newStorage.directory.listFiles()!!.forEach { it.deleteRecursively() }
+                    repository.reconcileArchive(newArchive, emptySet(), repository.knownDocumentIds(newArchive))
+                    startRestore()
+                    var access = 0
+                    storage.losesOnlyAnswers = losesOnlyAnswers
+                    storage.fails = { ++access in failing until failing + length }
+
+                    val case = "access $failing, $length failures, only answers: $losesOnlyAnswers, " +
+                        "phone: ${storage === newStorage}"
+                    var runs = 0
+                    while (!run()) assertTrue("$case: ${status()}", ++runs < 6)
+                    storage.fails = { false }
+                    assertTrue(case, run())
+
+                    assertEquals(case, FILES, newFiles())
+                    assertEquals(case, emptyList<String>(), status().missingDocuments)
+                    assertEquals(case, "Police", document("Insurance", "Car policy").kind)
+                    val data = location.data()
+                    assertEquals(case, FILES, data.documents.map { it.path }.toSet())
+                    assertEquals(case, oldData.trash.map { it.path }, data.trash.map { it.path })
+                    assertEquals(case, FILES + oldData.trash.map { it.path }, location.files())
+                    val wasReached = access >= failing
+                    failing++
+                } while (wasReached)
+            }
+        }
+        assertTrue("Only $rounds rounds", rounds > 60)
+    }
+
+    private suspend fun startRestore() {
+        val offered = backup.chooseLocation(location.uri)!!
+        assertEquals(OtherBackup(location.uri, 5, newArchive), offered)
+        backup.restore(offered)
+    }
+
+    private suspend fun restore() {
+        startRestore()
+        assertTrue("${status()}", run())
+    }
+
+    private suspend fun run() = BackupRunner(app, PATIENCE).run()
+
+    private suspend fun status() = backup.status.first()!!
+
+    private suspend fun select(uri: Uri) {
+        app.contentResolver.takePersistableUriPermission(uri, ACCESS)
+        repository.selectArchiveRoot(uri)
+    }
+
+    private suspend fun document(folder: String, title: String, archive: Uri = newArchive): ArchiveDocument =
+        repository.listDocuments(archive, ArchiveFolder(folder)).entries.single { it.name == "$title.pdf" }
+
+    private suspend fun saveScan(name: String) {
+        val scan = temporaryFolder.newFile().apply { writeText("%PDF $name") }
+        repository.createFolder(newArchive, "Insurance")
+        repository.savePdf(Uri.fromFile(scan), newArchive, ArchiveFolder("Insurance"), name, DocumentDetails())
+    }
+
+    private fun newFile(path: String) = File(newStorage.directory, path)
+
+    private fun newFiles(): Set<String> = newStorage.directory.pdfs()
+
+    private fun File.pdfs(): Set<String> =
+        walkTopDown().filter { it.isFile }.map { it.relativeTo(this).invariantSeparatorsPath }.toSet()
+
+    private object IdleScheduler : BackupScheduler {
+        override val activity: Flow<BackupActivity?> = flowOf(null)
+        override suspend fun schedule(allowsMobileData: Boolean) = Unit
+        override suspend fun retry(allowsMobileData: Boolean) = Unit
+        override suspend fun restart(allowsMobileData: Boolean) = Unit
+        override fun cancel() = Unit
+    }
+
+    private companion object {
+        const val AUTHORITY = "com.quint.docscanner.newphone"
+        const val PATIENCE = 1_000L
+        const val DAY = 24 * 60 * 60 * 1_000L
+        const val ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        val DETAILS = DocumentDetails(LocalDate.of(2026, 3, 1), "Police", "Musterversicherung")
+        val FILES = setOf(
+            "Insurance/Car policy.pdf",
+            "Insurance/Home contents.pdf",
+            "Medical/Vaccination record.pdf",
+            "Taxes/Tax return 2024.pdf",
+            "Taxes/Assessment with a deliberately long name to check wrapping.pdf"
+        )
+    }
+}

@@ -836,6 +836,6 @@ class ArchiveWalkthroughTest {
 
         val activity = app.compose.activity
         val installed = activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
-        app.compose.onNodeWithText("Version $installed").assertIsDisplayed()
+        app.compose.onNodeWithText("Version $installed").performScrollTo().assertIsDisplayed()
     }
 }

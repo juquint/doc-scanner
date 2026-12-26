@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.quint.docscanner.acceptance.option
+import com.quint.docscanner.backup.OtherBackup
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.DocumentDetails
@@ -1086,6 +1087,22 @@ class ArchiveScreenTest {
         )
     )
 
+    @Test
+    fun anotherPhonesBackup_isOfferedOutsideTheSettingsToo() {
+        val uri = Uri.parse("content://nas/tree/backup")
+        composeRule.setContent {
+            DocScannerTheme {
+                TestArchiveScreen(
+                    state = populatedState(),
+                    backup = BackupUiState(otherBackup = OtherBackup(uri, 5, Uri.parse("content://archive/root")))
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Restore this backup?").assertExists()
+        composeRule.onNodeWithText("Documents in the backup: 5").assertExists()
+    }
+
     private fun populatedState() = ArchiveUiState(
         rootUri = Uri.parse("content://archive/root"),
         rootName = "My archive",
@@ -1098,6 +1115,7 @@ class ArchiveScreenTest {
 @androidx.compose.runtime.Composable
 private fun TestArchiveScreen(
     state: ArchiveUiState,
+    backup: BackupUiState = BackupUiState(),
     onBeginRename: (ArchiveDocument) -> Unit = {},
     onBeginEditDetails: (ArchiveDocument) -> Unit = {},
     onUpdateFolderColor: (ArchiveFolder, FolderColor) -> Unit = { _, _ -> },
@@ -1158,8 +1176,8 @@ private fun TestArchiveScreen(
         appearance = Appearance.SYSTEM,
         onAppearanceChange = {},
         onDeleteLearnedSender = {},
-        backup = BackupUiState(),
-        backupActions = BackupActions({}, {}, {}, {}),
+        backup = backup,
+        backupActions = BackupActions({}, {}, {}, {}, {}, {}, {}),
         onMessageShown = { screenState = screenState.copy(message = null) }
     )
 }

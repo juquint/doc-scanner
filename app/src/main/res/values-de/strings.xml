@@ -11,9 +11,11 @@
     <string name="scan">Scannen</string>
     <string name="setup_title">Richte dein Archiv ein</string>
     <string name="setup_text">Wähle ein Verzeichnis, das alle Ordner und PDFs des Archivs enthalten soll.</string>
+    <string name="setup_restore">Hast du schon ein Backup, wähle hier ein leeres Verzeichnis. Danach kannst du das Backup in den Einstellungen wiederherstellen.</string>
     <string name="setup_choose">Archivverzeichnis auswählen</string>
     <string name="reconnect_title">Verbinde dein Archiv neu</string>
     <string name="reconnect_text">Die App konnte das gewählte Verzeichnis nicht lesen. Wähle dasselbe Verzeichnis noch einmal aus. Deine Ordner und PDFs wurden nicht gelöscht.</string>
+    <string name="reconnect_restore">Auf einem neuen Handy ohne deine PDFs wähle stattdessen ein leeres Verzeichnis. Danach kannst du dein Backup in den Einstellungen wiederherstellen.</string>
     <string name="reconnect_choose">Archiv neu verbinden</string>
 
     <!-- Buttons used in several places -->
@@ -62,11 +64,23 @@
     <string name="backup_remove_text">Neue Dokumente werden dann nicht mehr gesichert. Die Kopien, die schon dort liegen, bleiben.</string>
     <string name="backup_stalled_title">Seit mindestens %1$s Tagen kein Backup</string>
     <string name="backup_stalled_action">Einstellungen öffnen</string>
+    <string name="backup_can_be_restored">Hast du schon ein Backup von einem anderen Handy, wähle seinen Ordner. Die App bietet dann an, es wiederherzustellen.</string>
+    <string name="backup_restore">Wiederherstellen</string>
+    <string name="backup_restore_now">Jetzt fortsetzen</string>
+    <string name="backup_restore_title">Dieses Backup wiederherstellen?</string>
+    <string name="backup_restore_text">In diesem Ordner liegt das Backup eines anderen Handys oder Archivs. Die App kann seine Dokumente in dieses Archiv holen. Was schon da ist, wird nicht überschrieben.</string>
+    <string name="backup_restore_documents">Dokumente im Backup: %1$s</string>
+    <string name="backup_restore_takes_over">Danach führt dieses Handy das Backup in diesem Ordner weiter. Das andere Handy kann dann nicht mehr dorthin sichern.</string>
+    <string name="backup_restore_unfinished">Das Backup ist noch nicht vollständig wiederhergestellt. Neue Dokumente werden erst danach gesichert.</string>
+    <string name="backup_restoring">Wiederherstellung läuft …</string>
+    <string name="backup_restoring_document">Wiederherstellung läuft: Dokument %1$s von %2$s</string>
+    <string name="backup_restore_missing">Diese Dokumente standen im Backup, aber ihre PDFs fehlten:</string>
+    <string name="backup_problem_restore_failed">Einige Dokumente konnten nicht wiederhergestellt werden. Vielleicht ist das Handy voll. Die App versucht es weiter.</string>
     <string name="backup_problem_detail">Technische Ursache: %1$s</string>
     <string name="backup_problem_not_reachable">Der Backup-Ort ist gerade nicht erreichbar. Die App versucht es weiter.</string>
     <string name="backup_problem_not_writable">Am Backup-Ort ließ sich nicht alles speichern. Vielleicht ist er voll. Die App versucht es weiter.</string>
     <string name="backup_problem_access_lost">Android erlaubt den Zugriff auf den Backup-Ort nicht mehr. Wähle denselben Ordner noch einmal aus.</string>
-    <string name="backup_problem_other_backup">Dieser Ordner enthält schon das Backup eines anderen Handys oder Archivs. Wähle einen anderen Ordner.</string>
+    <string name="backup_problem_other_backup">Dieser Ordner enthält schon das Backup eines anderen Handys oder Archivs. Wähle einen anderen Ordner, oder wähle ihn noch einmal, um dieses Backup wiederherzustellen.</string>
     <string name="backup_problem_data_not_readable">Die Datei docscanner-backup.json am Backup-Ort ist nicht lesbar. Vielleicht ist sie beschädigt oder stammt von einer neueren Version der App.</string>
     <string name="backup_problem_archive_unavailable">Das Archiv ist gerade nicht lesbar. Die App versucht es weiter.</string>
     <string name="backup_problem_trash_failed">Die Kopie eines gelöschten Dokuments ließ sich nicht in den Papierkorb verschieben. Vielleicht ist sie gerade an einem Computer geöffnet. Die App versucht es weiter.</string>
@@ -163,6 +177,7 @@
     <string name="document_deleted">Dokument gelöscht</string>
     <string name="details_updated">Dokumentdetails geändert</string>
     <string name="backup_location_set">Backup-Ort eingerichtet. Das Backup läuft im Hintergrund</string>
+    <string name="backup_restore_started">Wiederherstellung gestartet. Sie läuft im Hintergrund</string>
     <string name="backup_location_removed">Backup-Ort entfernt</string>
     <string name="scan_cancelled">Scan abgebrochen</string>
     <string name="scanner_opening">Scanner wird geöffnet …</string>
@@ -220,5 +235,6 @@
     <string name="cause_rename_original_kept">Der Speicheranbieter kann das ursprüngliche PDF weder umbenennen noch löschen. Es ist unverändert geblieben</string>
     <string name="cause_no_archive">Es ist kein Archiv ausgewählt</string>
     <string name="cause_backup_not_usable">Er ist gerade nicht erreichbar, oder die App kann dort nichts speichern</string>
+    <string name="cause_backup_archive_changed">Du hast inzwischen ein anderes Archiv gewählt. Wähle den Ordner noch einmal aus</string>
     <string name="cause_backup_overlaps_archive">Er ist das Archiv selbst oder liegt darin oder darum herum. Wähle einen eigenen Ordner</string>
 </resources>

@@ -49,7 +49,10 @@ class TrashCleanupWorker(context: Context, parameters: WorkerParameters) : Corou
 
 /** What Android is doing with the backup right now. */
 sealed interface BackupActivity {
-    /** [number] and [total] count the documents of this run. Both are 0 until the first one is sent. */
+    /**
+     * [number] and [total] count the documents that this run restores, and then those that it sends.
+     * Both are 0 before the first one of each.
+     */
     data class Running(val number: Int, val total: Int) : BackupActivity
 
     /**
