@@ -14,6 +14,8 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
 
+Every new issue gets its category, and a bug its likelihood, as described in `triage-labels.md`.
+
 ## Working on an issue
 
 Keep the issue in step with the work, without being asked:

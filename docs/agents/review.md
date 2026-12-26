@@ -16,7 +16,7 @@ The reviewer gives each finding one mark. "Realistic", "rare" and "severe" are d
 | Mark | Meaning | Outcome |
 |---|---|---|
 | **must fix** | a missed requirement, a breach of a documented rule, any bug the issue is about, or a realistic bug that the PR causes | fix it in this PR |
-| **own issue** | a realistic bug that is older than the PR, or a rare but severe one of any age | open an issue with `needs-triage`; the PR does not wait for it |
+| **own issue** | a realistic bug that is older than the PR, or a rare but severe one of any age | open an issue with `needs-triage`, `bug` and `realistic` or `rare`; the PR does not wait for it |
 | **rare** | a rare bug that is not severe | add a comment to #73, in the form described there |
 | **hint** | everything else, always including code smells | fix it, or leave it with the reason |
 
