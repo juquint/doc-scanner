@@ -4,6 +4,8 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+## 1.6.0 - 2026-12-26
+
 ### Neu
 
 - In den Einstellungen steht ganz unten „Was ist neu“. Dort kannst du nachlesen, was sich in jeder Version der App geändert hat. Nach einem Update weist dich die App über der Dokumentenliste einmal darauf hin
