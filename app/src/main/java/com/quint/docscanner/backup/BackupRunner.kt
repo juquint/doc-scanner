@@ -259,7 +259,8 @@ class BackupRunner(
                         } catch (error: Exception) {
                             // A read that hangs can fail long after the run was stopped, which then still counts.
                             currentCoroutineContext().ensureActive()
-                            // If the run is stopped during the checks that follow, the PDF does not take too long.
+                            // A run that is stopped during the checks that follow does not count, unless they
+                            // succeed and the second attempt begins.
                             currentTry = null
                             throw error
                         }

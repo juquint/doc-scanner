@@ -161,7 +161,10 @@ interface BackupDao {
     @Query("UPDATE unrestored_document SET turn = -1 WHERE copiesKey = :copiesKey AND path = :path")
     suspend fun putFirst(copiesKey: String, path: String)
 
-    /** A run that began with this document took too long. It fails when that has happened [limit] times. */
+    /**
+     * A run that began with this document was stopped while fetching it. The document counts as failed
+     * when that has happened [limit] times.
+     */
     @Query(
         "UPDATE unrestored_document SET stoppedRuns = stoppedRuns + 1, " +
             "state = CASE WHEN stoppedRuns + 1 >= :limit AND state != 'SKIPPED' THEN 'FAILED' ELSE state END " +

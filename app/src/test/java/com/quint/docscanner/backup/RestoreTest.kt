@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -631,7 +632,7 @@ class RestoreTest {
             }
             withContext(Dispatchers.IO) {
                 val stopped = async { runCatching { runner.run() } }
-                while (!storage.isListingWaiting) delay(10)
+                withTimeout(30_000) { while (!storage.isListingWaiting) delay(10) }
                 stopped.cancel()
                 storage.isUnreachable = true
                 storage.listingGate.countDown()

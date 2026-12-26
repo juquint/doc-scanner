@@ -126,7 +126,7 @@ data class UnrestoredDocumentEntity(
      * that ends the run in whatever way does not hold up the others. See also `BackupDao.putFirst`.
      */
     val turn: Long = 0,
-    /** How many runs that began with this document took too long, so that Android stopped them before it arrived. */
+    /** How many runs began with this document and took too long, so that Android stopped them while fetching it. */
     val stoppedRuns: Int = 0
 ) {
     fun isSameAs(other: UnrestoredDocumentEntity) =
@@ -138,7 +138,10 @@ enum class UnrestoredState {
     /** Not tried yet, or cut short, for example because the connection was lost. */
     UNDECIDED,
 
-    /** Fetching its PDF failed while the backup location and the archive answered, or runs that began with it took too long. */
+    /**
+     * Fetching its PDF failed while the backup location and the archive answered, or two runs that began
+     * with it were stopped while fetching it.
+     */
     FAILED,
 
     /** Its PDF is no longer in the backup location. This does not hold up the restore. */
