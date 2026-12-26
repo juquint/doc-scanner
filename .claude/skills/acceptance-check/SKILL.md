@@ -15,6 +15,7 @@ Write down each behaviour the issue asks for, plus the neighbouring behaviour th
 - gestures, the on-screen keyboard, speed, permissions surviving a restart
 - Android applying a chosen app language, and the match with its own settings
 - Android applying a chosen light or dark appearance, and the start window
+- a real update of the app, and the install and update times Android reports for it
 
 Done when every requirement in the issue is on the list.
 
@@ -28,6 +29,7 @@ Write the walkthrough as a test in `app/src/test/java/com/quint/docscanner/accep
 - `text(R.string.x)` returns a text in the app's current language
 - `deliverLanguageChange()` recreates the activity in the language the app has chosen, which Android would do itself
 - `deliverAppearanceChange()` does the same for light and dark, and `isScreenLight()` tells which one is on screen
+- `installNew("1.6.0")` and `installUpdate("1.6.0")` set the version and the install times Android would report; `restartApp()` then starts that version
 - `archive` gives access to the files on disk, so assert on them as well as on the screen
 
 Extend the sample archive in `SampleArchive` when a change needs other data. Its contents are always invented.

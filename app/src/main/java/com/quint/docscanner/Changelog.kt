@@ -19,8 +19,8 @@ fun readChangelog(context: Context): List<ChangelogVersion> =
     context.assets.open("CHANGELOG.md").bufferedReader().use { parseChangelog(it.readText()) }
 
 /**
- * The versions in the order of the file, without those that have no entries. Knows only the format that
- * `check_format` in `scripts/release.py` allows, and leaves out what does not fit, such as the introduction.
+ * The versions in the order of the file, without those that have no entries. Relies on the format that
+ * `check_format` in `scripts/release.py` enforces for every release and trial. The introduction is left out.
  */
 fun parseChangelog(text: String): List<ChangelogVersion> {
     val versions = mutableListOf<ChangelogVersion>()

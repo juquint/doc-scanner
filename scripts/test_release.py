@@ -68,6 +68,15 @@ class CheckFormatTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "line 3"):
             check_format("## Unreleased\n\n- A\n")
 
+    def test_refuses_a_heading_without_entries(self):
+        for wrong, line in (
+            ("## Unreleased\n\n### Neu\n\n### Behoben\n\n- A\n", 3),
+            ("## Unreleased\n\n### Neu\n\n- A\n\n### Behoben\n", 7),
+            ("## Unreleased\n\n## 1.0.0 - 2026-12-24\n", 3),
+        ):
+            with self.subTest(wrong), self.assertRaisesRegex(ValueError, f"line {line} "):
+                check_format(wrong)
+
     def test_a_release_checks_the_format(self):
         with self.assertRaisesRegex(ValueError, "line 6"):
             release_changelog("## Unreleased\n\n### Neu\n\n- A\nmore of A\n", "1.0.0", "2026-12-24")
@@ -88,6 +97,16 @@ class TrialTest(unittest.TestCase):
                 main()
             self.assertEqual("1.1.0\n", output.getvalue())
             self.assertEqual(changelog, path.read_text(encoding="utf-8"))
+
+    def test_refuses_a_changelog_the_app_cannot_show(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
+            pathlib.Path("CHANGELOG.md").write_text("## 1.0.0 - 2026-13-24\n\n### Neu\n\n- A\n", encoding="utf-8")
+            with (
+                mock.patch("sys.argv", ["release.py", "minor"]),
+                mock.patch("release.subprocess.run", return_value=mock.Mock(stdout="v1.0.0\n")),
+                self.assertRaisesRegex(SystemExit, "line 1 "),
+            ):
+                main()
 
 
 if __name__ == "__main__":

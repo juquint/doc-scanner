@@ -39,10 +39,13 @@ import androidx.compose.ui.unit.dp
 /** What has changed in each version. The entries are German whatever the app's language. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WhatsNewScreen(snackbarHostState: SnackbarHostState, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun WhatsNewScreen(
+    snackbarHostState: SnackbarHostState,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    versions: List<ChangelogVersion> = LocalContext.current.let { remember { readChangelog(it) } }
+) {
     BackHandler(onBack = onClose)
-    val context = LocalContext.current
-    val versions = remember { readChangelog(context) }
     Scaffold(
         modifier = modifier,
         topBar = {

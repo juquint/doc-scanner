@@ -4,23 +4,27 @@ import android.content.Context
 import androidx.core.content.edit
 
 /** The installed version of the app, and whether the user has seen what it changed. */
-class InstalledVersion(private val context: Context) {
+class InstalledVersion(context: Context) {
     private val installed = context.packageManager.getPackageInfo(context.packageName, 0)
-    private val preferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val preferences = settingsPreferences(context)
 
     val name: String = installed.versionName.orEmpty()
 
-    /** Whether the app has been updated to this version and the user has not yet seen what is new. */
+    /**
+     * Whether the app has been updated to this version and the user has not yet seen what is new. Until its
+     * first update, the app counts every version as seen and stores that, so that the update is noticed.
+     */
     fun isUnseenUpdate(): Boolean {
         // Debug builds all have the same name, so an update cannot be told from the version before.
         if (name == DEBUG_VERSION) return false
-        val seen = preferences.getString(KEY, null)
-        // Nothing is stored on a new installation, nor on the update that brings this feature.
-        if (seen == null && installed.lastUpdateTime == installed.firstInstallTime) {
+        // Whatever is stored, because a new phone receives the settings of the old one. For a user added
+        // later, the first installation can be after the last update.
+        if (installed.lastUpdateTime <= installed.firstInstallTime) {
             markSeen()
             return false
         }
-        return seen != name
+        // Nothing is stored yet on the update that brings this feature.
+        return preferences.getString(KEY, null) != name
     }
 
     fun markSeen() = preferences.edit { putString(KEY, name) }

@@ -68,7 +68,7 @@ jobs:
           BUMP: ${{ inputs.bump }}
           TRIAL: ${{ inputs.trial }}
         run: |
-          # A trial needs no changelog entries, so it gets only the version.
+          # A trial needs no changelog entries, so it gets only the version. The format is checked all the same.
           NOTES=(--notes "$RUNNER_TEMP/notes.md")
           SUFFIX=
           if [ "$TRIAL" = true ]; then NOTES=(); SUFFIX=-trial; fi

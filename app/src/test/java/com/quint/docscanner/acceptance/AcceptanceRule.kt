@@ -211,6 +211,9 @@ class AcceptanceRule : TestRule {
     /** The same after an update. Like Android, it ends the app, so the next step is to start it. */
     fun installUpdate(version: String) = install(version, updatedAt = INSTALLED_AT + 1)
 
+    /** The same for a user or work profile added later. Android keeps the time of the update for all of them together. */
+    fun installForAnotherUser(version: String) = install(version, updatedAt = INSTALLED_AT - 1)
+
     private fun install(version: String, updatedAt: Long) {
         val context = RuntimeEnvironment.getApplication()
         shadowOf(context.packageManager).getInternalMutablePackageInfo(context.packageName).apply {

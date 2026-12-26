@@ -134,6 +134,7 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     private lateinit var archiveViewModel: ArchiveViewModel
     private lateinit var backupViewModel: BackupViewModel
+    private lateinit var installedVersion: InstalledVersion
     private var isScannerOpening by mutableStateOf(false)
     private var language by mutableStateOf(AppLanguage.SYSTEM)
     private var appearance by mutableStateOf(Appearance.SYSTEM)
@@ -210,8 +211,7 @@ class MainActivity : ComponentActivity() {
         appearance = Appearance.current(this)
         // On a new phone the choice has been transferred, but Android does not know it yet.
         appearance.handToAndroid(this)
-        val installedVersion = InstalledVersion(applicationContext)
-        isUpdateUnseen = installedVersion.isUnseenUpdate()
+        installedVersion = InstalledVersion(applicationContext)
         enableEdgeToEdge()
         val backupActions = BackupActions(
             onChooseLocation = { backupLocationLauncher.launch(null) },
@@ -285,6 +285,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // It may have been changed in the Android settings meanwhile.
         language = AppLanguage.current(this)
+        // The notice may have been closed in another window of the app.
+        isUpdateUnseen = installedVersion.isUnseenUpdate()
     }
 
     private fun startScan() {

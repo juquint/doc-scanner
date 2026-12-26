@@ -9,8 +9,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.lifecycle.Lifecycle
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.quint.docscanner.InstalledVersion
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,7 +42,7 @@ class WhatsNewWalkthroughTest {
         app.compose.onNodeWithText("What's new").assertIsDisplayed()
         app.screenshot("whats-new-row")
         app.compose.onNodeWithText("What's new").performClick()
-        app.compose.onNodeWithText("Not released yet").assertIsDisplayed()
+        app.compose.onNodeWithText("These entries are only available in German.").assertIsDisplayed()
         Espresso.pressBack()
         app.compose.onNodeWithText("Settings").assertIsDisplayed()
     }
@@ -119,6 +121,40 @@ class WhatsNewWalkthroughTest {
         app.installUpdate("1.7.0")
         app.restartApp()
         card("1.7.0").assertIsDisplayed()
+    }
+
+    @Test
+    fun aNewPhoneWithTransferredSettings_showsNoCard() {
+        app.openSampleArchive()
+        app.installUpdate("1.6.0")
+        app.restartApp()
+        clickIcon("Dismiss")
+
+        // The settings came along from the old phone, but here the app is installed for the first time.
+        app.installNew("1.7.0")
+        app.restartApp()
+        assertNoCard()
+    }
+
+    @Test
+    fun theAppAddedForAnotherUser_countsAsNew() {
+        app.openSampleArchive()
+        app.installForAnotherUser("1.6.0")
+        app.restartApp()
+        assertNoCard()
+    }
+
+    @Test
+    fun aCardClosedInAnotherWindowOfTheApp_isGoneOnReturn() {
+        app.openSampleArchive()
+        app.installUpdate("1.6.0")
+        app.restartApp()
+        card("1.6.0").assertIsDisplayed()
+
+        app.compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        InstalledVersion(app.compose.activity).markSeen()
+        app.compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        assertNoCard()
     }
 
     @Test
