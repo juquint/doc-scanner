@@ -244,10 +244,8 @@ class ArchiveRepository(
         document: ArchiveDocument,
         details: DocumentDetails
     ) = withContext(Dispatchers.IO) {
-        val existing = metadataDao.findByUri(rootUri.toString(), document.uri.toString())
-            ?: throw ArchiveException(R.string.cause_metadata_missing)
         // What the user has left alone may have been restored from a backup since they saw it.
-        metadataDao.update(
+        metadataDao.change(rootUri.toString(), document.uri.toString()) { existing ->
             existing.copy(
                 documentDateEpochDay =
                     if (details.date == document.documentDate) existing.documentDateEpochDay else details.date?.toEpochDay(),
@@ -255,7 +253,8 @@ class ArchiveRepository(
                 sender = if (details.sender == document.sender) existing.sender else details.sender,
                 updatedAt = currentTimeMillis()
             )
-        )
+        } ?: throw ArchiveException(R.string.cause_metadata_missing)
+        Unit
     }
 
     override suspend fun knownDocumentIds(rootUri: Uri): Set<Long> = withContext(Dispatchers.IO) {
@@ -493,18 +492,15 @@ class ArchiveRepository(
         folderName: String,
         fileLastModifiedAt: Long?
     ): DocumentMetadataEntity {
-        val existing = metadataDao.findByUri(archiveUri, documentUri)
-        if (existing != null) {
+        metadataDao.change(archiveUri, documentUri) { existing ->
             val detailsChanged = existing.name != name || existing.folderName != folderName
-            val refreshed = existing.copy(
+            existing.copy(
                 name = name,
                 folderName = folderName,
                 updatedAt = if (detailsChanged) currentTimeMillis() else existing.updatedAt,
                 fileLastModifiedAt = fileLastModifiedAt
             )
-            if (refreshed != existing) metadataDao.update(refreshed)
-            return refreshed
-        }
+        }?.let { return it }
 
         val initialTimestamp = fileLastModifiedAt ?: currentTimeMillis()
         val inserted = DocumentMetadataEntity(

@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -37,6 +38,22 @@ interface DocumentMetadataDao {
 
     @Update
     suspend fun update(entity: DocumentMetadataEntity)
+
+    /**
+     * Changes the stored row, which a restore may have changed since the caller last read it. Returns
+     * the new one, or null if there is none.
+     */
+    @Transaction
+    suspend fun change(
+        archiveUri: String,
+        documentUri: String,
+        change: (DocumentMetadataEntity) -> DocumentMetadataEntity
+    ): DocumentMetadataEntity? {
+        val existing = findByUri(archiveUri, documentUri) ?: return null
+        val changed = change(existing)
+        if (changed != existing) update(changed)
+        return changed
+    }
 
     /** For a document whose URI may be new. Another row with it is left over, as in [insertReplacing]. */
     @Update(onConflict = OnConflictStrategy.REPLACE)

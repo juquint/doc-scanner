@@ -89,12 +89,19 @@ class BackupViewModel(
         }
     }
 
-    fun chooseLocation(uri: Uri) = chooseLocation(uri, restores = false)
+    fun chooseLocation(uri: Uri) = check {
+        val otherBackup = backup.chooseLocation(uri)
+        uiState = uiState.copy(otherBackup = otherBackup)
+        if (otherBackup == null) showMessage(UiText(R.string.backup_location_set))
+    }
 
     fun restoreOtherBackup() {
-        val uri = uiState.otherBackup?.uri ?: return
+        val otherBackup = uiState.otherBackup ?: return
         uiState = uiState.copy(otherBackup = null)
-        chooseLocation(uri, restores = true)
+        check {
+            backup.restore(otherBackup)
+            showMessage(UiText(R.string.backup_restore_started))
+        }
     }
 
     fun declineRestore() {
@@ -105,16 +112,12 @@ class BackupViewModel(
 
     fun forgetMissingDocuments() = change(R.string.failed_change_backup) { backup.forgetMissingDocuments() }
 
-    private fun chooseLocation(uri: Uri, restores: Boolean) {
+    private fun check(block: suspend () -> Unit) {
         if (uiState.isChecking) return
         uiState = uiState.copy(isChecking = true)
         change(R.string.failed_choose_backup) {
             try {
-                val otherBackup = backup.chooseLocation(uri, restores)
-                uiState = uiState.copy(otherBackup = otherBackup)
-                if (otherBackup == null) showMessage(
-                    UiText(if (restores) R.string.backup_restore_started else R.string.backup_location_set)
-                )
+                block()
             } finally {
                 uiState = uiState.copy(isChecking = false)
             }

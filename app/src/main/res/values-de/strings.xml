@@ -235,5 +235,6 @@
     <string name="cause_rename_original_kept">Der Speicheranbieter kann das ursprüngliche PDF weder umbenennen noch löschen. Es ist unverändert geblieben</string>
     <string name="cause_no_archive">Es ist kein Archiv ausgewählt</string>
     <string name="cause_backup_not_usable">Er ist gerade nicht erreichbar, oder die App kann dort nichts speichern</string>
+    <string name="cause_backup_archive_changed">Du hast inzwischen ein anderes Archiv gewählt. Wähle den Ordner noch einmal aus</string>
     <string name="cause_backup_overlaps_archive">Er ist das Archiv selbst oder liegt darin oder darum herum. Wähle einen eigenen Ordner</string>
 </resources>

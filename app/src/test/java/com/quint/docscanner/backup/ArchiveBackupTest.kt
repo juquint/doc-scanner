@@ -353,7 +353,7 @@ class ArchiveBackupTest {
         saveScan("Letter")
         assertNull(backup.status.first())
         assertTrue(run())
-        assertEquals(OtherBackup(location.uri, 5), backup.chooseLocation(location.uri))
+        assertEquals(5, backup.chooseLocation(location.uri)?.documents)
         assertNull(backup.status.first())
         backup.declineRestore(location.uri)
 
@@ -1194,7 +1194,7 @@ class ArchiveBackupTest {
 
         assertNull(backup.status.first())
         assertTrue(run())
-        assertEquals(OtherBackup(location.uri, 5), backup.chooseLocation(location.uri))
+        assertEquals(5, backup.chooseLocation(location.uri)?.documents)
         backup.declineRestore(location.uri)
         assertNull(backup.status.first())
         assertEquals(ARCHIVED_FILES, location.files())

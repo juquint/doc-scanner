@@ -18,7 +18,10 @@ import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.data.hasLastingAccess
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -37,6 +40,8 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Restores the backup of one phone into the archive of a new one, which has an address and database of its own. */
 @RunWith(AndroidJUnit4::class)
@@ -290,7 +295,9 @@ class RestoreTest {
         )
         val files = FILES + "Insurance/Car policy (2).pdf"
         files.forEach { location.file(it).copyTo(newFile(it)) }
-        backup.chooseLocation(location.uri, restores = true)
+        // The numbered one comes first.
+        newStorage.listsAscending = true
+        backup.restore(backup.chooseLocation(location.uri)!!)
         assertTrue(run())
         assertEquals(files, newFiles())
     }
@@ -304,8 +311,7 @@ class RestoreTest {
         val trash = location.data().trash
         val second = secondArchive()
         select(second)
-        assertEquals(5, backup.chooseLocation(location.uri)?.documents)
-        backup.chooseLocation(location.uri, restores = true)
+        backup.restore(backup.chooseLocation(location.uri)!!)
         // One PDF arrives.
         secondStorage.writesLeft = 1
         assertFalse(run())
@@ -328,8 +334,7 @@ class RestoreTest {
         assertFalse(run())
         assertEquals(BackupProblem.OTHER_BACKUP, status().problem)
         // The first archive can get the folder back.
-        assertEquals(5, backup.chooseLocation(location.uri)?.documents)
-        backup.chooseLocation(location.uri, restores = true)
+        backup.restore(backup.chooseLocation(location.uri)!!)
         assertTrue(run())
         assertEquals(files, location.files())
         assertEquals(FILES, newFiles())
@@ -360,15 +365,65 @@ class RestoreTest {
         val data = location.file(BackupData.FILE_NAME)
         val text = data.readText()
         data.delete()
-        for (restores in listOf(false, true)) {
-            assertTrue(runCatching { backup.chooseLocation(location.uri, restores) }.exceptionOrNull() is ArchiveException)
-        }
+        assertTrue(runCatching { backup.chooseLocation(location.uri) }.exceptionOrNull() is ArchiveException)
         assertFalse(data.exists())
         assertTrue(status().isRestoring)
 
         data.writeText(text)
         assertTrue(run())
         assertEquals(FILES, newFiles())
+    }
+
+    @Test
+    fun acceptingABackupThatHasJustGone_setsNothingUpAndGivesTheAccessBack() = runBlocking {
+        val offered = backup.chooseLocation(location.uri)!!
+        location.file(BackupData.FILE_NAME).delete()
+
+        assertTrue(runCatching { backup.restore(offered) }.exceptionOrNull() is ArchiveException)
+
+        assertFalse(location.file(BackupData.FILE_NAME).exists())
+        assertNull(backup.status.first())
+        assertFalse(app.contentResolver.hasLastingAccess(location.uri))
+    }
+
+    @Test
+    fun anOffer_isOnlyForTheArchiveItWasMadeFor() = runBlocking {
+        val offered = backup.chooseLocation(location.uri)!!
+        select(secondArchive())
+
+        assertTrue(runCatching { backup.restore(offered) }.exceptionOrNull() is ArchiveException)
+
+        assertNull(backup.status.first())
+        assertEquals(oldData, location.data())
+    }
+
+    /** Android stops a run only at its next step, so the old one may still be working. */
+    @Test
+    fun aNewRestore_beginsOnlyWhenTheRunBeforeHasEnded() = runBlocking {
+        startRestore()
+        val isWriting = CountDownLatch(1)
+        val gate = CountDownLatch(1)
+        newStorage.onWrite = {
+            isWriting.countDown()
+            gate.await(30, TimeUnit.SECONDS)
+        }
+        val oldRun = async(Dispatchers.IO) { run() }
+        withContext(Dispatchers.IO) { isWriting.await(30, TimeUnit.SECONDS) }
+        val offered = OtherBackup(location.uri, 5, newArchive)
+        backup.removeLocation()
+        app.contentResolver.takePersistableUriPermission(location.uri, ACCESS)
+        val restart = async(Dispatchers.IO) { backup.restore(offered) }
+        delay(500)
+        assertFalse(restart.isCompleted)
+
+        newStorage.onWrite = {}
+        gate.countDown()
+        oldRun.await()
+        restart.await()
+        assertEquals(oldData, location.data())
+        assertTrue(run())
+        assertEquals(FILES, newFiles())
+        assertEquals(FILES, location.data().documents.map { it.path }.toSet())
     }
 
     private fun writeOldData(data: BackupData) =
@@ -425,8 +480,9 @@ class RestoreTest {
     }
 
     private suspend fun startRestore() {
-        assertEquals(OtherBackup(location.uri, 5), backup.chooseLocation(location.uri))
-        assertNull(backup.chooseLocation(location.uri, restores = true))
+        val offered = backup.chooseLocation(location.uri)!!
+        assertEquals(OtherBackup(location.uri, 5, newArchive), offered)
+        backup.restore(offered)
     }
 
     private suspend fun restore() {

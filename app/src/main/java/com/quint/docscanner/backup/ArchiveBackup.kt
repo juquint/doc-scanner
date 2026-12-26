@@ -76,7 +76,7 @@ sealed interface OutstandingChange {
 }
 
 /** What the user can restore from a folder that holds the backup of another phone or archive. */
-data class OtherBackup(val uri: Uri, val documents: Int)
+data class OtherBackup(val uri: Uri, val documents: Int, val archive: Uri)
 
 interface BackupControl {
     /** Null while the current archive has no backup location. */
@@ -87,10 +87,15 @@ interface BackupControl {
 
     /**
      * Fails with an [ArchiveException] if [uri] is not suitable, and then changes nothing. Also changes
-     * nothing if it returns another phone's backup: ask the user, then call this again with [restores]
-     * to restore it and to continue it from this phone, or call [declineRestore].
+     * nothing if it returns another phone's backup: ask the user, then call [restore] or [declineRestore].
      */
-    suspend fun chooseLocation(uri: Uri, restores: Boolean = false): OtherBackup?
+    suspend fun chooseLocation(uri: Uri): OtherBackup?
+
+    /**
+     * Restores [backup] into the archive it was found for, and continues it from this phone. Fails like
+     * [chooseLocation], also if the user has switched to another archive since.
+     */
+    suspend fun restore(backup: OtherBackup)
     suspend fun declineRestore(uri: Uri)
 
     /** The user has seen [BackupStatus.missingDocuments]. */
@@ -167,15 +172,24 @@ class ArchiveBackup(
 
     private fun DocumentMetadataEntity.version() = listOf(folderName, name, updatedAt, fileLastModifiedAt)
 
-    override suspend fun chooseLocation(uri: Uri, restores: Boolean) = withContext(Dispatchers.IO) {
+    override suspend fun chooseLocation(uri: Uri) = chooseLocation(uri, offered = null)
+
+    override suspend fun restore(backup: OtherBackup) {
+        chooseLocation(backup.uri, backup)
+    }
+
+    private suspend fun chooseLocation(uri: Uri, offered: OtherBackup?) = withContext(Dispatchers.IO) {
         val archive = archiveRootUri.first() ?: throw ArchiveException(R.string.cause_no_archive)
         if (resolver.overlap(archive, uri)) throw ArchiveException(R.string.cause_backup_overlaps_archive)
         val hadAccess = resolver.hasLastingAccess(uri)
         resolver.takePersistableUriPermission(uri, ACCESS)
         try {
-            adopt(archive, uri, restores)
+            if (offered != null && offered.archive != archive) {
+                throw ArchiveException(R.string.cause_backup_archive_changed)
+            }
+            adopt(archive, uri, restores = offered != null)
         } catch (error: Exception) {
-            if (!hadAccess) release(uri) else if (restores) releaseUnlessUsed(uri)
+            if (!hadAccess) release(uri) else if (offered != null) releaseUnlessUsed(uri)
             throw when (error) {
                 is CancellationException, is ArchiveException -> error
                 is BackupException -> ArchiveException(UiText(error.problem.text), error)
@@ -197,7 +211,7 @@ class ArchiveBackup(
         if (data == null && (restores || isCurrent && stored.restoresFrom != null)) {
             throw BackupException(BackupProblem.DATA_NOT_READABLE)
         }
-        if (otherId != null && !restores) return OtherBackup(uri, data.documents.size)
+        if (otherId != null && !restores) return OtherBackup(uri, data.documents.size, archive)
         // The same folder can have several addresses, so comparing them is not enough.
         if (!isCurrent && storage.withProbe { resolver.holds(archive, it) }) {
             throw ArchiveException(R.string.cause_backup_overlaps_archive)
@@ -220,7 +234,11 @@ class ArchiveBackup(
                 allowsMobileData = current?.allowsMobileData ?: false,
                 restoresFrom = otherId
             )
-            if (otherId != null) backupDao.startRestore(location) else backupDao.startLocation(
+            if (otherId != null) {
+                // One that is still going on would mix its copies with those of the new restore.
+                scheduler.cancel()
+                BackupRunner.betweenRuns { backupDao.startRestore(location) }
+            } else backupDao.startLocation(
                 location,
                 data?.documents.orEmpty().map { it.asCopyIn(uri) } +
                     data?.trash.orEmpty().map { it.asCopyIn(uri.toString()) }
@@ -228,7 +246,7 @@ class ArchiveBackup(
             current?.takeIf { it.locationUri != uri.toString() }?.let { releaseUnlessUsed(it.locationUri.toUri()) }
         }
         // Another archive that the user has switched to meanwhile has a setting of its own.
-        if (archiveRootUri.first() == archive) scheduler.restart(current?.allowsMobileData ?: false)
+        if (archiveRootUri.first() == archive) scheduler.restart(current?.allowsMobileData ?: false) else scheduleRun()
         return null
     }
 

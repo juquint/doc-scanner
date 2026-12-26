@@ -37,7 +37,7 @@ internal class BackupRestorer(
     suspend fun restoredPaths(): Set<String> =
         backupDao.documents(location.copiesKey).mapNotNull { it.file?.path }.toSet()
 
-    /** A folder that is there already keeps its colour. Only one made outside the app may have none. */
+    /** A folder that is there already keeps its colour, if the app knows one for it. */
     suspend fun restoreFolders(folders: List<BackupFolder>) {
         archive.forgetListings()
         for (folder in folders) {

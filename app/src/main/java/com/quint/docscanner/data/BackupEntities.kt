@@ -52,7 +52,7 @@ data class BackedUpDocumentEntity(
     val locationUri: String,
     /**
      * The id of the [DocumentMetadataEntity], which stays the same when a document is renamed. Negative
-     * for what was in the trash of a restored backup, because this phone has never known the document.
+     * for what was in the trash of a restored backup, because the document was never in this archive.
      */
     val documentId: Long,
     /** Folder, name and modification time that the document had in the archive when it was copied. */

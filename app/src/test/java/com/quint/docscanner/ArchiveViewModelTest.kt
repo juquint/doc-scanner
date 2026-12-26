@@ -717,13 +717,32 @@ class ArchiveViewModelTest {
             assertFalse(viewModel.uiState.archiveLoadFailed)
             assertEquals(1, viewModel.uiState.documents.size)
 
+            // Made up for when the user opens the app again.
             repository.archiveUnreadable = false
             repository.documents["Insurance"] = repository.documents.getValue("Insurance") +
                 ArchiveDocument("Restored.pdf", mock(Uri::class.java), 2L, folderName = "Insurance")
-            viewModel.reloadQuietly()
+            viewModel.appOpened()
             advanceUntilIdle()
             assertEquals(2, viewModel.uiState.documents.size)
             assertEquals(message, viewModel.uiState.message)
+        }
+
+    @Test
+    fun `an operation that waits for a quiet reload already shows as busy`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            val reloaded = CompletableDeferred<Unit>()
+            repository.beforeReconciling = { reloaded.await() }
+            viewModel.reloadQuietly()
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.isLoading)
+
+            viewModel.createFolder("Phone")
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.isLoading)
+            reloaded.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.isLoading)
         }
 
     /** Has loaded one document in "Insurance", besides any folders the archive already has. */

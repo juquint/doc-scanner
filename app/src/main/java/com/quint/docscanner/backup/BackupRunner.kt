@@ -69,7 +69,7 @@ class BackupRunner(
     /** When the next copy has been in the trash for long enough, or null if it is empty. */
     suspend fun nextExpiry(): Long? = withContext(Dispatchers.IO) {
         val location = currentLocation() ?: return@withContext null
-        backupDao.documents(location.locationUri).mapNotNull { it.expiresAt }.minOrNull()
+        backupDao.documents(location.copiesKey).mapNotNull { it.expiresAt }.minOrNull()
     }
 
     /** Android has stopped the run because it took too long. */
@@ -135,6 +135,8 @@ class BackupRunner(
             val documents = database.documentMetadataDao().listForArchive(location.archiveUri).sortedBy { it.id }
             val folders = archiveFolders(folderColors)
             retryOnce { findCopies() }
+            // Before the data file of another phone is replaced.
+            if (!isLocationStillChosen()) return true
             // Before the first PDF: no other phone may take the folder for an empty one, and changed
             // details arrive even if the PDFs do not.
             saveData(folders, documents)
@@ -162,7 +164,7 @@ class BackupRunner(
 
         /**
          * Ends normally only when everything that is still in the backup is in the archive. False if the
-         * user has removed the location meanwhile.
+         * user has removed or changed the location meanwhile.
          */
         private suspend fun restore(attempt: Int, onProgress: suspend (number: Int, total: Int) -> Unit): Boolean {
             val archive = BackupStorage(resolver, location.archiveUri.toUri(), patienceMillis)
@@ -200,7 +202,7 @@ class BackupRunner(
             }
         }
 
-        /** Returns the names of those whose PDFs are gone, or null if the user has removed the location. */
+        /** Returns the names of those whose PDFs are gone, or null if the location is no longer chosen. */
         private suspend fun restoreDocuments(
             documents: List<BackupDocument>,
             restorer: BackupRestorer,
@@ -563,6 +565,9 @@ class BackupRunner(
         /** Each can take [BackupStorage.PATIENCE_MILLIS], and Android stops a run after 10 minutes. */
         private const val MAX_FAILURES = 3
         private val oneAtATime = Mutex()
+
+        /** Waits until no run is going on, and lets none begin during [block]. Cancel the run before. */
+        suspend fun <T> betweenRuns(block: suspend () -> T): T = oneAtATime.withLock { block() }
 
         private suspend fun InputStream.copyWhileActive(output: OutputStream): Long {
             val buffer = ByteArray(64 * 1024)

@@ -240,5 +240,6 @@
     <string name="cause_rename_original_kept">The provider cannot rename or delete the original PDF; the original was preserved</string>
     <string name="cause_no_archive">No archive has been selected</string>
     <string name="cause_backup_not_usable">It cannot be reached right now, or the app cannot save anything there</string>
+    <string name="cause_backup_archive_changed">You have switched to another archive meanwhile. Choose the folder again</string>
     <string name="cause_backup_overlaps_archive">It is the archive itself, or lies inside or around it. Choose a separate folder</string>
 </resources>

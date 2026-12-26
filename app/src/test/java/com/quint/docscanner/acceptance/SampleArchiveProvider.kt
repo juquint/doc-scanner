@@ -142,6 +142,9 @@ class SampleStorage(val directory: File) {
     var arrivingBytes: Long? = null
     val arrived = mutableMapOf<String, Long>()
 
+    /** Whether listings are sorted by name from A to Z instead of the other way round. */
+    var listsAscending = false
+
     /** How often a file was opened for writing. */
     @Volatile
     var writes = 0
@@ -244,6 +247,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
             return@apply
         }
         existing(parentDocumentId).listFiles().orEmpty().sortedDescending()
+            .let { if (storage.listsAscending) it.reversed() else it }
             .take(if (whyInPart != null) 1 else Int.MAX_VALUE)
             .forEach { addDocument(it) }
     }

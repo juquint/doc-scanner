@@ -268,6 +268,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         backupViewModel.appOpened()
+        archiveViewModel.appOpened()
     }
 
     override fun onResume() {

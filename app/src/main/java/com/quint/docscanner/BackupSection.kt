@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.quint.docscanner.backup.BackupActivity
 import com.quint.docscanner.backup.BackupStatus
 import com.quint.docscanner.backup.OtherBackup
@@ -237,6 +238,8 @@ private fun MissingDocuments(names: List<String>, onSeen: () -> Unit) {
 fun RestoreDialog(backup: OtherBackup, onRestore: () -> Unit, onDecline: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDecline,
+        // It can open while the user is typing elsewhere.
+        properties = DialogProperties(dismissOnClickOutside = false),
         title = { Text(stringResource(R.string.backup_restore_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

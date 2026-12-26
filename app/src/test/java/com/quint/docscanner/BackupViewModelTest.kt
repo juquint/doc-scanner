@@ -81,7 +81,7 @@ class BackupViewModelTest {
         val uri = Uri.parse("content://nas/tree/backup")
         viewModel.chooseLocation(uri)
         advanceUntilIdle()
-        assertEquals(OtherBackup(uri, 5), viewModel.uiState.otherBackup)
+        assertEquals(OtherBackup(uri, 5, ARCHIVE), viewModel.uiState.otherBackup)
         assertFalse(viewModel.uiState.isChecking)
 
         viewModel.declineRestore()
@@ -93,6 +93,7 @@ class BackupViewModelTest {
         advanceUntilIdle()
         viewModel.restoreOtherBackup()
         advanceUntilIdle()
+        assertEquals(OtherBackup(uri, 5, ARCHIVE), control.restored)
         assertEquals(null, viewModel.uiState.otherBackup)
     }
 
@@ -130,9 +131,13 @@ class BackupViewModelTest {
         var fails = false
         var notes = 0
         var declined: Uri? = null
+        var restored: OtherBackup? = null
 
-        override suspend fun chooseLocation(uri: Uri, restores: Boolean): OtherBackup? =
-            OtherBackup(uri, 5).takeUnless { restores }
+        override suspend fun chooseLocation(uri: Uri): OtherBackup? = OtherBackup(uri, 5, ARCHIVE)
+
+        override suspend fun restore(backup: OtherBackup) {
+            restored = backup
+        }
 
         override suspend fun declineRestore(uri: Uri) {
             declined = uri
@@ -148,5 +153,9 @@ class BackupViewModelTest {
             check(!fails)
             notes++
         }
+    }
+
+    private companion object {
+        val ARCHIVE: Uri = Uri.parse("content://phone/tree/archive")
     }
 }
