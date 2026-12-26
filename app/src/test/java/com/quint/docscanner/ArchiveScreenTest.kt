@@ -964,14 +964,18 @@ class ArchiveScreenTest {
     }
 
     @Test
-    fun cancellingTheDateFilter_changesNothing() {
-        composeRule.setContent { DocScannerTheme { TestArchiveScreen(state = populatedState()) } }
-        composeRule.onNodeWithText("Date").performClick()
-        composeRule.onNodeWithText("Month").performClick()
+    fun cancellingTheDateFilter_closesItAndChangesNothing() {
+        val june = DocumentDateFilter(
+            DocumentDateField.DOCUMENT_DATE, LocalDate.of(2025, 6, 1), LocalDate.of(2025, 7, 1)
+        )
+        val state = populatedState().copy(searchFilter = DocumentSearchFilter(dateFilter = june))
+        composeRule.setContent { DocScannerTheme { TestArchiveScreen(state = state) } }
+        composeRule.onNodeWithText("Document date: Jun 2025").performClick()
+        composeRule.onNodeWithText("Previous").performClick()
         composeRule.onNodeWithText("Cancel").performClick()
 
-        composeRule.onNodeWithText("Date").assertIsDisplayed()
-        composeRule.onNodeWithText("Reset filters").assertDoesNotExist()
+        composeRule.onNodeWithText("Filter by date").assertDoesNotExist()
+        composeRule.onNodeWithText("Document date: Jun 2025").assertIsDisplayed()
     }
 
     @Test
