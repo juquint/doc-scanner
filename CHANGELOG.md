@@ -4,6 +4,8 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+## 1.5.0 - 2026-12-26
+
 ### Neu
 
 - Du kannst dein Archiv jetzt an einem zweiten Ort sichern, zum Beispiel auf dem Speicher deiner FRITZ!Box. Wähle ihn in den Einstellungen unter „Backup“. Die App kopiert dann alle Dokumente mit Datum, Art, Absender und Ordnerfarben im Hintergrund dorthin, auch wenn sie geschlossen ist. Ist der Ort nicht erreichbar, holt sie das später nach
