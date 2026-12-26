@@ -2,7 +2,6 @@ package com.quint.docscanner
 
 import android.app.UiModeManager
 import android.content.Context
-import android.content.SharedPreferences
 import androidx.core.content.edit
 
 /**
@@ -34,7 +33,3 @@ enum class Appearance(private val nightMode: Int) {
         }
     }
 }
-
-/** What the app stores about itself. The archive has its own store. */
-fun settingsPreferences(context: Context): SharedPreferences =
-    context.getSharedPreferences("settings", Context.MODE_PRIVATE)

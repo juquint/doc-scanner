@@ -12,7 +12,8 @@ class InstalledVersion(context: Context) {
 
     /**
      * Whether the app has been updated to this version and the user has not yet seen what is new. Until its
-     * first update, the app counts every version as seen and stores that, so that the update is noticed.
+     * first update, the app counts its version as seen and stores that. So installing the same version
+     * once more, such as a release after its trial, does not count as an update either.
      */
     fun isUnseenUpdate(): Boolean {
         // Debug builds all have the same name, so an update cannot be told from the version before.

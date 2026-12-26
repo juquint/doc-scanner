@@ -124,6 +124,17 @@ class WhatsNewWalkthroughTest {
     }
 
     @Test
+    fun theSameVersionInstalledOnceMore_showsNoCard() {
+        app.openSampleArchive()
+        app.installNew("1.6.0")
+        app.restartApp()
+
+        app.installUpdate("1.6.0")
+        app.restartApp()
+        assertNoCard()
+    }
+
+    @Test
     fun aNewPhoneWithTransferredSettings_showsNoCard() {
         app.openSampleArchive()
         app.installUpdate("1.6.0")

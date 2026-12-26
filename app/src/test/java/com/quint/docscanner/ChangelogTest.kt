@@ -61,7 +61,7 @@ class ChangelogTest {
     /** Every line, so that a format the app cannot show is noticed here and not by the user. */
     @Test
     fun theAppContainsTheWholeRealChangelog() {
-        val file = File("../CHANGELOG.md").readLines()
+        val file = File("../CHANGELOG.md").readLines().map(String::trimEnd)
         val expected = file.drop(file.indexOf("## Unreleased")).filter { it.isNotBlank() && it != "## Unreleased" }
 
         val shown = readChangelog(ApplicationProvider.getApplicationContext()).flatMap { version ->

@@ -73,6 +73,8 @@ class CheckFormatTest(unittest.TestCase):
             ("## Unreleased\n\n### Neu\n\n### Behoben\n\n- A\n", 3),
             ("## Unreleased\n\n### Neu\n\n- A\n\n### Behoben\n", 7),
             ("## Unreleased\n\n## 1.0.0 - 2026-12-24\n", 3),
+            ("## Unreleased\n\n### Neu\n\n- A\n\n### Behoben\n\n## 1.0.0 - 2026-12-24\n\n### Neu\n\n- B\n", 7),
+            ("## 1.1.0 - 2026-12-25\n\n## 1.0.0 - 2026-12-24\n\n### Neu\n\n- A\n", 1),
         ):
             with self.subTest(wrong), self.assertRaisesRegex(ValueError, f"line {line} "):
                 check_format(wrong)
@@ -83,8 +85,8 @@ class CheckFormatTest(unittest.TestCase):
 
 
 class TrialTest(unittest.TestCase):
-    def test_without_notes_only_prints_the_version(self):
-        changelog = "# Changelog\n\n## Unreleased\n\n## 1.0.0 - 2026-12-24\n\n### Neu\n\n- A\n"
+    def run_trial(self, changelog):
+        """Returns what a trial prints and what CHANGELOG.md contains afterwards."""
         with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
             path = pathlib.Path("CHANGELOG.md")
             path.write_text(changelog, encoding="utf-8")
@@ -95,18 +97,15 @@ class TrialTest(unittest.TestCase):
                 contextlib.redirect_stdout(output),
             ):
                 main()
-            self.assertEqual("1.1.0\n", output.getvalue())
-            self.assertEqual(changelog, path.read_text(encoding="utf-8"))
+            return output.getvalue(), path.read_text(encoding="utf-8")
+
+    def test_without_notes_only_prints_the_version(self):
+        changelog = "# Changelog\n\n## Unreleased\n\n## 1.0.0 - 2026-12-24\n\n### Neu\n\n- A\n"
+        self.assertEqual(("1.1.0\n", changelog), self.run_trial(changelog))
 
     def test_refuses_a_changelog_the_app_cannot_show(self):
-        with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
-            pathlib.Path("CHANGELOG.md").write_text("## 1.0.0 - 2026-13-24\n\n### Neu\n\n- A\n", encoding="utf-8")
-            with (
-                mock.patch("sys.argv", ["release.py", "minor"]),
-                mock.patch("release.subprocess.run", return_value=mock.Mock(stdout="v1.0.0\n")),
-                self.assertRaisesRegex(SystemExit, "line 1 "),
-            ):
-                main()
+        with self.assertRaisesRegex(SystemExit, "line 1 "):
+            self.run_trial("## 1.0.0 - 2026-13-24\n\n### Neu\n\n- A\n")
 
 
 if __name__ == "__main__":
