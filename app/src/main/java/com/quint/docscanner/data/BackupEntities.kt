@@ -25,7 +25,14 @@ data class BackupLocationEntity(
     /** The folder colours in the last saved data file, to notice when they change. */
     val savedFolderColors: String? = null,
     /** Since when documents have been waiting without a successful run. Null if none are known to. */
-    val waitingSince: Long? = null
+    val waitingSince: Long? = null,
+    /**
+     * Whose backup is there and still has to be put into the archive, or null. The data file stays
+     * that of the other phone until then, so that an abandoned restore changes nothing.
+     */
+    val restoresFrom: String? = null,
+    /** The documents whose PDFs were missing when the backup was restored, one per line. */
+    val missingDocuments: String? = null
 )
 
 /**

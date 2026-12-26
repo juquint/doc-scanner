@@ -22,7 +22,7 @@ import java.util.UUID
 internal class NotArrivedException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 /**
- * The files in a backup location. Paths are relative to it: `folder/file`, or a bare name directly in it.
+ * The files in a backup location, or in the archive while a backup is restored into it. Paths are relative to it: `folder/file`, or a bare name directly in it.
  * An instance remembers what it has listed, so use a new one for each run.
  *
  * An access that fails ends the operation at once, except that a refused renaming is repeated, and
@@ -131,6 +131,10 @@ internal class BackupStorage(
 
     suspend fun find(path: String): ListedEntry? =
         entriesIn(folderOf(path)).find { it.name == nameOf(path) && !it.isDirectory }
+
+    suspend fun filesIn(folder: String): List<ListedEntry> = entriesIn(folder).filterNot { it.isDirectory }
+
+    suspend fun folderNames(): List<String> = entriesIn(ROOT).filter { it.isDirectory }.map { it.name }
 
     suspend fun namesIn(folder: String): List<String> = entriesIn(folder).map { it.name }
 

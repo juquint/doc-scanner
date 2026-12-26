@@ -256,12 +256,17 @@ class ArchiveRepository(
         )
     }
 
+    override suspend fun knownDocumentIds(rootUri: Uri): Set<Long> = withContext(Dispatchers.IO) {
+        metadataDao.listForArchive(rootUri.toString()).map { it.id }.toSet()
+    }
+
     override suspend fun reconcileArchive(
         rootUri: Uri,
-        existingDocumentUris: Set<String>
+        existingDocumentUris: Set<String>,
+        knownBefore: Set<Long>
     ) = withContext(Dispatchers.IO) {
         metadataDao.listForArchive(rootUri.toString())
-            .filterNot { it.documentUri in existingDocumentUris }
+            .filter { it.id in knownBefore && it.documentUri !in existingDocumentUris }
             .forEach { metadataDao.deleteById(it.id) }
     }
 

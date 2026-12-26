@@ -23,7 +23,7 @@ class SampleArchive(parent: File) {
         SampleArchiveProvider.ROOT_ID
     )
 
-    private val storage = SampleStorage(directory)
+    val storage = SampleStorage(directory)
 
     init {
         SampleArchiveProvider.start(SampleArchiveProvider.AUTHORITY, storage)

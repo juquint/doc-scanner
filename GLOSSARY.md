@@ -37,12 +37,16 @@ _Avoid_: Default name, generated title
 ### Backing up
 
 **Backup**:
-The copy of an **Archive** in its **Backup location**: the PDFs and a data file with what they do not contain, such as **Document date** and folder colours. It is only written from the phone, never read back except to restore it.
+The copy of an **Archive** in its **Backup location**: the PDFs and a data file with what they do not contain, such as **Document date** and folder colours. It is only written from the phone, never read back except by a **Restore**.
 _Avoid_: Sync, mirror, cloud copy
 
 **Backup location**:
 The second directory, outside the **Archive**, that the user has chosen for the **Backup**. It holds the backup of one archive from one phone.
 _Avoid_: Target, remote, destination
+
+**Restore**:
+Bringing the **Backup** of another phone or archive into this **Archive**, without overwriting what is there. Afterwards the **Backup location** belongs to this archive.
+_Avoid_: import, sync
 
 **Trash**:
 The folder in the **Backup location** for copies of documents that were deleted on the phone. They stay there for 30 days and are not part of the **Backup** any more.

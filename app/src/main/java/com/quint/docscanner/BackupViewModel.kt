@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import com.quint.docscanner.backup.BackupActivity
 import com.quint.docscanner.backup.BackupControl
 import com.quint.docscanner.backup.BackupStatus
+import com.quint.docscanner.backup.OtherBackup
 import com.quint.docscanner.backup.OutstandingChange
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
@@ -24,6 +25,8 @@ data class BackupUiState(
     /** While a chosen location is being checked, which can take a while over a network. */
     val isChecking: Boolean = false,
     val canChoose: Boolean = false,
+    /** The backup in the folder that the user has just chosen, until they decide about it. */
+    val otherBackup: OtherBackup? = null,
     /** When the user last opened the app. */
     val openedAt: Long = System.currentTimeMillis()
 ) {
@@ -33,6 +36,8 @@ data class BackupUiState(
 class BackupViewModel(
     private val backup: BackupControl,
     private val showMessage: (UiText) -> Unit,
+    /** Called when a run has restored documents, or when it was interrupted and may have. */
+    private val onRestored: () -> Unit = {},
     private val currentTimeMillis: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
     var uiState by mutableStateOf(BackupUiState())
@@ -42,14 +47,20 @@ class BackupViewModel(
         viewModelScope.launch {
             backup.activity
                 .catch { error -> Log.w(TAG, "Could not read what the backup is doing", error) }
-                .collect { uiState = uiState.copy(activity = it) }
+                .collect {
+                    val hasStopped = uiState.activity is BackupActivity.Running && it !is BackupActivity.Running
+                    uiState = uiState.copy(activity = it)
+                    if (hasStopped && uiState.status?.isRestoring == true) onRestored()
+                }
         }
         viewModelScope.launch {
             var known = emptySet<OutstandingChange>()
             backup.status
                 .catch { error -> Log.w(TAG, "Could not read the backup's state", error) }
                 .collect { status ->
+                    val wasRestoring = uiState.status?.isRestoring == true
                     uiState = uiState.copy(status = status)
+                    if (wasRestoring && status?.isRestoring != true) onRestored()
                     // Covers every change, whether made in the app or noticed when loading the archive.
                     // What only disappears has been backed up by a run.
                     val outstanding = status?.outstanding.orEmpty()
@@ -78,12 +89,32 @@ class BackupViewModel(
         }
     }
 
-    fun chooseLocation(uri: Uri) {
+    fun chooseLocation(uri: Uri) = chooseLocation(uri, restores = false)
+
+    fun restoreOtherBackup() {
+        val uri = uiState.otherBackup?.uri ?: return
+        uiState = uiState.copy(otherBackup = null)
+        chooseLocation(uri, restores = true)
+    }
+
+    fun declineRestore() {
+        val uri = uiState.otherBackup?.uri ?: return
+        uiState = uiState.copy(otherBackup = null)
+        viewModelScope.launch { tryTo("give back the access") { backup.declineRestore(uri) } }
+    }
+
+    fun forgetMissingDocuments() = change(R.string.failed_change_backup) { backup.forgetMissingDocuments() }
+
+    private fun chooseLocation(uri: Uri, restores: Boolean) {
         if (uiState.isChecking) return
         uiState = uiState.copy(isChecking = true)
-        change(R.string.failed_choose_backup, R.string.backup_location_set) {
+        change(R.string.failed_choose_backup) {
             try {
-                backup.chooseLocation(uri)
+                val otherBackup = backup.chooseLocation(uri, restores)
+                uiState = uiState.copy(otherBackup = otherBackup)
+                if (otherBackup == null) showMessage(
+                    UiText(if (restores) R.string.backup_restore_started else R.string.backup_location_set)
+                )
             } finally {
                 uiState = uiState.copy(isChecking = false)
             }
@@ -115,11 +146,12 @@ class BackupViewModel(
 
     class Factory(
         private val backup: BackupControl,
-        private val showMessage: (UiText) -> Unit
+        private val showMessage: (UiText) -> Unit,
+        private val onRestored: () -> Unit
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            BackupViewModel(backup, showMessage) as T
+            BackupViewModel(backup, showMessage, onRestored) as T
     }
 
     private companion object {

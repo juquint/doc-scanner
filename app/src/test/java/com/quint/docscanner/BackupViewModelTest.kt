@@ -5,10 +5,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.quint.docscanner.backup.BackupActivity
 import com.quint.docscanner.backup.BackupControl
 import com.quint.docscanner.backup.BackupStatus
+import com.quint.docscanner.backup.OtherBackup
 import com.quint.docscanner.backup.OutstandingChange
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -26,10 +26,11 @@ class BackupViewModelTest {
 
     private val control = FakeControl()
     private var now = 1_000L
+    private var reloads = 0
 
     @Test
     fun waitingDocuments_areNotedOnceAndWhenTheyAreGone() = runTest {
-        BackupViewModel(control, {}) { now }
+        BackupViewModel(control, {}, { reloads++ }) { now }
         advanceUntilIdle()
         assertEquals(0, control.notes)
 
@@ -47,7 +48,7 @@ class BackupViewModelTest {
     @Test
     fun aFailureInTheBackground_doesNotStopTheAppFromWatching() = runTest {
         control.fails = true
-        val viewModel = BackupViewModel(control, {}) { now }
+        val viewModel = BackupViewModel(control, {}, { reloads++ }) { now }
         control.status.value = status(waiting = 1, since = null)
         advanceUntilIdle()
         control.status.value = status(waiting = 2, since = null)
@@ -60,7 +61,7 @@ class BackupViewModelTest {
 
     @Test
     fun theNotice_appearsWhenTheUserReturnsAfter7Days() = runTest {
-        val viewModel = BackupViewModel(control, {}) { now }
+        val viewModel = BackupViewModel(control, {}, { reloads++ }) { now }
         viewModel.appOpened()
         advanceUntilIdle()
         control.status.value = status(waiting = 1, since = 1_000)
@@ -72,6 +73,44 @@ class BackupViewModelTest {
         advanceUntilIdle()
 
         assertTrue(viewModel.uiState.isStalled)
+    }
+
+    @Test
+    fun anotherPhonesBackup_isOfferedUntilTheUserDecides() = runTest {
+        val viewModel = BackupViewModel(control, {}, { reloads++ }) { now }
+        val uri = Uri.parse("content://nas/tree/backup")
+        viewModel.chooseLocation(uri)
+        advanceUntilIdle()
+        assertEquals(OtherBackup(uri, 5), viewModel.uiState.otherBackup)
+        assertFalse(viewModel.uiState.isChecking)
+
+        viewModel.declineRestore()
+        advanceUntilIdle()
+        assertEquals(null, viewModel.uiState.otherBackup)
+        assertEquals(uri, control.declined)
+
+        viewModel.chooseLocation(uri)
+        advanceUntilIdle()
+        viewModel.restoreOtherBackup()
+        advanceUntilIdle()
+        assertEquals(null, viewModel.uiState.otherBackup)
+    }
+
+    @Test
+    fun theDocuments_areReloadedWhenARestoreEndsOrIsInterrupted() = runTest {
+        BackupViewModel(control, {}, { reloads++ }) { now }
+        control.status.value = status(waiting = 0, since = null).copy(isRestoring = true)
+        control.activity.value = BackupActivity.Running(1, 2)
+        advanceUntilIdle()
+        assertEquals(0, reloads)
+
+        control.activity.value = BackupActivity.Waiting(0)
+        advanceUntilIdle()
+        assertEquals(1, reloads)
+
+        control.status.value = status(waiting = 0, since = null)
+        advanceUntilIdle()
+        assertEquals(2, reloads)
     }
 
     private fun status(waiting: Int, since: Long?) = BackupStatus(
@@ -87,11 +126,19 @@ class BackupViewModelTest {
 
     private class FakeControl : BackupControl {
         override val status = MutableStateFlow<BackupStatus?>(null)
-        override val activity = flowOf<BackupActivity?>(null)
+        override val activity = MutableStateFlow<BackupActivity?>(null)
         var fails = false
         var notes = 0
+        var declined: Uri? = null
 
-        override suspend fun chooseLocation(uri: Uri) = Unit
+        override suspend fun chooseLocation(uri: Uri, restores: Boolean): OtherBackup? =
+            OtherBackup(uri, 5).takeUnless { restores }
+
+        override suspend fun declineRestore(uri: Uri) {
+            declined = uri
+        }
+
+        override suspend fun forgetMissingDocuments() = Unit
         override suspend fun removeLocation() = Unit
         override suspend fun allowMobileData(allowed: Boolean) = Unit
         override suspend fun scheduleRun() = check(!fails)

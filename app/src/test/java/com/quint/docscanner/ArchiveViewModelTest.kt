@@ -1318,9 +1318,12 @@ class ArchiveViewModelTest {
             }
         }
 
+        override suspend fun knownDocumentIds(rootUri: Uri): Set<Long> = emptySet()
+
         override suspend fun reconcileArchive(
             rootUri: Uri,
-            existingDocumentUris: Set<String>
+            existingDocumentUris: Set<String>,
+            knownBefore: Set<Long>
         ) {
             beforeReconciling()
             storedDetails.retainAll(existingDocumentUris)

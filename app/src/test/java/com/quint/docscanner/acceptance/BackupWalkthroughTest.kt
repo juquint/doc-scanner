@@ -21,8 +21,12 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.quint.docscanner.R
+import com.quint.docscanner.backup.BackupData
+import com.quint.docscanner.backup.BackupDocument
+import com.quint.docscanner.backup.BackupFolder
 import com.quint.docscanner.backup.WorkManagerBackupScheduler
 import com.quint.docscanner.data.ArchiveDatabase
+import com.quint.docscanner.data.FolderColor
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -30,6 +34,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
+import java.time.Instant
+import java.time.LocalDate
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -281,6 +287,81 @@ class BackupWalkthroughTest {
             listOf(NetworkType.UNMETERED),
             runs().filterNot { it.state.isFinished }.map { it.constraints.requiredNetworkType }
         )
+    }
+
+    @Test
+    fun anotherPhonesBackup_isOfferedAndBroughtIntoTheArchive() {
+        putOtherPhonesBackup()
+        app.openSampleArchive()
+        openSettings()
+        app.compose.onNodeWithText(app.text(R.string.backup_can_be_restored)).performScrollTo().assertExists()
+
+        // Declined at first: nothing is set up.
+        app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
+        app.waitForText(app.text(R.string.backup_restore_title))
+        app.compose.onNodeWithText("Documents in the backup: 3").assertExists()
+        app.compose.waitForIdle()
+        app.screenshot("restore-offer")
+        app.compose.onNodeWithText(app.text(R.string.cancel)).performClick()
+        app.compose.onNodeWithText(app.text(R.string.backup_choose)).assertExists()
+        assertTrue(runs().isEmpty())
+
+        app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
+        app.waitForText(app.text(R.string.backup_restore_title))
+        app.compose.onNodeWithText(app.text(R.string.backup_restore)).performClick()
+        app.waitForText(app.text(R.string.backup_restore_unfinished))
+        val gate = CountDownLatch(1)
+        val isRestoring = CountDownLatch(2)
+        app.archive.storage.onWrite = {
+            isRestoring.countDown()
+            if (isRestoring.count == 0L) gate.await(30, TimeUnit.SECONDS)
+        }
+        connect()
+        app.waitForText("Restoring: document 2 of 3")
+        app.compose.waitForIdle()
+        app.screenshot("restore-running")
+        gate.countDown()
+
+        app.waitForText(app.text(R.string.backup_restore_missing))
+        app.waitForText("No documents waiting")
+        app.compose.onNodeWithText("Home/Lost letter.pdf").assertExists()
+        waitUntil { runs().none { it.state == WorkInfo.State.RUNNING } }
+        app.compose.waitForIdle()
+        app.screenshot("restore-done")
+        app.compose.onNodeWithText(app.text(R.string.ok)).performScrollTo().performClick()
+        waitUntil {
+            app.compose.onAllNodes(hasText("Home/Lost letter.pdf")).fetchSemanticsNodes().isEmpty()
+        }
+
+        // The list shows the documents without a restart of the app.
+        app.compose.onNodeWithContentDescription(app.text(R.string.back)).performClick()
+        app.waitForText("Home")
+        app.compose.onNodeWithText("Home").performClick()
+        app.waitForText("Rental contract")
+        app.compose.waitForIdle()
+        app.screenshot("restore-documents")
+        assertTrue(app.archive.file("Home/Rental contract.pdf").exists())
+        // What was on the phone has joined the backup.
+        assertTrue(app.backupLocation.file("Taxes/Tax return 2024.pdf").exists())
+    }
+
+    /** Two documents that the sample archive lacks, and one whose PDF someone has deleted. */
+    private fun putOtherPhonesBackup() {
+        val names = listOf("Rental contract", "Power bill", "Lost letter")
+        val documents = names.mapIndexed { index, name ->
+            val path = "Home/$name.pdf"
+            val pdf = samplePdf(name)
+            if (name != "Lost letter") {
+                app.backupLocation.file(path).apply { parentFile!!.mkdirs() }.writeBytes(pdf)
+            }
+            BackupDocument(
+                id = index + 1L, folder = "Home", name = "$name.pdf", path = path, size = pdf.size.toLong(),
+                documentDate = LocalDate.of(2026, 4, 1 + index), kind = name, sender = "Example Homes",
+                addedAt = 1_780_000_000_000, updatedAt = 1_780_000_000_000, fileModifiedAt = null
+            )
+        }
+        val data = BackupData("another phone", listOf(BackupFolder("Home", FolderColor.PURPLE)), documents)
+        app.backupLocation.file(BackupData.FILE_NAME).writeText(data.toJson(Instant.EPOCH))
     }
 
     @Test

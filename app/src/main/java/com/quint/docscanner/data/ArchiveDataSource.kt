@@ -46,5 +46,12 @@ interface ArchiveDataSource {
     )
 
     /** Deletes the details of all other documents, so call it only if every [Listing] was complete. */
-    suspend fun reconcileArchive(rootUri: Uri, existingDocumentUris: Set<String>)
+    /** The documents whose details are stored. Ask before listing the archive for [reconcileArchive]. */
+    suspend fun knownDocumentIds(rootUri: Uri): Set<Long>
+
+    /**
+     * Deletes the details of documents that are gone. Only [knownBefore] can be: a document that a
+     * backup has restored since the listing began is not in [existingDocumentUris] either.
+     */
+    suspend fun reconcileArchive(rootUri: Uri, existingDocumentUris: Set<String>, knownBefore: Set<Long>)
 }

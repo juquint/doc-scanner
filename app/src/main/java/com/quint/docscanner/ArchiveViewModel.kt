@@ -140,6 +140,14 @@ class ArchiveViewModel(
         }
     }
 
+    /** Shows what a backup has put into the archive. An open dialog stays. */
+    fun reload() {
+        val rootUri = uiState.rootUri ?: return
+        viewModelScope.launch {
+            runOperation(R.string.failed_open_archive) { finishAndReload(rootUri) { it } }
+        }
+    }
+
     fun createFolder(name: String) {
         val rootUri = uiState.rootUri ?: return
         val choicesBefore = folderChoices
@@ -500,13 +508,14 @@ class ArchiveViewModel(
      * Call it before `uiState.copy(...)`, not inside, or what changes meanwhile is overwritten.
      */
     private suspend fun readArchive(rootUri: Uri): LoadedArchive {
+        val knownBefore = repository.knownDocumentIds(rootUri)
         val folders = repository.listFolders(rootUri)
         val rootName = repository.rootName(rootUri)
         val listings = folders.entries.map { folder -> repository.listDocuments(rootUri, folder) }
         val documents = listings.flatMap { it.entries }.sortedByDescending(ArchiveDocument::lastModified)
         // While the storage provider is still loading, a missing document need not be deleted.
         if (folders.isComplete && listings.all { it.isComplete }) {
-            repository.reconcileArchive(rootUri, documents.map { it.uri.toString() }.toSet())
+            repository.reconcileArchive(rootUri, documents.map { it.uri.toString() }.toSet(), knownBefore)
         }
         return LoadedArchive(rootName, folders, documents)
     }

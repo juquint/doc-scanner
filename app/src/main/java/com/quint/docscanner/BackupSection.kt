@@ -30,12 +30,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.quint.docscanner.backup.BackupActivity
 import com.quint.docscanner.backup.BackupStatus
+import com.quint.docscanner.backup.OtherBackup
 
 class BackupActions(
     val onChooseLocation: () -> Unit,
     val onRemoveLocation: () -> Unit,
     val onAllowMobileData: (Boolean) -> Unit,
-    val onBackUpNow: () -> Unit
+    val onBackUpNow: () -> Unit,
+    val onRestore: () -> Unit,
+    val onDeclineRestore: () -> Unit,
+    val onMissingDocumentsSeen: () -> Unit
 )
 
 /** Tells the user where they will see it that the backup has not worked for days. */
@@ -82,12 +86,15 @@ fun BackupSection(state: BackupUiState, actions: BackupActions) {
     val status = state.status
     if (status != null) {
         BackupState(status, state.activity)
+        if (status.missingDocuments.isNotEmpty()) {
+            MissingDocuments(status.missingDocuments, actions.onMissingDocumentsSeen)
+        }
         Button(
             onClick = actions.onBackUpNow,
             enabled = !state.isChecking && state.activity !is BackupActivity.Running,
             modifier = Modifier.padding(horizontal = 20.dp)
         ) {
-            Text(stringResource(R.string.backup_now))
+            Text(stringResource(if (status.isRestoring) R.string.backup_restore_now else R.string.backup_now))
         }
         MobileDataSwitch(status.allowsMobileData, actions.onAllowMobileData)
     } else {
@@ -97,6 +104,7 @@ fun BackupSection(state: BackupUiState, actions: BackupActions) {
         ) {
             Text(stringResource(R.string.backup_none))
             SecondaryText(stringResource(R.string.backup_not_encrypted))
+            SecondaryText(stringResource(R.string.backup_can_be_restored))
         }
     }
 
@@ -116,6 +124,7 @@ fun BackupSection(state: BackupUiState, actions: BackupActions) {
             RemoveLocationButton(enabled = !state.isChecking, onRemove = actions.onRemoveLocation)
         }
     }
+    state.otherBackup?.let { RestoreDialog(it, actions.onRestore, actions.onDeclineRestore) }
     if (state.isChecking) {
         Column(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
@@ -134,14 +143,18 @@ private fun BackupState(status: BackupStatus, activity: BackupActivity?) {
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(status.locationName ?: stringResource(R.string.backup_unnamed))
-        SecondaryText(
-            stringResource(
-                R.string.backup_last_success,
-                status.lastSuccessAt?.let(dateFormats()::formatWithTime) ?: stringResource(R.string.backup_never)
+        if (status.isRestoring) {
+            SecondaryText(stringResource(R.string.backup_restore_unfinished))
+        } else {
+            SecondaryText(
+                stringResource(
+                    R.string.backup_last_success,
+                    status.lastSuccessAt?.let(dateFormats()::formatWithTime) ?: stringResource(R.string.backup_never)
+                )
             )
-        )
-        SecondaryText(waitingText(status.waitingDocuments))
-        if (activity != null) ActivityState(activity, status.allowsMobileData)
+            SecondaryText(waitingText(status.waitingDocuments))
+        }
+        if (activity != null) ActivityState(activity, status.allowsMobileData, status.isRestoring)
         status.problem?.takeUnless { activity is BackupActivity.Running }?.let {
             Text(
                 stringResource(it.text),
@@ -160,12 +173,19 @@ private fun BackupState(status: BackupStatus, activity: BackupActivity?) {
 }
 
 @Composable
-private fun ActivityState(activity: BackupActivity, allowsMobileData: Boolean) {
+private fun ActivityState(activity: BackupActivity, allowsMobileData: Boolean, isRestoring: Boolean) {
     when (activity) {
         is BackupActivity.Running -> {
             Text(
-                if (activity.total == 0) stringResource(R.string.backup_running)
-                else stringResource(R.string.backup_running_document, activity.number, activity.total),
+                if (activity.total == 0) {
+                    stringResource(if (isRestoring) R.string.backup_restoring else R.string.backup_running)
+                } else {
+                    stringResource(
+                        if (isRestoring) R.string.backup_restoring_document else R.string.backup_running_document,
+                        activity.number,
+                        activity.total
+                    )
+                },
                 style = MaterialTheme.typography.bodyMedium
             )
             // Without an amount: a single large PDF would leave the bar empty for a long time.
@@ -198,6 +218,36 @@ private fun MobileDataSwitch(allowed: Boolean, onChange: (Boolean) -> Unit) {
         }
         Switch(checked = allowed, onCheckedChange = null)
     }
+}
+
+@Composable
+private fun MissingDocuments(names: List<String>, onSeen: () -> Unit) {
+    Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Text(
+            stringResource(R.string.backup_restore_missing),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error
+        )
+        names.forEach { SecondaryText(it) }
+        TextButton(onClick = onSeen) { Text(stringResource(R.string.ok)) }
+    }
+}
+
+@Composable
+private fun RestoreDialog(backup: OtherBackup, onRestore: () -> Unit, onDecline: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDecline,
+        title = { Text(stringResource(R.string.backup_restore_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.backup_restore_text))
+                Text(stringResource(R.string.backup_restore_documents, backup.documents))
+                Text(stringResource(R.string.backup_restore_takes_over))
+            }
+        },
+        confirmButton = { Button(onClick = onRestore) { Text(stringResource(R.string.backup_restore)) } },
+        dismissButton = { TextButton(onClick = onDecline) { Text(stringResource(R.string.cancel)) } }
+    )
 }
 
 @Composable

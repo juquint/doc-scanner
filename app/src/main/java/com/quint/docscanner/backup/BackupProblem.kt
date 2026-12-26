@@ -13,6 +13,7 @@ enum class BackupProblem(@param:StringRes val text: Int) {
     ARCHIVE_UNAVAILABLE(R.string.backup_problem_archive_unavailable),
     DOCUMENTS_FAILED(R.string.backup_problem_documents_failed),
     TRASH_FAILED(R.string.backup_problem_trash_failed),
+    RESTORE_FAILED(R.string.backup_problem_restore_failed),
     TOOK_TOO_LONG(R.string.backup_problem_took_too_long)
 }
 

@@ -11,6 +11,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 - Das Backup läuft nur in WLANs ohne Datenlimit, solange du mobile Daten nicht erlaubst. In den Einstellungen siehst du, ob es gerade läuft, wann es zuletzt geklappt hat und wie viele Dokumente noch warten. Mit „Jetzt sichern“ startest du es selbst
 - Löschst du ein Dokument auf dem Handy, kommt seine Kopie am Backup-Ort in den Ordner „docscanner-trash“ und wird dort nach 30 Tagen gelöscht
 - Warten Dokumente seit 7 Tagen auf ein Backup, weist dich die App in der Dokumentenliste darauf hin
+- Ein Backup lässt sich auf einem neuen Handy wiederherstellen: Wähle in den Einstellungen unter „Backup“ den Ordner, in dem es liegt. Die App holt dann alle Dokumente mit Ordnern, Farben, Datum, Art und Absender in dein Archiv, außer denen im Papierkorb. Was schon auf dem Handy ist, überschreibt sie nicht. Danach führt das neue Handy das Backup weiter
 
 ### Behoben
 

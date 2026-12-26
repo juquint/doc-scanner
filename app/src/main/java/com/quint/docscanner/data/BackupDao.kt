@@ -53,6 +53,18 @@ interface BackupDao {
     )
     suspend fun setSavedFolderColors(archiveUri: String, locationUri: String, colors: String)
 
+    @Query(
+        "UPDATE backup_location SET restoresFrom = NULL " +
+            "WHERE archiveUri = :archiveUri AND locationUri = :locationUri"
+    )
+    suspend fun setRestored(archiveUri: String, locationUri: String)
+
+    @Query(
+        "UPDATE backup_location SET missingDocuments = :missing " +
+            "WHERE archiveUri = :archiveUri AND locationUri = :locationUri"
+    )
+    suspend fun setMissingDocuments(archiveUri: String, locationUri: String, missing: String?)
+
     @Query("SELECT * FROM backed_up_document WHERE locationUri = :locationUri")
     suspend fun documents(locationUri: String): List<BackedUpDocumentEntity>
 
@@ -80,6 +92,17 @@ interface BackupDao {
         doubtDocuments(location.locationUri)
         // The rows also know the copies of an interrupted run, which the data file does not name yet.
         addMissingDocuments(listed)
+        putLocation(location)
+    }
+
+    @Query("DELETE FROM backed_up_document WHERE locationUri = :locationUri")
+    suspend fun deleteDocuments(locationUri: String)
+
+    /** Starts [location] with the backup of another phone, of which nothing is in the archive yet. */
+    @Transaction
+    suspend fun startRestore(location: BackupLocationEntity) {
+        // Left over from when the folder held this phone's backup, or from an abandoned restore.
+        deleteDocuments(location.locationUri)
         putLocation(location)
     }
 }

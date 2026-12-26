@@ -204,7 +204,7 @@ class MainActivity : ComponentActivity() {
         )[ArchiveViewModel::class.java]
         backupViewModel = ViewModelProvider(
             this,
-            BackupViewModel.Factory(ArchiveBackup(applicationContext), archiveViewModel::showMessage)
+            BackupViewModel.Factory(ArchiveBackup(applicationContext), archiveViewModel::showMessage, archiveViewModel::reload)
         )[BackupViewModel::class.java]
         appearance = Appearance.current(this)
         // On a new phone the choice has been transferred, but Android does not know it yet.
@@ -214,7 +214,10 @@ class MainActivity : ComponentActivity() {
             onChooseLocation = { backupLocationLauncher.launch(null) },
             onRemoveLocation = backupViewModel::removeLocation,
             onAllowMobileData = backupViewModel::allowMobileData,
-            onBackUpNow = backupViewModel::backUpNow
+            onBackUpNow = backupViewModel::backUpNow,
+            onRestore = backupViewModel::restoreOtherBackup,
+            onDeclineRestore = backupViewModel::declineRestore,
+            onMissingDocumentsSeen = backupViewModel::forgetMissingDocuments
         )
 
         setContent {
@@ -588,6 +591,12 @@ private fun ArchiveSetupScreen(
             Text(
                 stringResource(R.string.setup_text),
                 style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+            Text(
+                stringResource(R.string.setup_restore),
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
             )
