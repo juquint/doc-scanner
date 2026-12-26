@@ -12,6 +12,25 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 
 `ready-for-agent` starts work: the dispatcher (skill `dispatch`) picks up such an issue by itself, 15 minutes after it was labelled at the earliest. For a spec, label the parent issue only once its tickets and their blockers are in place.
 
+## Category and likelihood
+
+Set these when you create an issue, next to its triage label:
+
+- **Every issue** gets `bug` (something is broken) or `enhancement` (new feature or improvement).
+- **Every bug** also gets exactly one of these:
+
+| Label       | Meaning                                                                    |
+| ----------- | -------------------------------------------------------------------------- |
+| `occurred`  | It has happened in real use. A test or an acceptance check does not count. |
+| `realistic` | Only found so far, for example by a review, and realistic                  |
+| `rare`      | Only found so far, and rare                                                |
+
+"Realistic" and "rare" are defined in `failure-cases.md`. When the user reports a bug from real use that already has an issue, open or closed, replace its label with `occurred`, and reopen it if it is closed.
+
+The collections #73 and #74 get none of these labels.
+
+## Using the table
+
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
 
 Edit the "Label in our tracker" column to match whatever vocabulary you actually use.
