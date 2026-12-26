@@ -127,8 +127,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/require_ci.py --wait
 
-      # The draft is invisible and has no tag yet, so a failure up to the push leaves nothing
-      # behind that matters, and the workflow can simply be started again.
+      # The draft is invisible and has no tag yet, so a failure up to the push to main leaves
+      # nothing behind that matters, and the workflow can simply be started again.
       - name: Upload draft release
         if: ${{ !inputs.trial }}
         env:
@@ -147,11 +147,12 @@ jobs:
           git tag "$TAG"
           # main accepts only commits with the check "CI passed". CI has passed for this code, and this
           # commit changes nothing but the changelog, so it gets the check here. GitHub must know the
-          # commit for that, hence the branch, which the last push deletes again.
-          git push --force origin "HEAD:refs/heads/release-$TAG"
+          # commit for that, hence the branch, which the last push deletes again. After
+          # a failure, the next release overwrites it.
+          git push --force origin "HEAD:refs/heads/release-pending"
           gh api --silent "repos/{owner}/{repo}/statuses/$(git rev-parse HEAD)" \
             -f state=success -f context="CI passed" -f description="Only the changelog has changed since CI passed"
-          git push --atomic origin HEAD:main "refs/tags/$TAG" ":refs/heads/release-$TAG"
+          git push --atomic origin HEAD:main "refs/tags/$TAG" :refs/heads/release-pending
       - name: Publish release
         if: ${{ !inputs.trial }}
         env:

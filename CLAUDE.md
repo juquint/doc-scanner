@@ -33,7 +33,7 @@ These skills end with a PR that you open yourself; the user permits that here, i
 
 Every PR is built, tested and linted by `.github/workflows/ci.yml`, unless it changes only exempt files: `docs/`, `.claude/` and Markdown files in the repo root. For such a PR the run skips the build and passes within a minute.
 
-Do not merge a PR, or call it ready to merge, while the check `CI passed` is missing, red or unfinished. The ruleset for `main` requires this check, so GitHub blocks such a merge, and any direct push to `main`. Do not work around it. GitHub does not check the review, so for that the rule above is the only gate.
+Do not merge a PR, or call it ready to merge, while the check `CI passed` is missing, red or unfinished. The ruleset for `main` requires this check, so GitHub blocks such a merge, and any direct push of a commit without it. Do not work around it. GitHub does not check the review, so for that the rule above is the only gate.
 
 A change to the database schema needs a migration and a test for it in `ArchiveMigrationTest`.
 

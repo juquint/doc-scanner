@@ -31,8 +31,7 @@ class CiRepositoryTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.root = pathlib.Path(directory.name)
-        self.enterContext(contextlib.chdir(self.root))
+        self.enterContext(contextlib.chdir(directory.name))
         git("init", "-q")
         git("config", "user.name", "Test")
         git("config", "user.email", "test@example.com")

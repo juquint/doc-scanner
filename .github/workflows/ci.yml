@@ -32,6 +32,8 @@ jobs:
           # The merge commit of a PR and its parents.
           fetch-depth: 2
       - id: scope
+        # With `shell: bash`, a failure of the script is not hidden by the pipe.
+        shell: bash
         run: python3 scripts/ci_scope.py | tee -a "$GITHUB_OUTPUT"
 
   check:

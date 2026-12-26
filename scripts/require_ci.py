@@ -4,6 +4,8 @@
 Used by .github/workflows/release.yml. CI ignores some files, so a commit can lack a run of its own.
 Then the latest run counts, as long as only ignored files have changed since. The list of these files
 is read from .github/workflows/ci.yml. With --wait, a run that is still going is waited for.
+
+ci_scope.py uses the same list and comparison in every CI run.
 """
 import argparse
 import json

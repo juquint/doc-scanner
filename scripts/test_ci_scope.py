@@ -1,3 +1,4 @@
+import pathlib
 import unittest
 
 from ci_scope import has_code
@@ -6,12 +7,15 @@ from test_require_ci import CiRepositoryTest, git
 
 class CiScopeTest(CiRepositoryTest):
     def merge(self, *names):
-        """Changes the files on a branch and merges it, as GitHub does to test a PR."""
-        main = git("branch", "--show-current")
+        """Merges a branch that changes these files."""
         git("checkout", "-q", "-b", "change")
         for name in names:
             self.commit(name)
-        git("checkout", "-q", main)
+        self.merge_current_branch()
+
+    def merge_current_branch(self):
+        """Merges the branch into the one before it, as GitHub does to test a PR."""
+        git("checkout", "-q", "-")
         self.commit("app/changed-on-main.kt")
         git("merge", "-q", "--no-ff", "-m", "merge", "change")
 
@@ -26,11 +30,10 @@ class CiScopeTest(CiRepositoryTest):
     def test_moving_code_into_an_ignored_folder_counts_as_code(self):
         self.commit("app/tool.py")
         git("checkout", "-q", "-b", "change")
-        (self.root / "docs").mkdir()
+        pathlib.Path("docs").mkdir()
         git("mv", "app/tool.py", "docs/tool.py")
         git("commit", "-q", "-m", "move")
-        git("checkout", "-q", "-")
-        git("merge", "-q", "--no-ff", "-m", "merge", "change")
+        self.merge_current_branch()
         self.assertTrue(has_code("pull_request"))
 
     def test_a_push_always_has_code(self):
