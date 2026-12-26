@@ -1,12 +1,13 @@
 name: CI
 
-# Skipped when every changed file is listed here, because none of them affects the build or tests. The
-# exception is CHANGELOG.md, which the app shows: the next run and the release catch a mistake in it.
-# Keep both lists the same, and in step with review.yml and "Continuous integration" in CLAUDE.md.
-# scripts/require_ci.py reads them for the release, so each must stay on one line in this format.
+# Nothing is built when every changed file is listed here, because none of them affects the build or
+# tests. The exception is CHANGELOG.md, which the app shows: the next run and the release catch a
+# mistake in it. A PR still starts the workflow then, because the check "CI passed" is required on main
+# and a run that never starts would block the merge. scripts/ci_scope.py applies the list to PRs.
+# Keep the list in step with review.yml and "Continuous integration" in CLAUDE.md.
+# scripts/require_ci.py reads it, so it must stay on one line in this format.
 on:
   pull_request:
-    paths-ignore: ["docs/**", ".claude/**", "*.md"]
   push:
     branches: [main]
     paths-ignore: ["docs/**", ".claude/**", "*.md"]
@@ -19,8 +20,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    name: Look for code changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.scope.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The merge commit of a PR and its parents.
+          fetch-depth: 2
+      - id: scope
+        run: python3 scripts/ci_scope.py | tee -a "$GITHUB_OUTPUT"
+
   check:
     name: Build, test and lint
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -73,6 +90,8 @@ jobs:
   # A job of its own, so that it runs alongside the tests. The APK is unsigned.
   release-build:
     name: Build release
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -91,3 +110,23 @@ jobs:
             gradle-release-build-
       # lintDebug in the other job covers the same code. The release workflow does run this lint.
       - run: ./gradlew assembleRelease -x lintVitalRelease
+
+  # The one check that the ruleset for main requires. The jobs above cannot be required themselves:
+  # GitHub counts a skipped job as passed, also when it was skipped because `scope` failed.
+  # release.yml sets a status of the same name on its commit.
+  passed:
+    name: CI passed
+    needs: [scope, check, release-build]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          CODE: ${{ needs.scope.outputs.code }}
+          RESULTS: ${{ needs.scope.result }} ${{ needs.check.result }} ${{ needs.release-build.result }}
+        run: |
+          echo "code=$CODE, results: $RESULTS"
+          case "$CODE $RESULTS" in
+            "true success success success" | "false success skipped skipped") ;;
+            *) exit 1 ;;
+          esac

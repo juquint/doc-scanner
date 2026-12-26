@@ -23,8 +23,8 @@ POLLS_WHILE_RUNNING = 80
 def ignored_by_ci():
     text = pathlib.Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
     lists = re.findall(r"^\s*paths-ignore: (\[.*\])$", text, re.MULTILINE)
-    if len(lists) != 2 or lists[0] != lists[1]:
-        sys.exit("::error::ci.yml must have the same one-line paths-ignore list for pull_request and push.")
+    if len(lists) != 1:
+        sys.exit("::error::ci.yml must have exactly one paths-ignore list, on one line.")
     return json.loads(lists[0])
 
 

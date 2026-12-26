@@ -18,7 +18,7 @@ An issue that changes visible behaviour or stored data is done only once it has 
 
 ### Implementation and review
 
-Make every change through the `implement` skill, or `implement-spec` for a spec with several tickets, even when nothing was grilled or specified before. The exception is a change that gets no CI run (see "Continuous integration"): it needs neither these skills nor a review.
+Make every change through the `implement` skill, or `implement-spec` for a spec with several tickets, even when nothing was grilled or specified before. The exception is a change to exempt files only (see "Continuous integration"): it needs neither these skills nor a review.
 
 One issue gets one PR. Everything for that issue goes there, including small follow-ups and fixes from the review.
 
@@ -27,11 +27,13 @@ One issue gets one PR. Everything for that issue goes there, including small fol
 - An issue still open after its PR was merged: the rest gets a new PR.
 - A change without an issue: one PR, like an issue.
 
-These skills end with a PR that you open yourself; the user permits that here, in cloud sessions too, without being asked again. Every PR with a CI run, except those from Dependabot, gets an automatic review. Do not merge such a PR, or call it ready to merge, before a review has finished and every finding is settled. Read `docs/agents/review.md` before opening the PR and before acting on a finding.
+These skills end with a PR that you open yourself; the user permits that here, in cloud sessions too, without being asked again. Every PR that changes more than exempt files, except those from Dependabot, gets an automatic review. Do not merge such a PR, or call it ready to merge, before a review has finished and every finding is settled. Read `docs/agents/review.md` before opening the PR and before acting on a finding.
 
 ### Continuous integration
 
-Every PR is built, tested and linted by `.github/workflows/ci.yml`, unless it changes only `docs/`, `.claude/` or Markdown files in the repo root. Such a PR gets no run and may be merged without one. Do not merge any other PR, or call it ready to merge, while its run is missing, red or unfinished. GitHub cannot block such a merge on this repo's plan, so this rule is the only gate.
+Every PR is built, tested and linted by `.github/workflows/ci.yml`, unless it changes only exempt files: `docs/`, `.claude/` and Markdown files in the repo root. For such a PR the run skips the build and passes within a minute.
+
+Do not merge a PR, or call it ready to merge, while the check `CI passed` is missing, red or unfinished. The ruleset for `main` requires this check, so GitHub blocks such a merge, and any direct push to `main`. Do not work around it. GitHub does not check the review, so for that the rule above is the only gate.
 
 A change to the database schema needs a migration and a test for it in `ArchiveMigrationTest`.
 
