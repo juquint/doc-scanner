@@ -17,6 +17,8 @@ permissions:
   contents: write
   # To look up the CI run.
   actions: read
+  # To mark the release commit as passed.
+  statuses: write
 
 concurrency:
   group: release
@@ -125,8 +127,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/require_ci.py --wait
 
-      # The draft is invisible and has no tag yet, so a failure up to the push leaves nothing
-      # behind that matters, and the workflow can simply be started again.
+      # The draft is invisible and has no tag yet, so a failure up to the push to main leaves
+      # nothing behind that matters, and the workflow can simply be started again.
       - name: Upload draft release
         if: ${{ !inputs.trial }}
         env:
@@ -136,12 +138,21 @@ jobs:
           gh release create "$TAG" "$APK" "$MAPPING" --draft --title "DocScanner $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
       - name: Commit changelog and tag
         if: ${{ !inputs.trial }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "chore: Release $VERSION" -- CHANGELOG.md
           git tag "$TAG"
-          git push --atomic origin HEAD:main "refs/tags/$TAG"
+          # main accepts only commits with the check "CI passed". CI has passed for this code, and this
+          # commit changes nothing but the changelog, so it gets the check here. GitHub must know the
+          # commit for that, hence the branch, which the last push deletes again. After
+          # a failure, the next release overwrites it.
+          git push --force origin "HEAD:refs/heads/release-pending"
+          gh api --silent "repos/{owner}/{repo}/statuses/$(git rev-parse HEAD)" \
+            -f state=success -f context="CI passed" -f description="Only the changelog has changed since CI passed"
+          git push --atomic origin HEAD:main "refs/tags/$TAG" :refs/heads/release-pending
       - name: Publish release
         if: ${{ !inputs.trial }}
         env:

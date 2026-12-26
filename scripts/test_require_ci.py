@@ -8,7 +8,7 @@ from require_ci import ignored_by_ci, require_ci
 
 REPOSITORY = pathlib.Path(__file__).resolve().parent.parent
 
-CI = 'on:\n  pull_request:\n    paths-ignore: ["docs/**", "*.md"]\n  push:\n    paths-ignore: ["docs/**", "*.md"]\n'
+CI = 'on:\n  pull_request:\n  push:\n    paths-ignore: ["docs/**", "*.md"]\n'
 
 
 def git(*args):
@@ -25,7 +25,9 @@ def run(commit, conclusion):
     }
 
 
-class RequireCiTest(unittest.TestCase):
+class CiRepositoryTest(unittest.TestCase):
+    """Runs in a new repository that holds only ci.yml."""
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -44,6 +46,8 @@ class RequireCiTest(unittest.TestCase):
         git("commit", "-q", "-m", name)
         return git("rev-parse", "HEAD")
 
+
+class RequireCiTest(CiRepositoryTest):
     def check(self, *answers, wait=False):
         """Each answer is what GitHub returns to one request, newest run first. None is a failed one."""
         answers = list(answers)
@@ -89,9 +93,10 @@ class RequireCiTest(unittest.TestCase):
         self.assert_stops("did not pass", running, failed, wait=True)
         self.check(running, [run(self.code, "success")], wait=True)
 
-    def test_stops_when_the_two_lists_in_ci_differ(self):
-        code = self.commit(".github/workflows/ci.yml", CI.replace('"docs/**", ', "", 1))
-        self.assert_stops("same one-line", [run(code, "success")])
+    def test_stops_when_ci_does_not_have_exactly_one_list(self):
+        for text in (CI.replace("paths-ignore", "paths"), CI + CI):
+            code = self.commit(".github/workflows/ci.yml", text)
+            self.assert_stops("exactly one", [run(code, "success")])
 
     def test_survives_a_failed_request_but_not_a_lasting_failure(self):
         self.check(None, [run(self.code, "success")])

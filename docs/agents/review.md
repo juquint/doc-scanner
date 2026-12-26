@@ -1,11 +1,11 @@
 # Review
 
-`.github/workflows/review.yml` reviews a PR when it is opened or marked ready, and posts the report as a comment. It covers the same PRs as CI, except those from Dependabot. On any other PR the review never starts, not even through the label, and none is needed. The reviewer sees only the diff, the issue and the PR's comments, not the session that wrote the change.
+`.github/workflows/review.yml` reviews a PR when it is opened or marked ready, and posts the report as a comment. It covers the PRs that CI builds, except those from Dependabot. On any other PR the review never starts, not even through the label, and none is needed. The reviewer sees only the diff, the issue and the PR's comments, not the session that wrote the change.
 
 ## From change to merge
 
 1. **Open the PR** once the change is committed and pushed, and the acceptance check has run where `CLAUDE.md` asks for one.
-2. **Stay on it** until CI and the review have finished. In a cloud session, subscribe to the PR's activity; locally, use `gh pr checks <n> --watch`. A failed or incomplete review run is not a review: find the cause and start another. If CI ran but no review did, because the PR first changed only exempt files, start one with the label.
+2. **Stay on it** until CI and the review have finished. In a cloud session, subscribe to the PR's activity; locally, use `gh pr checks <n> --watch`. It can stop early, because GitHub lists a job only once those before it are done: CI has finished only when `CI passed` has a result, so run the command again until it does. A failed or incomplete review run is not a review: find the cause and start another. If CI built the PR but no review ran, because the PR first changed only exempt files, start one with the label.
 3. **Settle every finding** as described below, and push the fixes together.
 4. **Report to the user**: what the review found, what you did about it, and what is theirs to decide. The merge is the user's decision.
 
