@@ -87,6 +87,20 @@ class ClosedScanDialogWalkthroughTest {
         app.compose.onNodeWithText("Name scanned document").assertDoesNotExist()
     }
 
+    /** It is the same dialog, but closing it costs only the typed name. */
+    @Test
+    fun renaming_isClosedByATapNextToItAndByGoingBack() {
+        app.openSampleArchive()
+        for (close in listOf(::tapNextToTheDialog, ::goBack)) {
+            app.openDocumentMenu("Car policy")
+            app.compose.onNodeWithText("Rename").performClick()
+            app.compose.onNodeWithText("Rename document").assertIsDisplayed()
+            close()
+            assertQuestion(isShown = false)
+            app.compose.onNodeWithText("Rename document").assertDoesNotExist()
+        }
+    }
+
     private fun scanAndEnterName() {
         app.openSampleArchive()
         app.finishScan()

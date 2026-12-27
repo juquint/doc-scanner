@@ -411,7 +411,7 @@ class ArchiveScreenTest {
     }
 
     @Test
-    fun back_closesTheSelectionBeforeTheDialog() {
+    fun back_closesTheSelectionBeforeItAsksToDiscard() {
         val dialog = openScanDialog(filed("a", sender = "Vodafone"))
         composeRule.onNodeWithText("Recognizing sender…").performClick()
         assertEquals(listOf("Vodafone"), offered())
