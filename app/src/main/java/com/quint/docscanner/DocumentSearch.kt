@@ -2,6 +2,7 @@ package com.quint.docscanner
 
 import androidx.annotation.StringRes
 import com.quint.docscanner.data.ArchiveDocument
+import com.quint.docscanner.recognition.kindToStore
 import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
@@ -109,7 +110,7 @@ private fun matchesWithText(
 /** Whether all filters let the document through, whatever the search says. */
 private fun ArchiveDocument.passes(filter: DocumentSearchFilter, zoneId: ZoneId): Boolean =
     (filter.folderName == null || folderName == filter.folderName) &&
-        filter.kinds.matches(kind) &&
+        filter.kinds.matches(kind?.let(::kindToStore)) &&
         filter.senders.matches(sender) &&
         matchesDateFilter(this, filter.dateFilter, zoneId)
 
@@ -135,11 +136,15 @@ private fun List<ArchiveDocument>.sortedBy(order: DocumentSortOrder): List<Archi
     }
 }
 
-/** Those of [words] that occur in none of the fields. */
+/** Those of [words] that occur in none of the fields, not even as the term of the other language. */
 private fun ArchiveDocument.wordsMissing(words: List<SearchWord>): List<SearchWord> {
     if (words.isEmpty()) return words
-    val fields = listOfNotNull(name, folderName, kind, sender).map(::SearchableText)
-    return words.filterNot { word -> fields.any { word in it } }
+    val fields = listOfNotNull(name, folderName, kind?.let(::kindToStore), sender).map(::SearchableText)
+    return words.filterNot { word ->
+        fields.any { word in it } ||
+            // The words of the term may stand anywhere, like those that the user types.
+            word.translations.any { term -> term.all { part -> fields.any { it.find(part) != null } } }
+    }
 }
 
 /** Some computers, such as Macs, store an "ü" in a file name as "u" and a separate mark. */

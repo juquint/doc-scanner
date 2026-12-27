@@ -34,7 +34,7 @@ class DetailFilterWalkthroughTest {
     fun filteringByKindAndSender_showsOnlyWhatMatchesBoth() {
         openArchiveWithDetails()
         app.screenshot("filter-details-in-list")
-        app.compose.onNodeWithText("Versicherungsschein · Musterschutz").assertExists()
+        app.compose.onNodeWithText("Insurance policy · Musterschutz").assertExists()
 
         openFilter(R.string.sender)
         app.screenshot("filter-sender-options")
@@ -47,8 +47,8 @@ class DetailFilterWalkthroughTest {
         app.screenshot("filter-one-sender")
 
         openFilter(R.string.kind)
-        option("Rechnung", "1").performClick()
-        option("Steuerbescheid", "1").performClick()
+        option("Invoice", "1").performClick()
+        option("Tax assessment", "1").performClick()
         app.screenshot("filter-two-kinds-chosen")
         click(R.string.apply)
         app.compose.onNodeWithText("Kind: 2").assertExists()
@@ -93,6 +93,8 @@ class DetailFilterWalkthroughTest {
         app.screenshot("filter-search-words")
 
         app.compose.onNodeWithText("musterschutz rechnung").performTextReplacement("nothing like this")
+        // Only once the texts have been searched too, which happens in the background.
+        app.waitForText("Reset filters")
         app.compose.onNodeWithText("Reset filters").performClick()
         assertShown("Car policy", "Home contents")
     }
@@ -131,11 +133,11 @@ class DetailFilterWalkthroughTest {
     fun cancelling_leavesTheFilterAsItWas() {
         openArchiveWithDetails()
         openFilter(R.string.kind)
-        option("Rechnung", "1").performClick()
+        option("Invoice", "1").performClick()
         click(R.string.cancel)
         assertShown("Car policy", "Home contents")
         openFilter(R.string.kind)
-        option("Rechnung", "1").assertIsOff()
+        option("Invoice", "1").assertIsOff()
     }
 
     @Test

@@ -4,6 +4,7 @@ import android.net.Uri
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.LearnedSender
+import com.quint.docscanner.recognition.kindShownIn
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.mockito.Mockito.mock
@@ -63,6 +64,57 @@ class DetailSelectionTest {
         assertEquals(DocumentDetails(date, null, null), edit("", "", others))
     }
 
+    @Test
+    fun `a kind entered in either language and any case is stored in German`() {
+        listOf("Invoice", "invoice ", "Rechnung", "RECHNUNG").forEach {
+            assertEquals(it, "Rechnung", edit(it, "vodafone").kind)
+        }
+        assertEquals("Invoice copy", edit("Invoice copy", "vodafone").kind)
+        assertEquals("Gutschrift", edit("credit\u00A0note", "vodafone").kind)
+    }
+
+    @Test
+    fun `changing only the case of a kind of the list corrects nothing`() {
+        val kinds = DetailSelection.ofKinds(emptyList(), TextLanguage.ENGLISH)
+
+        assertEquals("Rechnung", kinds.toStoreAfterChange(from = "Invoice", to = "INVOICE"))
+        assertEquals("Rechnung", kinds.toStoreAfterChange(from = "Invoice", to = "Invoice"))
+    }
+
+    @Test
+    fun `a stored kind of the list stays as it is while other details change`() {
+        listOf("Rechnung", "RECHNUNG", "Invoice").forEach { stored ->
+            TextLanguage.entries.forEach { language ->
+                val document = document(kind = stored, sender = "Vodafone")
+                val shown = kindShownIn(language, stored)
+                val entered = DocumentDetails.fromFields(date, shown, "Musterfunk")
+
+                assertEquals(
+                    DocumentDetails(date, stored, "Musterfunk"),
+                    ArchiveUiState(documents = listOf(document)).editedDetails(document, entered, language)
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `the selection is in the language of the app and is narrowed by either term`() {
+        val documents = listOf(document(kind = "Invoice", sender = "A"), document(kind = "Übergabeprotokoll", sender = "B"))
+        val german = DetailSelection.ofKinds(documents, TextLanguage.GERMAN)
+        val english = DetailSelection.ofKinds(documents, TextLanguage.ENGLISH)
+
+        assertEquals(listOf("Abrechnung", "Angebot"), german.entries.take(2))
+        assertEquals(listOf("Account statement", "Certificate"), english.entries.take(2))
+        listOf(german, english).forEach {
+            assertEquals(29, it.entries.size)
+            assertEquals(listOf("Übergabeprotokoll"), it.narrowedTo("überg"))
+        }
+        assertEquals(listOf("Contract", "Employment contract", "Rental agreement"), english.narrowedTo("vertrag"))
+        assertEquals(listOf("Contract", "Employment contract"), english.narrowedTo("Contract"))
+        assertEquals(listOf("Beitragsrechnung", "Rechnung"), german.narrowedTo("Invoi"))
+        assertEquals("Invoice", english.spellingOf("rechnung"))
+    }
+
     private fun edit(
         kind: String,
         sender: String,
@@ -71,7 +123,7 @@ class DetailSelectionTest {
     ) = ArchiveUiState(
         documents = listOf(edited) + others,
         learnedSenders = listOfNotNull(learned?.let { LearnedSender(1, it, emptyList()) })
-    ).editedDetails(edited, DocumentDetails.fromFields(date, kind, sender))
+    ).editedDetails(edited, DocumentDetails.fromFields(date, kind, sender), TextLanguage.GERMAN)
 
     private fun document(kind: String, sender: String) =
         ArchiveDocument("Letter.pdf", mock(Uri::class.java), 1L, kind = kind, sender = sender)

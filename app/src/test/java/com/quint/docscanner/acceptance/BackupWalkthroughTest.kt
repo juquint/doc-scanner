@@ -1,7 +1,5 @@
 package com.quint.docscanner.acceptance
 
-import android.app.LocaleManager
-import android.os.LocaleList
 import androidx.annotation.StringRes
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
@@ -369,17 +367,14 @@ class BackupWalkthroughTest {
         app.compose.mainClock.advanceTimeBy(20_000)
         app.compose.onNodeWithText(app.text(R.string.backup_restore_skip)).performScrollTo()
         app.screenshot("restore-failed")
-        val localeManager = app.compose.activity.getSystemService(LocaleManager::class.java)
-        localeManager.applicationLocales = LocaleList.forLanguageTags("de")
-        app.deliverLanguageChange()
+        app.switchLanguage("de")
         app.compose.onNodeWithText("Ohne sie fortfahren").performScrollTo()
         app.screenshot("de-restore-failed")
         app.compose.onNodeWithText("Ohne sie fortfahren").performClick()
         app.waitForText("Ohne diese Dokumente fortfahren?")
         app.screenshot("de-restore-skip")
         app.compose.onNodeWithText("Abbrechen").performClick()
-        localeManager.applicationLocales = LocaleList.getEmptyLocaleList()
-        app.deliverLanguageChange()
+        app.switchLanguage(null)
         app.compose.onNodeWithText(app.text(R.string.backup_restore_skip)).performScrollTo().performClick()
         app.waitForText(app.text(R.string.backup_restore_skip_title))
         app.compose.onNodeWithText("The date, kind and sender of these documents", substring = true).assertExists()

@@ -33,7 +33,7 @@ private fun kindHeading(line: String): KindHeading? {
         .replace(COPY_OF, "")
     if (text.split(WHITESPACE).size > MAX_HEADING_WORDS || SENTENCE_END.containsMatchIn(text)) return null
     val (kind, match) = KINDS
-        .mapNotNull { (kind, pattern) -> pattern.find(text)?.let { kind to it } }
+        .mapNotNull { (kind, pattern) -> pattern.find(text)?.let { kind.german to it } }
         // The first term is the heading. Of two at the same place, the list has the specific one first.
         .minByOrNull { (_, match) -> match.range.first } ?: return null
     val before = text.substring(0, match.range.first).split(NON_LETTERS).filter(String::isNotEmpty)
@@ -67,47 +67,52 @@ private val COPY_OF = Regex("""^(?:ausdruck|kopie|duplikat|zweitschrift|copy)\s+
 // Recognition sometimes glues a number to the word, as in "Rechnung2026".
 private fun term(pattern: String) = Regex("""\b(?:$pattern)(?!\p{L})""")
 
-/** The specific kind comes before the general one that also matches it. */
-private val KINDS: List<Pair<String, Regex>> = listOf(
-    "Mahnung" to term("""\w*mahnung|zahlungserinnerung|payment reminder|overdue notice"""),
-    "Gutschrift" to term("""\w*gutschrift|credit note"""),
-    "Quittung" to term("""\w*quittung|receipt"""),
-    "Kassenbon" to term("""kassen-?(?:bon|beleg|zettel)"""),
-    "Angebot" to term("""\w*angebot|kostenvoranschlag|quotation|quote"""),
-    "Auftragsbestätigung" to term("""(?:auftrags|bestell)bestatigung|order confirmation"""),
-    "Lieferschein" to term("""lieferschein|delivery note|packing slip"""),
-    "Mietvertrag" to term("""\w*mietvertrag|(?:lease|rental|tenancy) agreement"""),
-    "Arbeitsvertrag" to term("""\w*(?:arbeits|anstellungs)vertrag|employment (?:contract|agreement)"""),
-    "Kündigung" to term("""\w*kundigung|(?:notice of )?termination|cancellation"""),
-    "Vertrag" to term("""\w*vertrag|contract|agreement"""),
-    "Steuerbescheid" to term("""\w*steuer-?bescheid|tax assessment(?: notice)?"""),
-    "Bescheid" to term("""\w*bescheid"""),
-    "Lohnsteuerbescheinigung" to term("""lohnsteuer-?bescheinigung|wage tax certificate"""),
-    "Kontoauszug" to term("""\w*kontoauszug|(?:bank|account) statement|statement of account"""),
-    "Gehaltsabrechnung" to term(
+/**
+ * The pattern need not match the English term: some of those only serve for showing, entering and
+ * searching.
+ *
+ * The specific kind comes before the general one that also matches it.
+ */
+private val KINDS: List<Pair<Kind, Regex>> = listOf(
+    Kind("Mahnung", "Payment reminder") to term("""\w*mahnung|zahlungserinnerung|payment reminder|overdue notice"""),
+    Kind("Gutschrift", "Credit note") to term("""\w*gutschrift|credit note"""),
+    Kind("Quittung", "Receipt") to term("""\w*quittung|receipt"""),
+    Kind("Kassenbon", "Sales receipt") to term("""kassen-?(?:bon|beleg|zettel)"""),
+    Kind("Angebot", "Quote") to term("""\w*angebot|kostenvoranschlag|quotation|quote"""),
+    Kind("Auftragsbestätigung", "Order confirmation") to term("""(?:auftrags|bestell)bestatigung|order confirmation"""),
+    Kind("Lieferschein", "Delivery note") to term("""lieferschein|delivery note|packing slip"""),
+    Kind("Mietvertrag", "Rental agreement") to term("""\w*mietvertrag|(?:lease|rental|tenancy) agreement"""),
+    Kind("Arbeitsvertrag", "Employment contract") to term("""\w*(?:arbeits|anstellungs)vertrag|employment (?:contract|agreement)"""),
+    Kind("Kündigung", "Termination notice") to term("""\w*kundigung|(?:notice of )?termination|cancellation"""),
+    Kind("Vertrag", "Contract") to term("""\w*vertrag|contract|agreement"""),
+    Kind("Steuerbescheid", "Tax assessment") to term("""\w*steuer-?bescheid|tax assessment(?: notice)?"""),
+    Kind("Bescheid", "Official notice") to term("""\w*bescheid"""),
+    Kind("Lohnsteuerbescheinigung", "Wage tax certificate") to term("""lohnsteuer-?bescheinigung|wage tax certificate"""),
+    Kind("Kontoauszug", "Account statement") to term("""\w*kontoauszug|(?:bank|account) statement|statement of account"""),
+    Kind("Gehaltsabrechnung", "Payslip") to term(
         """(?:gehalts|lohn|entgelt|verdienst|bezuge)-?abrechnung|(?:lohn|gehalts)-?\s*(?:und|/)\s*\w+abrechnung|""" +
             """abrechnung der brutto\W*netto-?bezuge|pay ?slip|salary statement"""
     ),
-    "Verbrauchsabrechnung" to term("""(?:\w*verbrauchs|jahres|strom|gas|wasser|energie)-?abrechnung"""),
-    "Arbeitszeugnis" to term("""(?:arbeits|zwischen)zeugnis|employment reference"""),
-    "Versicherungsschein" to term("""versicherungs(?:schein|police)|insurance policy|certificate of insurance"""),
-    "Beitragsrechnung" to term("""beitragsrechnung|premium invoice"""),
-    "Nebenkostenabrechnung" to term(
+    Kind("Verbrauchsabrechnung", "Utility bill") to term("""(?:\w*verbrauchs|jahres|strom|gas|wasser|energie)-?abrechnung"""),
+    Kind("Arbeitszeugnis", "Employment reference") to term("""(?:arbeits|zwischen)zeugnis|employment reference"""),
+    Kind("Versicherungsschein", "Insurance policy") to term("""versicherungs(?:schein|police)|insurance policy|certificate of insurance"""),
+    Kind("Beitragsrechnung", "Premium invoice") to term("""beitragsrechnung|premium invoice"""),
+    Kind("Nebenkostenabrechnung", "Service charge statement") to term(
         """(?:neben|betriebs|heiz)kosten-?abrechnung|(?:service charge|utility) statement"""
     ),
-    "Arztbrief" to term("""arztbrief|(?:entlassungs|entlass)(?:brief|bericht)|doctor's letter"""),
-    "Befund" to term("""\w*befund(?:bericht)?|medical report"""),
-    "Rezept" to term("""\w*rezept|prescription"""),
-    "Arbeitsunfähigkeitsbescheinigung" to
+    Kind("Arztbrief", "Medical letter") to term("""arztbrief|(?:entlassungs|entlass)(?:brief|bericht)|doctor's letter"""),
+    Kind("Befund", "Medical report") to term("""\w*befund(?:bericht)?|medical report"""),
+    Kind("Rezept", "Prescription") to term("""\w*rezept|prescription"""),
+    Kind("Arbeitsunfähigkeitsbescheinigung", "Sick note") to
         term("""arbeitsunfahigkeits-?bescheinigung|sick note"""),
-    "Bescheinigung" to term("""\w*bescheinigung|certificate"""),
-    "Abrechnung" to term("""\w*abrechnung"""),
+    Kind("Bescheinigung", "Certificate") to term("""\w*bescheinigung|certificate"""),
+    Kind("Abrechnung", "Statement") to term("""\w*abrechnung"""),
     // Not "Berechnung" and the like.
-    "Rechnung" to term("""\w*(?<!ab|be|an|um|ver)rechnung|invoice""")
+    Kind("Rechnung", "Invoice") to term("""\w*(?<!ab|be|an|um|ver)rechnung|invoice""")
 )
 
 /** The fixed list. The user can enter other kinds, but only these are recognised. */
-val RECOGNIZED_KINDS: List<String> = KINDS.map { (kind, _) -> kind }
+val RECOGNIZED_KINDS: List<Kind> = KINDS.map { (kind, _) -> kind }
 
 private val MORE_SPECIFIC = mapOf(
     "Mietvertrag" to "Vertrag",

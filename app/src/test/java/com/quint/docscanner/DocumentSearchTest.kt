@@ -304,6 +304,80 @@ class DocumentSearchTest {
     }
 
     @Test
+    fun `a term finds what the term of the other language would, in every field`() {
+        val inName = document("Stromrechnung Mai.pdf")
+        val inFolder = document("A.pdf", folder = "Rechnungen")
+        val asKind = document("B.pdf", kind = "Rechnung")
+        val asSender = document("C.pdf", sender = "Rechnungsstelle Muster")
+        val inEnglish = document("2026-12-03 Invoice Vodafone.pdf")
+        val documents = listOf(inName, inFolder, asKind, asSender, inEnglish)
+
+        listOf("Invoice", "invo", "Rechnung", "RECHN").forEach { assertEquals(it, documents, find(it, documents + document("D.pdf"))) }
+        assertEquals(listOf(inEnglish), find("rechnung vodafone", documents))
+    }
+
+    @Test
+    fun `a part of a term is translated from three letters on, whatever its accents`() {
+        val rental = document("Rental agreement.pdf")
+        val termination = document("B.pdf", kind = "Kündigung")
+        val terminationInEnglish = document("Termination notice.pdf")
+        val costs = document("C.pdf", kind = "Nebenkostenabrechnung")
+        val documents = listOf(rental, termination, terminationInEnglish, costs)
+
+        assertEquals(listOf(rental), find("Vertrag", documents))
+        assertEquals(listOf(costs), find("Service", documents))
+        assertEquals(listOf(termination, terminationInEnglish), find("kundigung", documents))
+        assertEquals(listOf(termination, terminationInEnglish), find("Ku\u0308n", documents))
+        assertEquals(listOf(termination, terminationInEnglish), find("termination notice", documents))
+        assertEquals(listOf(termination), find("Kü", documents))
+        assertEquals(listOf(termination), find("Ku\u0308", documents))
+        // Only what is a part of a term is translated, not what contains one.
+        assertEquals(emptyList<ArchiveDocument>(), find("Mietverträge", documents))
+    }
+
+    @Test
+    fun `a term of several words is found however its words are separated`() {
+        val underscores = document("2026-03_credit_note_Amazon.pdf")
+        val hyphen = document("credit-note.pdf")
+        val spread = document("Note 5.pdf", folder = "Credit")
+        val german = document("A.pdf", kind = "Gutschrift")
+        val half = document("Note 6.pdf")
+        val documents = listOf(underscores, hyphen, spread, german, half)
+
+        listOf("Gutschrift", "credit note").forEach { assertEquals(it, documents - half, find(it, documents)) }
+        assertEquals(listOf(hyphen, german), find("credit-note", documents))
+        assertEquals(listOf(underscores, german), find("credit_note", documents))
+    }
+
+    @Test
+    fun `a kind that an earlier version stored in English is searched like the German one`() {
+        val documents = listOf("Rechnung", "Invoice", "RECHNUNG").map { document("Scan.pdf", kind = it) }
+
+        listOf("Re", "Rech", "Invoice").forEach { assertEquals(it, documents, find(it, documents)) }
+    }
+
+    @Test
+    fun `Dokument and Document are searched like the terms of a kind`() {
+        val documents = listOf(document("2026-12-03 Dokument.pdf"), document("2026-12-03 Document.pdf"))
+
+        listOf("Dokument", "document", "Doku", "docu").forEach { assertEquals(it, documents, find(it, documents)) }
+    }
+
+    @Test
+    fun `the text of a document is searched only for what was typed`() {
+        val inText = document("Scan.pdf", id = 1)
+        val named = document("Rechnung.pdf", id = 2)
+        val documents = listOf(inText, named)
+        val texts = texts(1L to "Ihre Rechnung vom Mai", 2L to "Router")
+
+        assertEquals(emptyList<ArchiveDocument>(), findInTexts("Invoice", documents, texts))
+        assertEquals(listOf(named), find("Invoice", documents))
+        assertEquals(listOf(inText), findInTexts("Rechnung", documents, texts))
+        // The name has the first word only as the other term, so the text has to have just the second one.
+        assertEquals(listOf(named), findInTexts("Invoice router", documents, texts))
+    }
+
+    @Test
     fun `each word may stand in another field or on another page`() {
         val document = document("Vertrag.pdf", id = 1, sender = "Musterfunk")
         val texts = mapOf(1L to text("Seite eins Kabel", "Router"))

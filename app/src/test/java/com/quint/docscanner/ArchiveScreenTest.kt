@@ -62,6 +62,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 @RunWith(AndroidJUnit4::class)
 class ArchiveScreenTest {
@@ -88,7 +89,7 @@ class ArchiveScreenTest {
         var submittedName: String? = null
         val state = populatedState().copy(
             pendingScanUri = Uri.parse("content://scanner/new-document"),
-            suggestedDocumentName = "2026-08-30_document.pdf"
+            scannedAt = scanTime
         )
 
         composeRule.setContent {
@@ -102,7 +103,7 @@ class ArchiveScreenTest {
 
         composeRule.onNodeWithText("Name scanned document").assertIsDisplayed()
         composeRule.onNodeWithText("PDF name")
-            .assertTextContains("2026-08-30_document.pdf")
+            .assertTextContains("2026-08-30_123456_document.pdf")
             .performTextReplacement("Car insurance 2026")
         composeRule.onNodeWithText("Save").performClick()
 
@@ -162,14 +163,14 @@ class ArchiveScreenTest {
     @Test
     fun suggestedName_replacesTheScanTimeAndIsSaved() {
         val dialog = openScanDialog()
-        composeRule.onNodeWithText("Scan.pdf").assertIsDisplayed()
+        composeRule.onNodeWithText("2026-08-30_123456_document.pdf").assertIsDisplayed()
         composeRule.onNodeWithText("Recognizing name…").assertIsDisplayed()
 
         dialog.recognise(LocalDate.of(2026, 8, 20), "Rechnung", "Stadtwerke Berlin")
         composeRule.onNodeWithText("Recognizing name…").assertDoesNotExist()
         composeRule.onNodeWithText("Save").performClick()
 
-        assertEquals(listOf("2026-08-20 Rechnung Stadtwerke Berlin"), dialog.savedNames)
+        assertEquals(listOf("2026-08-20 Invoice Stadtwerke Berlin"), dialog.savedNames)
     }
 
     @Test
@@ -177,7 +178,7 @@ class ArchiveScreenTest {
         val dialog = openScanDialog()
         composeRule.onNodeWithText("Save").performClick()
 
-        assertEquals(listOf("Scan.pdf"), dialog.savedNames)
+        assertEquals(listOf("2026-08-30_123456_document.pdf"), dialog.savedNames)
     }
 
     @Test
@@ -198,11 +199,11 @@ class ArchiveScreenTest {
         val dialog = openScanDialog()
         dialog.recognise(LocalDate.of(2026, 8, 20), "Rechnung")
         composeRule.onNodeWithText("No date").performClick()
-        composeRule.onNodeWithText("PDF name").assertTextContains("Rechnung")
+        composeRule.onNodeWithText("PDF name").assertTextContains("Invoice")
 
         composeRule.onNodeWithText("Set document date").performClick()
         composeRule.onNodeWithText("OK").performClick()
-        composeRule.onNodeWithText("${LocalDate.now()} Rechnung").assertIsDisplayed()
+        composeRule.onNodeWithText("${LocalDate.now()} Invoice").assertIsDisplayed()
     }
 
     @Test
@@ -211,10 +212,10 @@ class ArchiveScreenTest {
         dialog.recognise(null)
         composeRule.onNodeWithText("Set document date").performClick()
         composeRule.onNodeWithText("OK").performClick()
-        composeRule.onNodeWithText("${LocalDate.now()} Dokument").assertIsDisplayed()
+        composeRule.onNodeWithText("${LocalDate.now()} Document").assertIsDisplayed()
 
         composeRule.onNodeWithText("No date").performClick()
-        composeRule.onNodeWithText("Scan.pdf").assertIsDisplayed()
+        composeRule.onNodeWithText("2026-08-30_123456_document.pdf").assertIsDisplayed()
     }
 
     @Test
@@ -224,7 +225,7 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText("Recognizing sender…").assertIsDisplayed()
 
         dialog.recognise(LocalDate.of(2026, 8, 20), "Rechnung", "Stadtwerke Berlin")
-        composeRule.onNode(field("Kind")).assertTextContains("Rechnung")
+        composeRule.onNode(field("Kind")).assertTextContains("Invoice")
         composeRule.onNode(field("Sender")).assertTextContains("Stadtwerke Berlin")
         composeRule.onNodeWithText("Save").performClick()
 
@@ -266,7 +267,7 @@ class ArchiveScreenTest {
         composeRule.onNode(field("Kind")).performTextClearance()
         composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Müller-Partner")
         composeRule.onNode(field("Sender")).performTextReplacement(" ")
-        composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Dokument")
+        composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Document")
         composeRule.onNodeWithText("Save").performClick()
         assertEquals(DocumentDetails(LocalDate.of(2026, 8, 20)), dialog.savedDetails.last())
     }
@@ -285,7 +286,7 @@ class ArchiveScreenTest {
         assertEquals("Vodafone", dialog.savedDetails.single().sender)
 
         composeRule.onNodeWithText("Reset name").performScrollTo().performClick()
-        composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Rechnung Vodafone")
+        composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Invoice Vodafone")
         composeRule.onNodeWithText("Reset name").assertDoesNotExist()
         composeRule.onNode(field("Kind")).performTextClearance()
         composeRule.onNodeWithText("PDF name").assertTextContains("2026-08-20 Vodafone")
@@ -334,9 +335,9 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText("Recognizing kind…").performClick()
 
         val kinds = offered()
-        assertEquals(listOf("Abrechnung", "Angebot", "Arbeitsunfähigkeitsbescheinigung"), kinds.take(3))
+        assertEquals(listOf("Account statement", "Certificate", "Contract"), kinds.take(3))
         // As in a dictionary, so not after Z.
-        assertEquals(listOf("Steuerbescheid", "Übergabeprotokoll", "Verbrauchsabrechnung"), kinds.slice(24..26))
+        assertEquals(listOf("Termination notice", "Übergabeprotokoll", "Utility bill"), kinds.slice(25..27))
         assertEquals(29, kinds.size)
         assertEquals(kinds.distinct(), kinds)
     }
@@ -486,9 +487,9 @@ class ArchiveScreenTest {
         app.state = scan("next", RecognizedDocument(LocalDate.of(2026, 3, 12), "Vertrag", "Stadtwerke"))
 
         composeRule.onNodeWithText("12 Mar 2026").assertIsDisplayed()
-        composeRule.onNode(field("Kind")).assertTextContains("Vertrag")
+        composeRule.onNode(field("Kind")).assertTextContains("Contract")
         composeRule.onNode(field("Sender")).assertTextContains("Stadtwerke")
-        composeRule.onNodeWithText("PDF name").assertTextContains("2026-03-12 Vertrag Stadtwerke")
+        composeRule.onNodeWithText("PDF name").assertTextContains("2026-03-12 Contract Stadtwerke")
     }
 
     @Test
@@ -591,7 +592,7 @@ class ArchiveScreenTest {
 
     private fun scan(name: String, recognized: RecognizedDocument = RecognizedDocument()) = populatedState().copy(
         pendingScanUri = Uri.parse("content://scanner/$name"),
-        suggestedDocumentName = "2026-08-30_123456_document.pdf",
+        scannedAt = scanTime,
         recognizedDocument = recognized
     )
 
@@ -756,6 +757,7 @@ class ArchiveScreenTest {
         assertEquals(listOf("Vodafone", "Musterfunk", "Vodafone"), saved.map { it.sender })
     }
 
+    private val scanTime = LocalDateTime.of(2026, 8, 30, 12, 34, 56)
     private val domain = SenderMark(SenderMarkType.DOMAIN, "musterfunk.de")
     private val iban = SenderMark(SenderMarkType.IBAN, "DE89370400440532013000")
 
@@ -774,7 +776,7 @@ class ArchiveScreenTest {
             populatedState().copy(
                 documents = documents.toList(),
                 pendingScanUri = Uri.parse("content://scanner/new-document"),
-                suggestedDocumentName = "Scan.pdf",
+                scannedAt = scanTime,
                 isRecognizing = true
             )
         )
@@ -797,7 +799,7 @@ class ArchiveScreenTest {
     fun blankDocumentName_disablesSave() {
         val state = populatedState().copy(
             pendingScanUri = Uri.parse("content://scanner/new-document"),
-            suggestedDocumentName = "Suggested.pdf"
+            scannedAt = scanTime
         )
         composeRule.setContent {
             DocScannerTheme {
@@ -986,12 +988,12 @@ class ArchiveScreenTest {
         )
         val tester = StateRestorationTester(composeRule)
         tester.setContent { DocScannerTheme { TestArchiveScreen(state = state) } }
-        composeRule.onNode(hasText("Rechnung") and hasClickAction() and isSelectable()).performClick()
-        composeRule.onNode(hasText("Rechnung") and isToggleable()).performClick().assertIsOff()
+        composeRule.onNode(hasText("Invoice") and hasClickAction() and isSelectable()).performClick()
+        composeRule.onNode(hasText("Invoice") and isToggleable()).performClick().assertIsOff()
 
         tester.emulateSavedInstanceStateRestore()
 
-        composeRule.onNode(hasText("Rechnung") and isToggleable()).assertIsOff()
+        composeRule.onNode(hasText("Invoice") and isToggleable()).assertIsOff()
     }
 
     @Test

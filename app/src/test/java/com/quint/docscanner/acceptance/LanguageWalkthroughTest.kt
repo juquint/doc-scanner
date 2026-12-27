@@ -1,7 +1,6 @@
 package com.quint.docscanner.acceptance
 
 import android.app.LocaleManager
-import android.os.LocaleList
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
@@ -57,8 +56,7 @@ class LanguageWalkthroughTest {
     @Test
     fun aLanguageChosenInAndroid_isShownInTheSettings() {
         app.openSampleArchive()
-        localeManager.applicationLocales = LocaleList.forLanguageTags("de")
-        app.deliverLanguageChange()
+        app.switchLanguage("de")
 
         clickIcon("Einstellungen")
         app.compose.onNodeWithText("Deutsch").assertIsSelected()
@@ -70,14 +68,12 @@ class LanguageWalkthroughTest {
         renameCarPolicyTo("Car policy 2026")
         app.waitForText("Document renamed to Car policy 2026.pdf")
 
-        localeManager.applicationLocales = LocaleList.forLanguageTags("de")
-        app.deliverLanguageChange()
+        app.switchLanguage("de")
         app.waitForText("Dokument umbenannt in Car policy 2026.pdf")
         app.screenshot("de-message")
 
         app.compose.mainClock.advanceTimeBy(20_000)
-        localeManager.applicationLocales = LocaleList.getEmptyLocaleList()
-        app.deliverLanguageChange()
+        app.switchLanguage(null)
         app.compose.onNodeWithText("Document renamed", substring = true).assertDoesNotExist()
     }
 

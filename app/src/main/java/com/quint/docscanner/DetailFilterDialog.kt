@@ -78,7 +78,7 @@ fun DetailFilterDialog(
     val listState = rememberLazyListState()
     // With the current ones, so that an entry no document has does not vanish at the tap that removes it.
     val options = optionsFor(DetailFilter(current.values + chosen.values)).filter { option ->
-        query.isBlank() || option.value?.contains(query.trim(), ignoreCase = true) == true
+        query.isBlank() || option.shown?.contains(query.trim(), ignoreCase = true) == true
     }
 
     AlertDialog(
@@ -109,7 +109,7 @@ fun DetailFilterDialog(
                 LazyColumn(state = listState, modifier = Modifier.weight(1f, fill = false)) {
                     items(options) { option ->
                         OptionRow(
-                            name = option.value ?: stringResource(without),
+                            name = option.shown ?: stringResource(without),
                             count = option.count,
                             isChosen = chosen.contains(option.value),
                             onToggle = { chosen = chosen.toggled(option.value) }
