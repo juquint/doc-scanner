@@ -7,7 +7,9 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
@@ -21,6 +23,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -164,6 +167,89 @@ class DocumentListWalkthroughTest {
         app.compose.onNodeWithText("Filter and sort").assertDoesNotExist()
         listOf("No kind", "No sender").forEach { chip(it).assertIsDisplayed() }
         app.screenshot("list-landscape-chips")
+    }
+
+    @Test
+    fun theSelectedFolder_isInViewWheneverTheListOpens() = selectTheLastFolder("list-many-folders")
+
+    @Test
+    @Config(qualifiers = "+de-rDE-night")
+    fun theSelectedFolder_isInView_inGermanAndDark() = selectTheLastFolder("list-de-dark-many-folders")
+
+    @Test
+    @Config(qualifiers = "+ar-ldrtl")
+    fun theSelectedFolder_isInView_fromRightToLeft() = selectTheLastFolder("list-rtl-many-folders")
+
+    private fun selectTheLastFolder(screenshot: String) {
+        openManyFolders()
+        folder("Folder 9").assertIsNotDisplayed()
+
+        click(R.string.folders)
+        app.compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Folder 9"))
+        app.compose.onNode(hasText("Folder 9") and hasClickAction()).performClick()
+        assertInView("Folder 9")
+        app.screenshot(screenshot)
+
+        click(R.string.folders)
+        click(R.string.documents)
+        assertInView("Folder 9")
+
+        recreate("+w891dp-h411dp-land")
+        assertInView("Folder 9")
+        recreate("+w411dp-h891dp-port")
+        assertInView("Folder 9")
+
+        chooseWithoutSender()
+        app.closeFilterSheet()
+        click(R.string.filters_reset)
+        assertInView(app.text(R.string.filter_all))
+    }
+
+    @Test
+    fun aFolderAddedOutsideTheApp_leavesTheSelectedOneInView() {
+        openManyFolders()
+        folder("Folder 9").performScrollTo().performClick()
+        assertInView("Folder 9")
+        app.archive.file("Another folder with a long name").mkdir()
+        app.reloadArchive()
+        assertInView("Folder 9")
+    }
+
+    @Test
+    fun whereTheUserScrollsTheFolders_theyStay() {
+        openManyFolders()
+        repeat(12) { app.archive.addDocument("Folder 9/Letter $it.pdf") }
+        app.reloadArchive()
+        folder("Folder 9").performScrollTo().performClick()
+        assertInView("Folder 9")
+
+        folder("Folder 1").performScrollTo()
+        // Something else changes, and the row is out of view for a while.
+        app.compose.onNode(hasSetTextAction()).performTextInput("Letter")
+        val list = app.compose.onAllNodes(hasScrollToNodeAction()).onFirst()
+        list.performScrollToNode(hasText("Letter 0"))
+        folder("Folder 1").assertDoesNotExist()
+        list.performScrollToNode(hasSetTextAction())
+        app.compose.waitForIdle()
+
+        folder("Folder 1").assertIsDisplayed()
+        folder("Folder 9").assertIsNotDisplayed()
+    }
+
+    private fun openManyFolders() {
+        app.openSampleArchive()
+        (1..9).forEach { app.archive.file("Folder $it").mkdir() }
+        app.reloadArchive()
+    }
+
+    private fun folder(name: String) = app.compose.onNode(hasText(name) and isSelectable())
+
+    /** As a whole, not just with an edge. */
+    private fun assertInView(folder: String) {
+        app.compose.waitForIdle()
+        val chip = folder(folder).assertIsSelected().getUnclippedBoundsInRoot()
+        val screen = app.compose.onRoot().getUnclippedBoundsInRoot()
+        assertTrue("$chip $screen", chip.left >= 0.dp && chip.right <= screen.right)
     }
 
     @Test

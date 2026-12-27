@@ -59,7 +59,6 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -632,6 +631,7 @@ private fun DocumentsContent(
     // From the same documents and filter, so that no document is in both.
     val foundInText = state.documentsFoundInText
     val folderColors = remember(state.folders) { state.folders.associate { it.name to it.color } }
+    val folderRow = rememberFolderRowState()
     var filterSheetOpen by rememberSaveable { mutableStateOf(false) }
     var openFilter by rememberSaveable { mutableStateOf<DocumentFilterField?>(null) }
 
@@ -686,33 +686,7 @@ private fun DocumentsContent(
             }
         }
         item {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = filter.folderName == null,
-                    onClick = { onFolderFilterChange(null) },
-                    label = { Text(stringResource(R.string.filter_all)) }
-                )
-                state.folders.forEach { folder ->
-                    val accent = folderAccentColor(folder.color)
-                    FilterChip(
-                        selected = filter.folderName == folder.name,
-                        onClick = { onFolderFilterChange(folder.name) },
-                        label = { Text(folder.name) },
-                        leadingIcon = {
-                            FolderSymbol(folder.color, size = 18.dp)
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = accent.copy(alpha = 0.10f),
-                            selectedContainerColor = accent.copy(alpha = 0.28f),
-                            labelColor = MaterialTheme.colorScheme.onSurface,
-                            selectedLabelColor = MaterialTheme.colorScheme.onSurface
-                        )
-                    )
-                }
-            }
+            FolderFilterRow(state.folders, filter.folderName, onFolderFilterChange, folderRow)
         }
         if (filter.activeFilters > 0) {
             item {
