@@ -57,15 +57,38 @@ fun filterAndSortDocuments(
     zoneId: ZoneId = ZoneId.systemDefault()
 ): List<ArchiveDocument> {
     val words = SearchWord.wordsOf(filter.query)
-    val matching = documents.filter { document ->
-        (filter.folderName == null || document.folderName == filter.folderName) &&
-            document.mentionsAll(words) &&
-            filter.kinds.matches(document.kind) &&
-            filter.senders.matches(document.sender) &&
-            matchesDateFilter(document, filter.dateFilter, zoneId)
-    }
+    return documents.filter { it.passes(filter, zoneId) && it.wordsMissing(words).isEmpty() }.sortedBy(filter.sortOrder)
+}
 
-    return when (filter.sortOrder) {
+/**
+ * The documents that the search finds only with their text, so none that [filterAndSortDocuments] finds
+ * in the same [documents]. [texts] has what was read so far, by [ArchiveDocument.metadataId].
+ */
+fun findInTexts(
+    documents: List<ArchiveDocument>,
+    filter: DocumentSearchFilter,
+    texts: Map<Long, DocumentText>,
+    zoneId: ZoneId = ZoneId.systemDefault()
+): List<ArchiveDocument> {
+    val words = SearchWord.wordsOf(filter.query)
+    return documents.filter { document ->
+        val text = texts[document.metadataId]
+        if (text == null || !document.passes(filter, zoneId)) return@filter false
+        val missing = document.wordsMissing(words)
+        missing.isNotEmpty() && missing.all { it in text }
+    }.sortedBy(filter.sortOrder)
+}
+
+/** Whether all filters let the document through, whatever the search says. */
+private fun ArchiveDocument.passes(filter: DocumentSearchFilter, zoneId: ZoneId): Boolean =
+    (filter.folderName == null || folderName == filter.folderName) &&
+        filter.kinds.matches(kind) &&
+        filter.senders.matches(sender) &&
+        matchesDateFilter(this, filter.dateFilter, zoneId)
+
+private fun List<ArchiveDocument>.sortedBy(order: DocumentSortOrder): List<ArchiveDocument> {
+    val matching = this
+    return when (order) {
         DocumentSortOrder.FILE_NEWEST -> matching.sortedByDescending(ArchiveDocument::lastModified)
         DocumentSortOrder.FILE_OLDEST -> matching.sortedBy(ArchiveDocument::lastModified)
         DocumentSortOrder.DOCUMENT_DATE_NEWEST -> matching.sortedWith(
@@ -85,10 +108,11 @@ fun filterAndSortDocuments(
     }
 }
 
-private fun ArchiveDocument.mentionsAll(words: List<SearchWord>): Boolean {
-    if (words.isEmpty()) return true
+/** Those of [words] that occur in none of the fields. */
+private fun ArchiveDocument.wordsMissing(words: List<SearchWord>): List<SearchWord> {
+    if (words.isEmpty()) return words
     val fields = listOfNotNull(name, folderName, kind, sender).map(::SearchableText)
-    return words.all { word -> fields.any { word in it } }
+    return words.filterNot { word -> fields.any { word in it } }
 }
 
 /** Some computers, such as Macs, store an "ü" in a file name as "u" and a separate mark. */

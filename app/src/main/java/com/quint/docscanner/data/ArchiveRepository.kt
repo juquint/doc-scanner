@@ -3,6 +3,7 @@ package com.quint.docscanner.data
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.util.Log
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -10,6 +11,9 @@ import androidx.datastore.preferences.preferencesDataStore
 import androidx.documentfile.provider.DocumentFile
 import com.quint.docscanner.R
 import com.quint.docscanner.UiText
+import com.quint.docscanner.reading.ReadingScheduler
+import com.quint.docscanner.reading.WorkManagerReadingScheduler
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -27,6 +31,8 @@ class ArchiveRepository(
         ArchiveDatabase.getInstance(context).documentMetadataDao(),
     private val folderMetadataDao: FolderMetadataDao =
         ArchiveDatabase.getInstance(context).folderMetadataDao(),
+    private val textDao: DocumentTextDao = ArchiveDatabase.getInstance(context).documentTextDao(),
+    private val readingScheduler: ReadingScheduler = WorkManagerReadingScheduler(context.applicationContext),
     private val currentTimeMillis: () -> Long = System::currentTimeMillis
 ) : ArchiveDataSource {
     private val appContext = context.applicationContext
@@ -155,22 +161,36 @@ class ArchiveRepository(
         }
         val savedName = destination.name ?: fileName
         val now = currentTimeMillis()
-        metadataDao.insertReplacing(
-            DocumentMetadataEntity(
-                archiveUri = rootUri.toString(),
-                documentUri = destination.uri.toString(),
-                name = savedName,
-                folderName = folder.name,
-                documentDateEpochDay = details.date?.toEpochDay(),
-                createdAt = now,
-                createdAtFromFile = false,
-                updatedAt = now,
-                fileLastModifiedAt = destination.lastModified().takeIf { it > 0L },
-                kind = details.kind,
-                sender = details.sender
+        // The file is there now, so its details and the reading follow even if the app is just being closed.
+        withContext(NonCancellable) {
+            metadataDao.insertScan(
+                DocumentMetadataEntity(
+                    archiveUri = rootUri.toString(),
+                    documentUri = destination.uri.toString(),
+                    name = savedName,
+                    folderName = folder.name,
+                    documentDateEpochDay = details.date?.toEpochDay(),
+                    createdAt = now,
+                    createdAtFromFile = false,
+                    updatedAt = now,
+                    fileLastModifiedAt = destination.lastModified().takeIf { it > 0L },
+                    kind = details.kind,
+                    sender = details.sender
+                )
             )
-        )
+            readUnreadDocuments(rootUri)
+        }
         savedName
+    }
+
+    override suspend fun readUnreadDocuments(rootUri: Uri): Unit = withContext(Dispatchers.IO) {
+        try {
+            if (textDao.unreadDocuments(rootUri.toString()).isNotEmpty()) readingScheduler.schedule()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not schedule the reading: ${error.javaClass.simpleName}")
+        }
     }
 
     /** Cannot be cancelled in between, or the file would have its new name and the details the old URI. */
@@ -585,6 +605,7 @@ class ArchiveRepository(
     )
 
     private companion object {
+        const val TAG = "ArchiveRepository"
         val ARCHIVE_ROOT_URI = stringPreferencesKey("archive_root_uri")
         const val PDF_MIME_TYPE = "application/pdf"
         const val PDF_EXTENSION = ".pdf"

@@ -2,8 +2,8 @@ package com.quint.docscanner.recognition
 
 import android.content.Context
 import android.net.Uri
+import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.Dispatchers
@@ -20,13 +20,15 @@ class MlKitPageTextReader(private val context: Context) : PageTextReader {
 
     override suspend fun read(page: Uri): List<TextLine> = withContext(Dispatchers.IO) {
         val image = InputImage.fromFilePath(context, page)
-        val text = suspendCancellableCoroutine<Text> { continuation ->
-            recognizer.process(image)
-                .addOnSuccessListener(continuation::resume)
-                .addOnFailureListener(continuation::resumeWithException)
-        }
+        val text = recognizer.process(image).await()
         text.textBlocks.flatMap { it.lines }.mapNotNull { line ->
             line.boundingBox?.let { TextLine(line.text, it.left, it.top, it.right, it.bottom) }
         }
     }
+}
+
+/** Cancelling ends only the waiting, not the task. */
+internal suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { continuation ->
+    addOnSuccessListener(continuation::resume)
+    addOnFailureListener(continuation::resumeWithException)
 }

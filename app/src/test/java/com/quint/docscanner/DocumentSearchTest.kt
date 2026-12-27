@@ -289,6 +289,130 @@ class DocumentSearchTest {
         assertEquals(documents, find("yildiz", documents))
     }
 
+    @Test
+    fun `documents that need their text are found apart from those that do not`() {
+        val named = document("Rechnung Musterfunk.pdf", id = 1)
+        val inText = document("Scan.pdf", id = 2)
+        val neither = document("Letter.pdf", id = 3)
+        val unread = document("Unread.pdf", id = 4)
+        val documents = listOf(named, inText, neither, unread)
+        val texts = texts(1L to "Rechnung", 2L to "Ihre Stromrechnung", 3L to "Hallo")
+
+        assertEquals(listOf(named), find("rechnung", documents))
+        assertEquals(listOf(inText), findInTexts("rechnung", documents, texts))
+        assertEquals(emptyList<ArchiveDocument>(), findInTexts("  ", documents, texts))
+    }
+
+    @Test
+    fun `each word may stand in another field or on another page`() {
+        val document = document("Vertrag.pdf", id = 1, sender = "Musterfunk")
+        val texts = mapOf(1L to DocumentText(listOf("Seite eins Kabel", "Router").map(::SearchableText)))
+
+        listOf("vertrag router", "router MUSTERFUNK", "kabel insurance router")
+            .forEach { assertEquals(it, listOf(document), findInTexts(it, listOf(document), texts)) }
+        assertEquals(emptyList<ArchiveDocument>(), findInTexts("vertrag router telefon", listOf(document), texts))
+    }
+
+    @Test
+    fun `a single character is not looked for in the text`() {
+        val withFive = document("Scan 5.pdf", id = 1)
+        val without = document("Scan.pdf", id = 2)
+        val texts = texts(1L to "Kabel", 2L to "Kabel 5 x ß")
+
+        assertEquals(listOf(withFive), findInTexts("kabel 5", listOf(withFive, without), texts))
+        listOf("x", "kabel x", "ß", "u\u0308")
+            .forEach { assertEquals(it, 0, findInTexts(it, listOf(without), texts(2L to "Kabel x ß ss ü")).size) }
+    }
+
+    @Test
+    fun `a number typed with spaces is found in the text although one group is a single digit`() {
+        val document = document("Scan.pdf", id = 1)
+        listOf("Kundennummer 12 345 6", "Kundennummer 123456").forEach { text ->
+            listOf("12 345 6", "123456", "kundennummer 12 345 6").forEach {
+                assertEquals("$it in $text", listOf(document), findInTexts(it, listOf(document), texts(1L to text)))
+            }
+        }
+        val other = mapOf(
+            "6 12 345" to "Kundennummer 12 345 7 6", "1 234 567" to "Betrag 234 567", "7 kabel 6" to "76 Kabel"
+        )
+        other.forEach { (query, text) ->
+            assertEquals(query, 0, findInTexts(query, listOf(document), texts(1L to text)).size)
+        }
+        val swiss = texts(1L to "IBAN CH9300762011623852957")
+        assertEquals(1, findInTexts("CH93 0076 2011 6238 5295 7", listOf(document), swiss).size)
+        assertEquals(0, findInTexts("CH93 0076 2011 6238 5295 8", listOf(document), swiss).size)
+    }
+
+    @Test
+    fun `words hyphenated at the end of a line are found, with and without a hyphen of their own`() {
+        val document = document("Scan.pdf", id = 1)
+        val texts = texts(
+            1L to "Ihre Strom-\nrechnung per E- \r\n Mail von der Landesversicherungs-\nanstalt Baden-Württem-\nberg, " +
+                "Kunden-\nnummer 47-\n11, Nord\u00ADsee"
+        )
+
+        listOf(
+            "stromrechnung", "Strom-rechnung", "rechnung", "strom", "e-mail", "email", "landesversicherungsanstalt",
+            "baden-württemberg", "kundennummer 47-11", "4711", "strom-", "nordsee"
+        ).forEach { assertEquals(it, listOf(document), findInTexts(it, listOf(document), texts)) }
+        listOf("strom--rechnung", "badenwürttemberg", "perE", "mail-von")
+            .forEach { assertEquals(it, 0, findInTexts(it, listOf(document), texts).size) }
+    }
+
+    @Test
+    fun `a hyphen within a line is part of the word, and a dash or a line without one joins nothing`() {
+        val document = document("Scan.pdf", id = 1)
+        val texts = texts(1L to "E-Mail Strom\nzähler Januar -\nMärz")
+
+        assertEquals(1, findInTexts("e-mail", listOf(document), texts).size)
+        listOf("email", "stromzähler", "januarmärz", "januar-märz")
+            .forEach { assertEquals(it, 0, findInTexts(it, listOf(document), texts).size) }
+    }
+
+    @Test
+    fun `numbers on two lines stay two numbers`() {
+        val document = document("Scan.pdf", id = 1)
+        val texts = texts(1L to "Menge 120\n240\nIBAN DE02 1203\n0000 1")
+
+        listOf("2024", "120240").forEach { assertEquals(it, 0, findInTexts(it, listOf(document), texts).size) }
+        // Typed in groups, a number is also found when it goes on in the next line.
+        assertEquals(1, findInTexts("DE02 1203 0000", listOf(document), texts).size)
+    }
+
+    @Test
+    fun `all filters and the order apply to matches in the text too`() {
+        val june = LocalDate.of(2025, 6, 10)
+        val b = document("B.pdf", id = 1, kind = "Rechnung", sender = "Muster", documentDate = june)
+        val a = document("A.pdf", id = 2, kind = "Rechnung", sender = "Muster", documentDate = june)
+        val others = listOf(
+            document("C.pdf", id = 3, kind = "Rechnung", sender = "Muster", documentDate = june, folder = "Taxes"),
+            document("D.pdf", id = 4, kind = "Brief", sender = "Muster", documentDate = june),
+            document("E.pdf", id = 5, kind = "Rechnung", sender = "Other", documentDate = june),
+            document("F.pdf", id = 6, kind = "Rechnung", sender = "Muster", documentDate = LocalDate.of(2025, 7, 1))
+        )
+        val texts = (1L..6L).associateWith { DocumentText(listOf("Kabel").map(::SearchableText)) }
+        val filter = DocumentSearchFilter(
+            query = "kabel",
+            folderName = "Insurance",
+            dateFilter = DocumentDateFilter(
+                DocumentDateField.DOCUMENT_DATE, LocalDate.of(2025, 6, 1), LocalDate.of(2025, 7, 1)
+            ),
+            kinds = DetailFilter("Rechnung"),
+            senders = DetailFilter("Muster")
+        )
+
+        val found = { order: DocumentSortOrder ->
+            findInTexts(others + b + a, filter.copy(sortOrder = order), texts)
+        }
+        assertEquals(listOf(a, b), found(DocumentSortOrder.NAME_ASCENDING))
+        assertEquals(listOf(b, a), found(DocumentSortOrder.NAME_DESCENDING))
+    }
+
+    private fun texts(vararg texts: Pair<Long, String>) = texts.associate { (id, page) -> id to DocumentText(listOf(page).map(::SearchableText)) }
+
+    private fun findInTexts(query: String, documents: List<ArchiveDocument>, texts: Map<Long, DocumentText>) =
+        findInTexts(documents, DocumentSearchFilter(query = query), texts)
+
     private fun find(query: String, documents: List<ArchiveDocument>) =
         search(documents, DocumentSearchFilter(query = query))
 
@@ -302,12 +426,14 @@ class DocumentSearchTest {
         createdAt: Long? = null,
         updatedAt: Long? = null,
         kind: String? = null,
-        sender: String? = null
+        sender: String? = null,
+        id: Long? = null
     ) = ArchiveDocument(
         name = name,
         uri = mock(Uri::class.java),
         lastModified = 1L,
         folderName = folder,
+        metadataId = id,
         documentDate = documentDate,
         kind = kind,
         sender = sender,

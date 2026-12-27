@@ -22,6 +22,12 @@ interface ArchiveDataSource {
     ): String
 
     /**
+     * Has the text of the documents that still need it read in the background. Never fails, because
+     * nothing the user asks for depends on it.
+     */
+    suspend fun readUnreadDocuments(rootUri: Uri)
+
+    /**
      * Returns the name the document has then. After a [DocumentChangedException] the archive has to
      * be loaded again; after any other failure the document is as it was.
      */

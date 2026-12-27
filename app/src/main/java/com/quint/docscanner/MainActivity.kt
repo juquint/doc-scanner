@@ -100,6 +100,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -120,6 +121,7 @@ import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.RoomLearnedSenders
+import com.quint.docscanner.reading.RoomTextSearch
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.MlKitPageTextReader
 import com.quint.docscanner.ui.theme.DocScannerTheme
@@ -200,7 +202,8 @@ class MainActivity : ComponentActivity() {
             ArchiveViewModel.Factory(
                 ArchiveRepository(applicationContext),
                 DocumentRecognizer(MlKitPageTextReader(applicationContext)),
-                RoomLearnedSenders(ArchiveDatabase.getInstance(applicationContext).learnedSenderDao())
+                RoomLearnedSenders(ArchiveDatabase.getInstance(applicationContext).learnedSenderDao()),
+                RoomTextSearch(ArchiveDatabase.getInstance(applicationContext).documentTextDao())
             )
         )[ArchiveViewModel::class.java]
         backupViewModel = ViewModelProvider(
@@ -683,7 +686,9 @@ private fun DocumentsContent(
     onOpenWhatsNew: () -> Unit,
     onDismissUpdate: () -> Unit
 ) {
-    val visibleDocuments = filterAndSortDocuments(state.documents, filter)
+    val visibleDocuments = remember(state.documents, filter) { filterAndSortDocuments(state.documents, filter) }
+    // From the same documents and filter, so that no document is in both.
+    val foundInText = state.documentsFoundInText
     var openFilter by rememberSaveable { mutableStateOf<OpenFilter?>(null) }
 
     LazyColumn(
@@ -823,7 +828,32 @@ private fun DocumentsContent(
                 }
             }
         }
-        if (visibleDocuments.isEmpty()) {
+        val documentCards = { documents: List<ArchiveDocument> ->
+            items(documents, key = { it.uri.toString() }) { document ->
+                DocumentCard(
+                    document,
+                    onOpenDocument,
+                    onBeginRename,
+                    onBeginEditDetails,
+                    onRequestDelete
+                )
+            }
+        }
+        documentCards(visibleDocuments)
+        if (!foundInText.isNullOrEmpty()) {
+            item {
+                Text(
+                    stringResource(R.string.found_in_text, foundInText.size.toString()),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier
+                        .padding(top = 12.dp)
+                        .semantics { heading() }
+                )
+            }
+            documentCards(foundInText)
+        }
+        // Nothing yet while the texts are being searched.
+        if (visibleDocuments.isEmpty() && foundInText?.isEmpty() == true) {
             item {
                 val isNarrowed = filter.query.isNotBlank() || filter.hasActiveChip
                 Column(modifier = Modifier.padding(vertical = 32.dp)) {
@@ -833,16 +863,6 @@ private fun DocumentsContent(
                     )
                     if (isNarrowed) ResetFiltersButton(onResetFilters)
                 }
-            }
-        } else {
-            items(visibleDocuments, key = { it.uri.toString() }) { document ->
-                DocumentCard(
-                    document,
-                    onOpenDocument,
-                    onBeginRename,
-                    onBeginEditDetails,
-                    onRequestDelete
-                )
             }
         }
     }

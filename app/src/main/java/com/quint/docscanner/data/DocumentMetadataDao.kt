@@ -34,7 +34,16 @@ interface DocumentMetadataDao {
 
     /** For a new document. A row with its URI is left over from one that was deleted outside the app. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertReplacing(entity: DocumentMetadataEntity)
+    suspend fun insertReplacing(entity: DocumentMetadataEntity): Long
+
+    /** Like [insertReplacing], and notes that its text is to be read. */
+    @Transaction
+    suspend fun insertScan(entity: DocumentMetadataEntity) {
+        insert(DocumentReadingEntity(documentId = insertReplacing(entity)))
+    }
+
+    @Insert
+    suspend fun insert(reading: DocumentReadingEntity)
 
     @Update
     suspend fun update(entity: DocumentMetadataEntity)

@@ -113,6 +113,7 @@
     <string name="filter_label">%1$s: %2$s</string>
     <string name="date_range">%1$s–%2$s</string>
     <string name="no_documents">No documents here yet.</string>
+    <string name="found_in_text">Found in the text (%1$s)</string>
     <string name="no_matches">No documents match your filters.</string>
     <string name="sort_file_newest">File: newest</string>
     <string name="sort_file_oldest">File: oldest</string>

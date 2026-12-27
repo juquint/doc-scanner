@@ -1,0 +1,186 @@
+package com.quint.docscanner.acceptance
+
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.testing.WorkManagerTestInitHelper
+import com.quint.docscanner.R
+import com.quint.docscanner.reading.WorkManagerReadingScheduler
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.IOException
+
+@RunWith(AndroidJUnit4::class)
+class TextSearchWalkthroughTest {
+    @get:Rule
+    val app = AcceptanceRule()
+
+    @Test
+    fun aSavedScan_isFoundByItsText_belowTheDocumentsFoundWithoutIt() {
+        app.pdfs.put("Scan", "Musterfunk GmbH", "Zählernummer 12 345 6 für Ihre Strom-\nrechnung und die Car policy")
+        app.openSampleArchive()
+        saveScan("Letter")
+        // Saving has not waited for this.
+        assertEquals(emptyList<Pair<String, Int>>(), app.pdfs.read)
+        search("zahlernummer")
+        app.waitForText(app.text(R.string.no_matches))
+
+        letReadingStart()
+        app.waitForText("Found in the text (1)")
+        app.compose.onNodeWithText("Letter").assertExists()
+        app.screenshot("text-search-only-in-text")
+
+        search("policy")
+        app.waitForText("Found in the text (1)")
+        app.screenshot("text-search-both-groups")
+        assertInOrder("Car policy", "Found in the text (1)", "Letter")
+
+        search("letter stromrechnung 12 345 6")
+        app.waitForText("Found in the text (1)")
+
+        // Its name is enough now, so it moves up and the lower group is gone.
+        search("letter")
+        app.waitForText("Letter")
+        app.compose.onNodeWithText("Found in the text", substring = true).assertDoesNotExist()
+        assertEquals(1, app.compose.onAllNodesWithText("Letter").fetchSemanticsNodes().size)
+
+        search("zahlernummer 9")
+        app.waitForText(app.text(R.string.no_matches))
+        app.screenshot("text-search-nothing")
+    }
+
+    @Test
+    fun theFiltersApplyToMatchesInTheText() {
+        app.pdfs.put("Scan", "Kabel")
+        app.openSampleArchive()
+        saveScan("Letter")
+        letReadingStart()
+        search("kabel")
+        app.waitForText("Found in the text (1)")
+
+        app.compose.onNodeWithText("Medical").performClick()
+        app.waitForText(app.text(R.string.no_matches))
+        app.compose.onNodeWithText("Insurance").performClick()
+        app.waitForText("Found in the text (1)")
+    }
+
+    @Test
+    fun theReadingGoesOnWithoutTheApp_andTheTextIsStillThereAfterARestart() {
+        app.pdfs.put("Scan", "Kabel", "Router")
+        app.openSampleArchive()
+        saveScan("Letter")
+        app.compose.runOnUiThread { app.compose.activity.viewModelStore.clear() }
+
+        letReadingStart()
+        waitUntil { runs().all { it.state == WorkInfo.State.SUCCEEDED } }
+        assertEquals(listOf("Scan" to 1, "Scan" to 2), app.pdfs.read)
+
+        app.restartApp()
+        search("router")
+        app.waitForText("Found in the text (1)")
+        assertTrue("Nothing is left to read", runs().all { it.state.isFinished })
+    }
+
+    @Test
+    fun aScanSavedWhileAnotherIsRead_hasARunOfItsOwn_andOneAfterAFailureDoesNotWait() {
+        app.pdfs.put("Scan", "Kabel")
+        app.openSampleArchive()
+        val pageRead = CompletableDeferred<Unit>()
+        app.pdfs.beforeReading = { _, _ -> pageRead.await() }
+        saveScan("First")
+        letReadingStart()
+        waitUntil { runs().any { it.state == WorkInfo.State.RUNNING } }
+        saveScan("Second")
+        assertEquals(
+            setOf(WorkInfo.State.RUNNING, WorkInfo.State.BLOCKED), runs().map { it.state }.toSet()
+        )
+
+        app.pdfs.beforeReading = { _, _ -> throw IOException() }
+        pageRead.completeExceptionally(IOException())
+        waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 1 } }
+
+        app.pdfs.beforeReading = { _, _ -> }
+        saveScan("Third")
+        assertEquals(0, runs().single { !it.state.isFinished }.runAttemptCount)
+        letReadingStart()
+        search("kabel")
+        app.waitForText("Found in the text (3)")
+    }
+
+    @Test
+    fun theSearchFieldKeepsTheFocus_whenMatchesInTheTextAppear() {
+        app.pdfs.put("Scan", "Kabel")
+        app.openSampleArchive()
+        saveScan("Letter")
+        letReadingStart()
+        app.compose.onNode(hasSetTextAction()).performClick()
+        search("kabel")
+
+        app.waitForText("Found in the text (1)")
+        app.compose.onNode(hasSetTextAction()).assertIsFocused()
+    }
+
+    @Test
+    @Config(qualifiers = "+de-rDE")
+    fun inGerman() {
+        app.pdfs.put("Scan", "Kabel")
+        app.openSampleArchive()
+        saveScan("Brief")
+        letReadingStart()
+        search("kabel")
+
+        app.waitForText("Im Text gefunden (1)")
+        app.screenshot("text-search-german")
+    }
+
+    private fun saveScan(name: String) {
+        app.finishScan()
+        app.compose.onNode(field(app.text(R.string.pdf_name))).performTextReplacement(name)
+        app.compose.onNodeWithText(app.text(R.string.save)).performClick()
+        waitUntil { "$name.pdf" in app.documentNames() }
+        app.compose.waitForIdle()
+    }
+
+    private fun search(query: String) {
+        app.compose.onNode(hasSetTextAction()).performTextReplacement(query)
+    }
+
+    private fun assertInOrder(vararg texts: String) {
+        val tops = texts.map {
+            app.compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(it))
+            app.compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top
+        }
+        assertEquals(tops.sorted(), tops)
+    }
+
+    private fun runs(): List<WorkInfo> = WorkManager.getInstance(RuntimeEnvironment.getApplication())
+        .getWorkInfosForUniqueWork(WorkManagerReadingScheduler.NAME).get()
+
+    /** Tells Android's scheduler that the battery is not low. */
+    private fun letReadingStart() {
+        waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED } }
+        val run = runs().first { it.state == WorkInfo.State.ENQUEUED }
+        assertTrue(run.constraints.requiresBatteryNotLow())
+        WorkManagerTestInitHelper.getTestDriver(RuntimeEnvironment.getApplication())!!.setAllConstraintsMet(run.id)
+    }
+
+    private fun waitUntil(condition: () -> Boolean) = app.compose.waitUntil(10_000) {
+        app.compose.waitForIdle()
+        condition()
+    }
+}

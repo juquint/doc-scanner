@@ -149,6 +149,9 @@ class SampleStorage(val directory: File) {
     var arrivingBytes: Long? = null
     val arrived = mutableMapOf<String, Long>()
 
+    /** Whether the size of each file is reported too small, as while the end is still on its way to a network drive. */
+    var isStillArriving = false
+
     /** Whether listings are sorted by name from A to Z instead of the other way round. */
     var listsAscending = false
 
@@ -367,6 +370,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
     }
 
     private fun reportedSize(file: File): Long {
+        if (storage.isStillArriving) return file.length() - 1
         val step = storage.arrivingBytes.takeIf { file.name.endsWith(BackupStorage.UNFINISHED) && ".json" !in file.name } ?: return file.length()
         return minOf(file.length(), storage.arrived.merge(file.path, step, Long::plus)!!)
     }

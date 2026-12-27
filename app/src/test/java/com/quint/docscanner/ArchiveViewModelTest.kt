@@ -12,6 +12,7 @@ import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.data.LearnedSenders
 import com.quint.docscanner.data.Listing
 import com.quint.docscanner.data.SenderSuggestion
+import com.quint.docscanner.reading.TextSearch
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.RecognizedDocument
 import com.quint.docscanner.recognition.SenderMark
@@ -19,13 +20,17 @@ import com.quint.docscanner.recognition.SenderMarkType
 import com.quint.docscanner.recognition.TextLine
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,8 +44,8 @@ import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
 import org.robolectric.shadows.ShadowLog
 import java.io.IOException
-import java.time.LocalDateTime
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -58,6 +63,10 @@ class ArchiveViewModelTest {
     private val taught = FakeLearnedSenders()
     private var learnedSenders: LearnedSenders = taught
     private val domain = SenderMark(SenderMarkType.DOMAIN, "musterfunk.de")
+
+    /** What the texts say to each query, or an endless wait without an entry. */
+    private val textResults = mutableMapOf<String, Flow<List<ArchiveDocument>>>()
+    private val textSearch = TextSearch { _, _, filter -> textResults[filter.query] ?: flow { awaitCancellation() } }
     private val insurance = ArchiveFolder("Insurance")
     private val taxes = ArchiveFolder("Taxes")
 
@@ -756,6 +765,87 @@ class ArchiveViewModelTest {
     }
 
     @Test
+    fun `matches in the text appear once they are there, and those by name do not wait`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val result = CompletableDeferred<List<ArchiveDocument>>()
+            textResults["cable"] = flow { emit(result.await()) }
+            val viewModel = viewModelWithDocument()
+            val policy = viewModel.uiState.documents
+            assertEquals(emptyList<ArchiveDocument>(), viewModel.uiState.documentsFoundInText)
+
+            viewModel.updateSearchQuery("cable")
+            assertEquals("cable", viewModel.uiState.searchFilter.query)
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.documentsFoundInText)
+
+            result.complete(policy)
+            advanceUntilIdle()
+            assertEquals(policy, viewModel.uiState.documentsFoundInText)
+
+            viewModel.updateSearchQuery("")
+            assertEquals(emptyList<ArchiveDocument>(), viewModel.uiState.documentsFoundInText)
+        }
+
+    @Test
+    fun `a late result for an earlier input is never shown for a later one`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val slow = CompletableDeferred<List<ArchiveDocument>>()
+            // Does not even notice that nobody waits for it any more.
+            textResults["ca"] = flow { emit(withContext(NonCancellable) { slow.await() }) }
+            textResults["cable"] = flowOf(emptyList())
+            val viewModel = viewModelWithDocument()
+            val policy = viewModel.uiState.documents
+
+            viewModel.updateSearchQuery("ca")
+            advanceUntilIdle()
+            viewModel.updateSearchQuery("cable")
+            advanceUntilIdle()
+            slow.complete(policy)
+            advanceUntilIdle()
+
+            assertEquals(emptyList<ArchiveDocument>(), viewModel.uiState.documentsFoundInText)
+        }
+
+    @Test
+    fun `matches in the text are looked up again for another filter, order or list of documents`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val results = Channel<List<ArchiveDocument>>()
+            textResults["cable"] = flow { emit(results.receive()) }
+            val viewModel = viewModelWithDocument()
+            val policy = viewModel.uiState.documents
+            suspend fun assertLookedUpAgain(change: () -> Unit) {
+                results.send(policy)
+                advanceUntilIdle()
+                assertEquals(policy, viewModel.uiState.documentsFoundInText)
+                change()
+                advanceUntilIdle()
+                assertNull(viewModel.uiState.documentsFoundInText)
+            }
+            viewModel.updateSearchQuery("cable")
+
+            assertLookedUpAgain { viewModel.updateSortOrder(DocumentSortOrder.NAME_ASCENDING) }
+            assertLookedUpAgain { viewModel.updateKindFilter(DetailFilter("Rechnung")) }
+            assertLookedUpAgain {
+                repository.documents["Insurance"] =
+                    policy + ArchiveDocument("Cable.pdf", mock(Uri::class.java), 2L, folderName = "Insurance")
+                viewModel.reloadQuietly()
+            }
+            assertLookedUpAgain { repository.root.value = mock(Uri::class.java) }
+        }
+
+    @Test
+    fun `the search works without the texts if they cannot be read`() = runTest(mainDispatcherRule.dispatcher) {
+        textResults["cable"] = flow { throw IOException("cable in a private letter") }
+        val viewModel = viewModelWithDocument()
+
+        viewModel.updateSearchQuery("cable")
+        advanceUntilIdle()
+
+        assertEquals(emptyList<ArchiveDocument>(), viewModel.uiState.documentsFoundInText)
+        assertTrue(ShadowLog.getLogs().none { "private letter" in "${it.msg} ${it.throwable}" })
+    }
+
+    @Test
     fun `search and folder changes made while the archive is loading stay`() =
         runTest(mainDispatcherRule.dispatcher) {
             repository.folders = listOf(insurance, taxes)
@@ -1252,6 +1342,7 @@ class ArchiveViewModelTest {
             today = { LocalDate.of(2026, 8, 30) }
         ),
         learnedSenders = learnedSenders,
+        textSearch = textSearch,
         currentTime = { LocalDateTime.of(2026, 8, 30, 12, 34, 56) }
     )
 
@@ -1358,6 +1449,8 @@ class ArchiveViewModelTest {
             storedDetails += savedUri.toString()
             return savedName
         }
+
+        override suspend fun readUnreadDocuments(rootUri: Uri) = Unit
 
         override suspend fun renameDocument(
             rootUri: Uri,
