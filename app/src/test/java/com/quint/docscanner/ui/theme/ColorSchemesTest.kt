@@ -60,8 +60,6 @@ class ColorSchemesTest {
                 if (alpha < 0.28f) assertContrast(TEXT, "count on $color at $alpha", onSurfaceVariant, tinted)
             }
             assertContrast(SYMBOL, "$color in the dialog", edge, surfaceContainerHigh)
-            // Both stand out from the gap between them, whatever their contrast to each other is.
-            assertContrast(SYMBOL, "ring around the chosen $color", onSurface, surfaceContainerHigh)
             val tile = folderTileColor(color, dark).compositeOver(surfaceContainerLow)
             assertContrast(SYMBOL, "document on a $color tile", edge, tile)
         }

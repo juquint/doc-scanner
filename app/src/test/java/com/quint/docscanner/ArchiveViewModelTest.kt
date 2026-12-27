@@ -1511,7 +1511,7 @@ class ArchiveViewModelTest {
         }
 
     @Test
-    fun `changing folder color refreshes folder and selected folder`() =
+    fun `changing folder color refreshes folder and scan folder`() =
         runTest(mainDispatcherRule.dispatcher) {
             repository.folders = listOf(insurance)
             repository.root.value = rootUri

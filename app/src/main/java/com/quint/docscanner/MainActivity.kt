@@ -295,7 +295,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // Like the appearance. Android ignores it as long as it does not count the activity as running.
         colorTheme.handToAndroid(this)
         backupViewModel.appOpened()
         archiveViewModel.appOpened()

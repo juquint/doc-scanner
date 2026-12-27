@@ -182,7 +182,7 @@ class DocumentListWalkthroughTest {
 
     private fun selectTheLastFolder(screenshot: String) {
         openManyFolders()
-        folder("Folder 9").assertIsNotDisplayed()
+        chip("Folder 9").assertIsNotDisplayed()
 
         click(R.string.folders)
         app.compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Folder 9"))
@@ -208,7 +208,7 @@ class DocumentListWalkthroughTest {
     @Test
     fun aFolderAddedOutsideTheApp_leavesTheSelectedOneInView() {
         openManyFolders()
-        folder("Folder 9").performScrollTo().performClick()
+        chip("Folder 9").performScrollTo().performClick()
         assertInView("Folder 9")
         app.archive.file("Another folder with a long name").mkdir()
         app.reloadArchive()
@@ -220,20 +220,20 @@ class DocumentListWalkthroughTest {
         openManyFolders()
         repeat(12) { app.archive.addDocument("Folder 9/Letter $it.pdf") }
         app.reloadArchive()
-        folder("Folder 9").performScrollTo().performClick()
+        chip("Folder 9").performScrollTo().performClick()
         assertInView("Folder 9")
 
-        folder("Folder 1").performScrollTo()
+        chip("Folder 1").performScrollTo()
         // Something else changes, and the row is out of view for a while.
         app.compose.onNode(hasSetTextAction()).performTextInput("Letter")
         val list = app.compose.onAllNodes(hasScrollToNodeAction()).onFirst()
         list.performScrollToNode(hasText("Letter 0"))
-        folder("Folder 1").assertDoesNotExist()
+        chip("Folder 1").assertDoesNotExist()
         list.performScrollToNode(hasSetTextAction())
         app.compose.waitForIdle()
 
-        folder("Folder 1").assertIsDisplayed()
-        folder("Folder 9").assertIsNotDisplayed()
+        chip("Folder 1").assertIsDisplayed()
+        chip("Folder 9").assertIsNotDisplayed()
     }
 
     private fun openManyFolders() {
@@ -242,14 +242,12 @@ class DocumentListWalkthroughTest {
         app.reloadArchive()
     }
 
-    private fun folder(name: String) = app.compose.onNode(hasText(name) and isSelectable())
-
-    /** As a whole, not just with an edge. */
+    /** As a whole, not just with an edge. The row has a margin of 20 dp and cuts its chips off there. */
     private fun assertInView(folder: String) {
         app.compose.waitForIdle()
-        val chip = folder(folder).assertIsSelected().getUnclippedBoundsInRoot()
+        val chip = chip(folder).assertIsSelected().getUnclippedBoundsInRoot()
         val screen = app.compose.onRoot().getUnclippedBoundsInRoot()
-        assertTrue("$chip $screen", chip.left >= 0.dp && chip.right <= screen.right)
+        assertTrue("$chip $screen", chip.left >= 20.dp && chip.right <= screen.right - 20.dp)
     }
 
     @Test

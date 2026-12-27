@@ -37,6 +37,14 @@ class RenameWalkthroughTest {
         assertLetterIsNow("Letter")
     }
 
+    @Test
+    fun renamingInAFolderDeletedOutsideTheApp_saysThatTheFolderIsGone() {
+        openArchiveWithLetter()
+        app.archive.file("Insurance").deleteRecursively()
+        app.renameDocument("letter", "Letter")
+        app.waitForTextPart("Folder 'Insurance' no longer exists")
+    }
+
     /** Some storage providers refuse a taken name instead of numbering it. */
     @Test
     fun changingOnlyTheCase_renamesTheFileThatIsInItsOwnWay() {
