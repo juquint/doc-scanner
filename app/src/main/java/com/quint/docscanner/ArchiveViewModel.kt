@@ -3,9 +3,7 @@ package com.quint.docscanner
 import android.net.Uri
 import android.util.Log
 import androidx.annotation.StringRes
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -19,21 +17,36 @@ import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.data.LearnedSenders
 import com.quint.docscanner.data.Listing
+import com.quint.docscanner.data.ReadingProgress
 import com.quint.docscanner.data.SenderSuggestion
 import com.quint.docscanner.data.suggestName
 import com.quint.docscanner.data.suggestSender
+import com.quint.docscanner.reading.TextSearch
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.RecognizedDocument
 import com.quint.docscanner.recognition.SenderMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+
+/** Everything that decides which documents the search finds in the texts. */
+data class TextSearchRequest(
+    val rootUri: Uri,
+    val documents: List<ArchiveDocument>,
+    val filter: DocumentSearchFilter
+)
+
+data class TextMatches(val request: TextSearchRequest, val matches: List<TextMatch>)
 
 data class ArchiveUiState(
     val rootUri: Uri? = null,
@@ -53,6 +66,12 @@ data class ArchiveUiState(
     /** What the app has learned in any archive. */
     val learnedSenders: List<LearnedSender> = emptyList(),
     val searchFilter: DocumentSearchFilter = DocumentSearchFilter(),
+    /** What was found last in the texts. It can belong to an earlier search. */
+    val textMatches: TextMatches? = null,
+    /** Null until it is known. */
+    val readingProgress: ReadingProgress? = null,
+    /** Whether [documents] has been loaded since the app was started or this archive was chosen. */
+    val hasLoadedArchive: Boolean = false,
     val archiveLoadFailed: Boolean = false,
     val isLoading: Boolean = true,
     val message: UiText? = null
@@ -62,6 +81,40 @@ data class ArchiveUiState(
 
     val kindSelection: DetailSelection by lazy { DetailSelection.ofKinds(documents) }
     val senderSelection: DetailSelection by lazy { DetailSelection.ofSenders(documents, learnedSenders) }
+
+    /**
+     * The documents that the search finds only with their text. Null while they are being looked up: those
+     * of an earlier search or filter could be in the upper group now. If only the list of documents has
+     * changed, those stay to which that makes no difference, so that the user does not lose their place.
+     */
+    val documentsFoundInText: List<TextMatch>? by lazy {
+        val request = textSearchRequest
+        val found = textMatches
+        when {
+            request == null -> emptyList()
+            found == null -> null
+            found.request == request -> found.matches
+            found.request.copy(documents = request.documents) == request ->
+                matchesStillIn(request.documents, request.filter, found.matches).ifEmpty { null }
+            else -> null
+        }
+    }
+
+    /** What to look up in the texts, or null if nothing. */
+    val textSearchRequest: TextSearchRequest?
+        get() = rootUri?.takeIf { searchFilter.query.isNotBlank() }
+            ?.let { TextSearchRequest(it, documents, searchFilter) }
+
+    /**
+     * How many documents the running search may miss because their text is not read. None before the
+     * archive has loaded, because until then no document is shown either.
+     */
+    val unreadInSearch: Int
+        get() = readingProgress?.takeIf { hasLoadedArchive && searchFilter.query.isNotBlank() }?.unread ?: 0
+
+    /** Null while an archive that is loaded for the first time could still turn out not to be empty. */
+    val shownReadingProgress: ReadingProgress?
+        get() = readingProgress?.takeIf { hasLoadedArchive || it.total > 0 }
 
     /** What the filter for the kind offers while [chosen] is selected in it. */
     fun kindOptions(chosen: DetailFilter) = detailOptions(documents.map { it.kind }, chosen, kindSelection)
@@ -96,11 +149,21 @@ class ArchiveViewModel(
     private val repository: ArchiveDataSource,
     private val documentRecognizer: DocumentRecognizer,
     private val learnedSenders: LearnedSenders,
+    private val textSearch: TextSearch,
     private val currentTime: () -> LocalDateTime = LocalDateTime::now
 ) : ViewModel() {
 
-    var uiState by mutableStateOf(ArchiveUiState())
-        private set
+    private val currentState = mutableStateOf(ArchiveUiState())
+    var uiState: ArchiveUiState
+        get() = currentState.value
+        private set(value) {
+            currentState.value = value
+            textSearchRequest.value = value.textSearchRequest
+            shownRoot.value = value.rootUri
+        }
+
+    private val textSearchRequest = MutableStateFlow<TextSearchRequest?>(null)
+    private val shownRoot = MutableStateFlow<Uri?>(null)
 
     private var recognition: Job? = null
     private val selectionObserver: Job
@@ -124,6 +187,13 @@ class ArchiveViewModel(
             learnedSenders.all
                 .catch { error -> Log.w(TAG, "Could not read the learned senders", error) }
                 .collect { uiState = uiState.copy(learnedSenders = it) }
+        }
+        // Forgets the search for an earlier input as soon as there is a later one.
+        viewModelScope.launch {
+            textSearchRequest.collectLatest { request -> if (request != null) searchTexts(request) }
+        }
+        viewModelScope.launch {
+            shownRoot.collectLatest { rootUri -> if (rootUri != null) followReading(rootUri) }
         }
         selectionObserver = viewModelScope.launch {
             repository.archiveRootUri.collectLatest { rootUri ->
@@ -390,6 +460,31 @@ class ArchiveViewModel(
         uiState = uiState.copy(searchFilter = uiState.searchFilter.copy(query = query))
     }
 
+    private suspend fun searchTexts(request: TextSearchRequest) {
+        textSearch.find(request.rootUri, request.documents, request.filter)
+            .retrying("Could not search the texts")
+            // The matches by name are there. No match in the texts would be a claim that nobody has checked.
+            .catch { }
+            .collect { uiState = uiState.copy(textMatches = TextMatches(request, it)) }
+    }
+
+    private suspend fun followReading(rootUri: Uri) {
+        fun show(progress: ReadingProgress?) {
+            // The user may have chosen another archive just now.
+            if (rootUri == uiState.rootUri) uiState = uiState.copy(readingProgress = progress)
+        }
+        repository.readingProgress(rootUri)
+            .retrying("Could not read how far the reading is")
+            .catch { show(null) }
+            .collect { show(it) }
+    }
+
+    /** Tries again a few times, a little later each time. Only the type is logged, never what was read or searched for. */
+    private fun <T> Flow<T>.retrying(whatFailed: String): Flow<T> = retryWhen { error, attempt ->
+        Log.w(TAG, "$whatFailed: ${error.javaClass.simpleName}")
+        (attempt < MAX_RETRIES).also { if (it) delay(FIRST_RETRY_MILLIS shl attempt.toInt()) }
+    }
+
     fun updateFolderFilter(folderName: String?) {
         uiState = uiState.copy(searchFilter = uiState.searchFilter.copy(folderName = folderName))
     }
@@ -461,6 +556,8 @@ class ArchiveViewModel(
         documentBeingRenamed = null,
         documentBeingEdited = null,
         documentPendingDeletion = null,
+        readingProgress = null,
+        hasLoadedArchive = false,
         searchFilter = searchFilter.copy(folderName = null, kinds = DetailFilter(), senders = DetailFilter())
     )
 
@@ -558,6 +655,8 @@ class ArchiveViewModel(
         if (folders.isComplete && listings.all { it.isComplete }) {
             repository.reconcileArchive(rootUri, documents.map { it.uri.toString() }.toSet(), knownBefore)
         }
+        // A scan whose reading could not be scheduled, or on a phone the app has just moved to.
+        repository.readUnreadDocuments(rootUri)
         return LoadedArchive(rootName, folders, documents)
     }
 
@@ -574,6 +673,7 @@ class ArchiveViewModel(
                 !archive.folders.isComplete || archive.folders.entries.any { it.name == name }
             }
         ),
+        hasLoadedArchive = true,
         archiveLoadFailed = false
     )
 
@@ -584,20 +684,23 @@ class ArchiveViewModel(
 
     private companion object {
         const val TAG = "ArchiveViewModel"
+        const val MAX_RETRIES = 4
+        const val FIRST_RETRY_MILLIS = 1_000L
         val FILE_NAME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss")
     }
 
     class Factory(
         private val repository: ArchiveDataSource,
         private val documentRecognizer: DocumentRecognizer,
-        private val learnedSenders: LearnedSenders
+        private val learnedSenders: LearnedSenders,
+        private val textSearch: TextSearch
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             require(modelClass.isAssignableFrom(ArchiveViewModel::class.java)) {
                 "Unknown ViewModel class: ${modelClass.name}"
             }
-            return ArchiveViewModel(repository, documentRecognizer, learnedSenders) as T
+            return ArchiveViewModel(repository, documentRecognizer, learnedSenders, textSearch) as T
         }
     }
 }

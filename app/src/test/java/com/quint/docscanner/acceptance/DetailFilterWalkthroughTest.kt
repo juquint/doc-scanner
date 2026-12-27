@@ -98,6 +98,20 @@ class DetailFilterWalkthroughTest {
     }
 
     @Test
+    fun searching_forgivesOtherSpellings() {
+        app.archive.addDocument("Taxes/Account DE02 1203 0000 0000 2020 51.pdf")
+        app.openSampleArchive()
+        edit("Car policy", sender = "Müller Straßenbau")
+        app.compose.onNodeWithText("Search documents").performTextInput("strassenbau muller")
+        assertOnlyShown("Car policy")
+        app.screenshot("search-other-spelling")
+
+        app.compose.onNodeWithText("strassenbau muller").performTextReplacement("DE02120300000000202051")
+        assertOnlyShown("Account DE02 1203 0000 0000 2020 51")
+        app.screenshot("search-number-without-spaces")
+    }
+
+    @Test
     fun aScanThatDoesNotMatch_isSavedButStaysHidden() {
         openArchiveWithDetails()
         openFilter(R.string.sender)

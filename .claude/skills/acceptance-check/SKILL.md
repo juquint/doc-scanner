@@ -12,6 +12,7 @@ Walk the issue's change through the real app, look at it, and leave a regression
 Write down each behaviour the issue asks for, plus the neighbouring behaviour the change could break. Mark every item Robolectric cannot prove:
 
 - the system folder picker, opening a PDF in another app, the ML Kit scanner itself
+- drawing the pages of a PDF and recognising their text, and with that whether a PDF is locked or damaged
 - gestures, the on-screen keyboard, speed, permissions surviving a restart
 - Android applying a chosen app language, and the match with its own settings
 - Android applying a chosen light or dark appearance, and the start window

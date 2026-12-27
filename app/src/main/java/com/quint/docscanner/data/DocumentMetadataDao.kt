@@ -34,7 +34,40 @@ interface DocumentMetadataDao {
 
     /** For a new document. A row with its URI is left over from one that was deleted outside the app. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertReplacing(entity: DocumentMetadataEntity)
+    suspend fun insertReplacing(entity: DocumentMetadataEntity): Long
+
+    /** Like [insertReplacing], and notes that its text is to be read before that of other documents. */
+    @Transaction
+    suspend fun insertScan(entity: DocumentMetadataEntity) {
+        insert(DocumentReadingEntity(documentId = insertReplacing(entity), isNewScan = true))
+    }
+
+    /** Stores [document] a second time with another URI, together with its text. */
+    @Transaction
+    suspend fun insertCopy(document: DocumentMetadataEntity, documentUri: String) {
+        val id = insertReplacing(document.copy(id = 0, documentUri = documentUri))
+        copyReading(from = document.id, to = id)
+        copyPages(from = document.id, to = id)
+    }
+
+    /** Without a try that is going on, because that is one of the document at the old address. */
+    @Query(
+        "INSERT INTO document_reading (documentId, state, fileSize, fileModifiedAt, isNewScan, replacesText, " +
+            "failures, failedCopies, triedAt, rejectedAt, wasOpened) " +
+            "SELECT :to, state, fileSize, fileModifiedAt, isNewScan, replacesText, " +
+            "failures, failedCopies, triedAt, rejectedAt, 0 " +
+            "FROM document_reading WHERE documentId = :from"
+    )
+    suspend fun copyReading(from: Long, to: Long)
+
+    @Query(
+        "INSERT INTO document_page (documentId, number, text, isCurrent) " +
+            "SELECT :to, number, text, isCurrent FROM document_page WHERE documentId = :from"
+    )
+    suspend fun copyPages(from: Long, to: Long)
+
+    @Insert
+    suspend fun insert(reading: DocumentReadingEntity)
 
     @Update
     suspend fun update(entity: DocumentMetadataEntity)

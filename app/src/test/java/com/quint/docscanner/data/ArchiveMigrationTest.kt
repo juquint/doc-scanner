@@ -4,6 +4,7 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_10_11
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_1_2
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_2_3
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_3_4
@@ -217,13 +218,37 @@ class ArchiveMigrationTest {
     }
 
     @Test
-    fun from1To10_keepsDocuments() {
+    fun from10To11_keepsDocumentsAndStartsWithoutText() {
+        val tables = mapOf(
+            "document_metadata" to "(7, 'archive', 'scan', 'Scan.pdf', 'Letters', 20000, 300, 0, 400, 50, 'Rechnung', 'Muster')",
+            "folder_metadata" to "('archive', 'Letters', 'PURPLE')",
+            "learned_sender" to "(3, 'Muster')",
+            "learned_sender_mark" to "(3, 'DOMAIN', 'muster.de')"
+        )
+        helper.createDatabase(database, 10).use { db ->
+            tables.forEach { (table, values) -> db.execSQL("INSERT INTO $table VALUES $values") }
+        }
+
+        helper.runMigrationsAndValidate(database, 11, true, MIGRATION_10_11).use { db ->
+            assertEquals(
+                listOf("7|archive|scan|Scan.pdf|Letters|20000|300|0|400|50|Rechnung|Muster"),
+                rows(db, "SELECT * FROM document_metadata")
+            )
+            assertEquals(listOf("archive|Letters|PURPLE"), rows(db, "SELECT * FROM folder_metadata"))
+            assertEquals(listOf("3|DOMAIN|muster.de"), rows(db, "SELECT * FROM learned_sender_mark"))
+            assertEquals(emptyList<String>(), rows(db, "SELECT * FROM document_reading"))
+            assertEquals(emptyList<String>(), rows(db, "SELECT * FROM document_page"))
+        }
+    }
+
+    @Test
+    fun from1To11_keepsDocuments() {
         helper.createDatabase(database, 1).use(::insertVersion1Documents)
 
         helper.runMigrationsAndValidate(
-            database, 10, true,
+            database, 11, true,
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
-            MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10
+            MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11
         ).use { db ->
             assertVersion1DocumentsSurvived(db)
         }

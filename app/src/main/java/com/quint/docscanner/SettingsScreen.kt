@@ -2,6 +2,7 @@ package com.quint.docscanner
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,6 +44,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.quint.docscanner.data.LearnedSender
+import com.quint.docscanner.data.ReadingProgress
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,6 +57,8 @@ fun SettingsScreen(
     onDeleteLearnedSender: (Long) -> Unit,
     backup: BackupUiState,
     backupActions: BackupActions,
+    /** Null without an archive, and until its state is known. */
+    reading: ReadingProgress?,
     installedVersion: String,
     onWhatsNewOpened: () -> Unit,
     snackbarHostState: SnackbarHostState,
@@ -105,6 +109,7 @@ fun SettingsScreen(
             )
             SectionTitle(stringResource(R.string.backup))
             BackupSection(backup, backupActions)
+            if (reading != null) ReadingSection(reading)
             LearnedSendersSection(learnedSenders, onDelete = onDeleteLearnedSender)
             Column(
                 modifier = Modifier
@@ -152,6 +157,38 @@ private fun <T> SettingsChoice(
             ) {
                 RadioButton(selected = option == selected, onClick = null)
                 Text(optionName(option), modifier = Modifier.padding(start = 16.dp))
+            }
+        }
+    }
+}
+
+/** How much of the archive the search in the texts covers. */
+@Composable
+private fun ReadingSection(progress: ReadingProgress) {
+    SectionTitle(stringResource(R.string.reading))
+    Column(
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (progress.total == 0) {
+            SecondaryText(stringResource(R.string.reading_empty))
+            return@Column
+        }
+        Text(
+            stringResource(
+                if (progress.total == 1) R.string.reading_progress_one else R.string.reading_progress_other,
+                progress.read.toString(),
+                progress.total.toString()
+            )
+        )
+        if (progress.unread > 0) SecondaryText(stringResource(R.string.reading_goes_on))
+        if (progress.unreadable.isNotEmpty()) {
+            SecondaryText(stringResource(R.string.reading_unreadable))
+            progress.unreadable.forEach { document ->
+                Column(modifier = Modifier.padding(top = 4.dp)) {
+                    Text(document.name.removeSuffix(".pdf"))
+                    SecondaryText(document.folderName)
+                }
             }
         }
     }

@@ -3,6 +3,7 @@ package com.quint.docscanner.data
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.util.Log
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -10,10 +11,15 @@ import androidx.datastore.preferences.preferencesDataStore
 import androidx.documentfile.provider.DocumentFile
 import com.quint.docscanner.R
 import com.quint.docscanner.UiText
+import com.quint.docscanner.reading.ReadingScheduler
+import com.quint.docscanner.reading.WorkManagerReadingScheduler
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -27,6 +33,8 @@ class ArchiveRepository(
         ArchiveDatabase.getInstance(context).documentMetadataDao(),
     private val folderMetadataDao: FolderMetadataDao =
         ArchiveDatabase.getInstance(context).folderMetadataDao(),
+    private val textDao: DocumentTextDao = ArchiveDatabase.getInstance(context).documentTextDao(),
+    private val readingScheduler: ReadingScheduler = WorkManagerReadingScheduler(context.applicationContext),
     private val currentTimeMillis: () -> Long = System::currentTimeMillis
 ) : ArchiveDataSource {
     private val appContext = context.applicationContext
@@ -109,6 +117,7 @@ class ArchiveRepository(
         val archiveUri = rootUri.toString()
         val listing = listFolder(resolveFolder(rootUri, folder))
         if (listing.isComplete) settleUnconfirmedRenames(archiveUri, folder.name, listing.entries)
+        val versions = mutableMapOf<Long, FileVersion>()
         val documents = listing.entries
             .filter { document ->
                 !document.isDirectory &&
@@ -122,9 +131,11 @@ class ArchiveRepository(
                     folderName = folder.name,
                     fileLastModifiedAt = document.lastModified
                 )
+                versions[metadata.id] = document.version
                 metadata.toArchiveDocument(document.uri, document.lastModified ?: 0L)
             }
             .sortedByDescending(ArchiveDocument::lastModified)
+        textDao.noteVersions(archiveUri, folder.name, versions)
         Listing(documents, listing.isComplete)
     }
 
@@ -155,23 +166,45 @@ class ArchiveRepository(
         }
         val savedName = destination.name ?: fileName
         val now = currentTimeMillis()
-        metadataDao.insertReplacing(
-            DocumentMetadataEntity(
-                archiveUri = rootUri.toString(),
-                documentUri = destination.uri.toString(),
-                name = savedName,
-                folderName = folder.name,
-                documentDateEpochDay = details.date?.toEpochDay(),
-                createdAt = now,
-                createdAtFromFile = false,
-                updatedAt = now,
-                fileLastModifiedAt = destination.lastModified().takeIf { it > 0L },
-                kind = details.kind,
-                sender = details.sender
+        // The file is there now, so its details and the reading follow even if the app is just being closed.
+        withContext(NonCancellable) {
+            metadataDao.insertScan(
+                DocumentMetadataEntity(
+                    archiveUri = rootUri.toString(),
+                    documentUri = destination.uri.toString(),
+                    name = savedName,
+                    folderName = folder.name,
+                    documentDateEpochDay = details.date?.toEpochDay(),
+                    createdAt = now,
+                    createdAtFromFile = false,
+                    updatedAt = now,
+                    fileLastModifiedAt = destination.lastModified().takeIf { it > 0L },
+                    kind = details.kind,
+                    sender = details.sender
+                )
             )
-        )
+            readUnreadDocuments(rootUri)
+        }
         savedName
     }
+
+    override suspend fun readUnreadDocuments(rootUri: Uri): Unit = withContext(Dispatchers.IO) {
+        try {
+            // The work for the archive that the user has chosen meanwhile must stay.
+            if (archiveRootUri.first() != rootUri) return@withContext
+            if (textDao.unreadDocuments(rootUri.toString()).isNotEmpty()) readingScheduler.schedule(rootUri)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not schedule the reading: ${error.javaClass.simpleName}")
+        }
+    }
+
+    override fun readingProgress(rootUri: Uri): Flow<ReadingProgress> =
+        textDao.observeCounts(rootUri.toString())
+            .map(ReadingProgress::of)
+            // Each try and each page of a document changes its row too.
+            .distinctUntilChanged()
 
     /** Cannot be cancelled in between, or the file would have its new name and the details the old URI. */
     override suspend fun renameDocument(
@@ -184,7 +217,10 @@ class ArchiveRepository(
         val archiveFolder = resolveFolder(rootUri, folder)
         val before = settleRenamesAndCheckName(rootUri, archiveFolder, fileName, document.uri)
         // The name on screen may be outdated.
-        val nameBefore = before.entries.firstOrNull { it.uri == document.uri }?.name ?: document.name
+        val listed = before.entries.firstOrNull { it.uri == document.uri }
+        val nameBefore = listed?.name ?: document.name
+        // Before anything is renamed, so that it holds however this ends.
+        if (listed != null) textDao.expectNewDate(rootUri.toString(), document.uri.toString(), listed.version)
         val rename = Rename(
             archiveUri = rootUri.toString(),
             folderName = folder.name,
@@ -450,7 +486,7 @@ class ArchiveRepository(
      */
     private suspend fun copyMetadata(archiveUri: String, from: Uri, to: Uri): DocumentDetails? {
         val existing = metadataDao.findByUri(archiveUri, from.toString()) ?: return null
-        metadataDao.insertReplacing(existing.copy(id = 0, documentUri = to.toString()))
+        metadataDao.insertCopy(existing, to.toString())
         return existing.details()
     }
 
@@ -585,6 +621,7 @@ class ArchiveRepository(
     )
 
     private companion object {
+        const val TAG = "ArchiveRepository"
         val ARCHIVE_ROOT_URI = stringPreferencesKey("archive_root_uri")
         const val PDF_MIME_TYPE = "application/pdf"
         const val PDF_EXTENSION = ".pdf"

@@ -3,6 +3,7 @@ package com.quint.docscanner.acceptance
 import android.app.Activity
 import android.app.LocaleManager
 import android.app.UiModeManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -21,6 +22,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.Configuration
+import androidx.work.WorkerFactory
+import androidx.work.WorkerParameters
+import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.quint.docscanner.ArchiveUiState
 import com.quint.docscanner.ArchiveViewModel
@@ -29,6 +34,8 @@ import com.quint.docscanner.R
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.reading.DocumentReadingWorker
+import com.quint.docscanner.reading.PdfTextReader
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.TextLine
 import org.junit.Assert.assertEquals
@@ -56,6 +63,13 @@ class AcceptanceRule : TestRule {
     lateinit var backupLocation: SampleBackupLocation
         private set
 
+    /** Reads the pages of saved PDFs in place of the recognition, which needs a device. */
+    val pdfs = SamplePdfTextReader()
+
+    /** How far the clock is ahead for the runs that read documents. */
+    @Volatile
+    var readingClockAhead = 0L
+
     private val temporaryFolder = TemporaryFolder()
     private val freshInstall = object : ExternalResource() {
         override fun before() {
@@ -63,7 +77,11 @@ class AcceptanceRule : TestRule {
             archive = SampleArchive(temporaryFolder.root)
             backupLocation = SampleBackupLocation(temporaryFolder.root)
             // Runs background work only once a test says that its conditions are met.
-            WorkManagerTestInitHelper.initializeTestWorkManager(RuntimeEnvironment.getApplication())
+            val configuration = Configuration.Builder()
+                .setExecutor(SynchronousExecutor())
+                .setWorkerFactory(ReaderForWorkers(pdfs) { System.currentTimeMillis() + readingClockAhead })
+                .build()
+            WorkManagerTestInitHelper.initializeTestWorkManager(RuntimeEnvironment.getApplication(), configuration)
         }
     }
 
@@ -266,6 +284,19 @@ class AcceptanceRule : TestRule {
         const val TIMEOUT_MILLIS = 10_000L
         const val INSTALLED_AT = 1_800_000_000_000L
     }
+}
+
+/** Gives the worker that reads documents [pdfs] and leaves the others to Android. */
+class ReaderForWorkers(
+    private val pdfs: PdfTextReader,
+    private val currentTimeMillis: () -> Long = System::currentTimeMillis
+) : WorkerFactory() {
+    override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters) =
+        if (workerClassName == DocumentReadingWorker::class.java.name) {
+            DocumentReadingWorker(appContext, workerParameters, pdfs, currentTimeMillis)
+        } else {
+            null
+        }
 }
 
 /** The field with this label in the open dialog. The filters behind it are called the same. */

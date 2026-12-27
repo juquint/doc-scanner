@@ -65,8 +65,11 @@ sealed interface BackupActivity {
 }
 
 interface BackupScheduler {
-    /** Starts a run as soon as the network allows, instead of waiting for the next try after a failure. */
-    suspend fun schedule(allowsMobileData: Boolean)
+    /**
+     * Starts a run as soon as the network allows. It does so instead of waiting for the next try after a
+     * failure, unless [keepsNextTry].
+     */
+    suspend fun schedule(allowsMobileData: Boolean, keepsNextTry: Boolean = false)
 
     /**
      * Starts a run at once if none is planned, or if the planned one waits for its next try after a
@@ -100,7 +103,7 @@ class WorkManagerBackupScheduler(context: Context) : BackupScheduler {
         }
     }.distinctUntilChanged()
 
-    override suspend fun schedule(allowsMobileData: Boolean) {
+    override suspend fun schedule(allowsMobileData: Boolean, keepsNextTry: Boolean) {
         val work = unfinishedWork()
         when {
             // Left over from another archive, which has a setting of its own.
@@ -111,7 +114,7 @@ class WorkManagerBackupScheduler(context: Context) : BackupScheduler {
                 if (work.none { it.state == WorkInfo.State.BLOCKED }) {
                     enqueue(allowsMobileData, ExistingWorkPolicy.APPEND_OR_REPLACE)
                 }
-            work.any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 0 } -> Unit
+            work.any { it.state == WorkInfo.State.ENQUEUED && (it.runAttemptCount == 0 || keepsNextTry) } -> Unit
             else -> enqueue(allowsMobileData, ExistingWorkPolicy.REPLACE)
         }
     }

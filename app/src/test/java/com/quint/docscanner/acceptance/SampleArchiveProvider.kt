@@ -149,6 +149,15 @@ class SampleStorage(val directory: File) {
     var arrivingBytes: Long? = null
     val arrived = mutableMapOf<String, Long>()
 
+    /** Whether the size of each file is reported too small, as while the end is still on its way to a network drive. */
+    var isStillArriving = false
+
+    /** Whether neither the size nor the date of a file is known. */
+    var hidesVersions = false
+
+    /** Whether renaming a file sets its date to now, as on the network drive. */
+    var changesDateWhenRenaming = false
+
     /** Whether listings are sorted by name from A to Z instead of the other way round. */
     var listsAscending = false
 
@@ -322,6 +331,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
             else freeFile(source.parentFile!!, displayName)
         if (sameFile(renamed) == source) return idOf(renamed)
         check(source.renameTo(renamed)) { "Could not rename $documentId" }
+        if (storage.changesDateWhenRenaming) renamed.setLastModified(System.currentTimeMillis())
         if (storage.keepsIds) storage.keepId(documentId, pathOf(renamed))
         failIf(fails)
         check(!storage.failsAfterRenaming) { "Failed after renaming $documentId" }
@@ -367,6 +377,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
     }
 
     private fun reportedSize(file: File): Long {
+        if (storage.isStillArriving) return file.length() - 1
         val step = storage.arrivingBytes.takeIf { file.name.endsWith(BackupStorage.UNFINISHED) && ".json" !in file.name } ?: return file.length()
         return minOf(file.length(), storage.arrived.merge(file.path, step, Long::plus)!!)
     }
@@ -405,8 +416,8 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
                 Document.COLUMN_DISPLAY_NAME -> name.removeSuffix(SampleArchiveProvider.DUPLICATE_SUFFIX)
                 Document.COLUMN_MIME_TYPE ->
                     if (file.isDirectory) Document.MIME_TYPE_DIR else "application/pdf"
-                Document.COLUMN_LAST_MODIFIED -> file.lastModified()
-                Document.COLUMN_SIZE -> reportedSize(file)
+                Document.COLUMN_LAST_MODIFIED -> file.lastModified().takeUnless { storage.hidesVersions }
+                Document.COLUMN_SIZE -> reportedSize(file).takeUnless { storage.hidesVersions }
                 Document.COLUMN_FLAGS -> FLAGS
                 else -> null
             }

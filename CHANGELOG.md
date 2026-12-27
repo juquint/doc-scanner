@@ -6,6 +6,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ### Neu
 
+- Die Suche findet Dokumente auch über Wörter, die darin stehen. Dafür liest die App im Hintergrund alle Seiten, auch wenn sie geschlossen ist: zuerst neue Scans, dann alle Dokumente, die schon im Archiv liegen, vom neuesten zum ältesten. Bei vielen Dokumenten kann das eine Weile dauern. Bei schwachem Akku liest sie nicht, und ein Archiv auf einem Netzlaufwerk nur über WLAN ohne Datenlimit. Ändert sich ein PDF, liest sie es neu. Wird sie unterbrochen, macht sie später von selbst dort weiter. Ein beschädigtes PDF oder eins mit Passwort kann sie nicht lesen, du findest es aber weiter über Name, Ordner, Art und Absender. Was sie so findet, steht unter „Im Text gefunden“ unter den anderen Treffern, jeweils mit der Textstelle und ihrer Seite. Solange noch Dokumente fehlen, sagt die Suche, wie viele es sind. Den Fortschritt und die Dokumente, die sich nicht lesen lassen, zeigen die Einstellungen unter „Suche im Text“. Der gelesene Text bleibt auf dem Handy und kommt auch nicht ins Backup
 - Du kannst Dokumente jetzt nach Art und Absender filtern, auch nach mehreren zugleich, zum Beispiel alle Rechnungen von Vodafone. Mit „Ohne Art“ und „Ohne Absender“ findest du Dokumente, bei denen noch etwas fehlt, und kannst sie nacheinander ergänzen
 - „Filter zurücksetzen“ entfernt die Suche und alle Filter auf einmal. Einen einzelnen Filter entfernst du in seinem Fenster mit „Auswahl leeren“
 - Die Dokumentenliste zeigt Art und Absender, wenn sie nicht schon im Namen stehen
@@ -13,10 +14,12 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 ### Geändert
 
 - Die Suche findet Dokumente auch über Art und Absender. Bei mehreren Wörtern ist die Reihenfolge egal: „Vodafone Rechnung“ findet auch „2026-12-03 Rechnung Vodafone“
+- Die Suche verzeiht andere Schreibweisen: „Muller“ findet auch „Müller“ und „strasse“ auch „Straße“, jeweils auch umgekehrt. Nummern wie eine IBAN findest du mit und ohne Leerzeichen
 
 ### Behoben
 
 - Die Suche findet auch Dokumente, deren Name Umlaute enthält und von einem anderen Computer stammt, zum Beispiel einem Mac
+- Lässt sich ein Backup nicht vollständig wiederherstellen, wartet die App jetzt immer bis zum angezeigten nächsten Versuch. Bisher fing sie manchmal sofort wieder von vorn an
 
 ## 1.6.0 - 2026-12-26
 

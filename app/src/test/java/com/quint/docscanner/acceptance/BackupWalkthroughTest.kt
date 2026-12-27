@@ -2,6 +2,7 @@ package com.quint.docscanner.acceptance
 
 import android.app.LocaleManager
 import android.os.LocaleList
+import androidx.annotation.StringRes
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -23,6 +24,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.quint.docscanner.R
+import com.quint.docscanner.backup.ArchiveBackup
 import com.quint.docscanner.backup.BackupData
 import com.quint.docscanner.backup.BackupDocument
 import com.quint.docscanner.backup.BackupFolder
@@ -254,12 +256,12 @@ class BackupWalkthroughTest {
         listingGate.countDown()
     }
 
-    private fun tapBackUpNow() {
+    private fun tapBackUpNow(@StringRes button: Int = R.string.backup_now) {
         // The screen learns a little later than WorkManager that no run is going on.
         app.compose.waitUntil(10_000) {
-            app.compose.onAllNodes(hasText(app.text(R.string.backup_now)) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            app.compose.onAllNodes(hasText(app.text(button)) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }
-        app.compose.onNodeWithText(app.text(R.string.backup_now)).performScrollTo().performClick()
+        app.compose.onNodeWithText(app.text(button)).performScrollTo().performClick()
     }
 
     @Test
@@ -396,6 +398,31 @@ class BackupWalkthroughTest {
         app.screenshot("restore-skipped")
         assertTrue(app.backupLocation.file(blocked).exists())
         assertTrue(app.backupLocation.file("Taxes/Tax return 2024.pdf").exists())
+    }
+
+    /** What the run has restored counts as something new, and the app may notice it only afterwards. */
+    @Test
+    fun whatAFailedRestoreHasBrought_doesNotReplaceItsNextTry() {
+        putOtherPhonesBackup()
+        app.backupLocation.storage.unreadable += "Home/Power bill.pdf"
+        app.openSampleArchive()
+        openSettings()
+        app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
+        app.waitForText(app.text(R.string.backup_restore_title))
+        app.compose.onNodeWithText(app.text(R.string.backup_restore)).performClick()
+        app.waitForText(app.text(R.string.backup_restore_unfinished))
+        connect()
+        waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 1 } }
+        val nextTry = runs().single { it.runAttemptCount == 1 }.id
+
+        runBlocking { ArchiveBackup(RuntimeEnvironment.getApplication()).scheduleRun() }
+
+        assertEquals(nextTry, waitingRun().id)
+        // The user can still start it by hand.
+        // The message about the start covers the button.
+        app.compose.mainClock.advanceTimeBy(20_000)
+        tapBackUpNow(R.string.backup_restore_now)
+        waitUntil { waitingRun().runAttemptCount == 0 }
     }
 
     /** Two documents that the sample archive lacks, and one whose PDF someone has deleted. */

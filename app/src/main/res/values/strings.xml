@@ -38,6 +38,12 @@
     <string name="appearance_light">Light</string>
     <string name="appearance_dark">Dark</string>
     <string name="follow_system">System</string>
+    <string name="reading">Search in the text</string>
+    <string name="reading_empty">No documents yet</string>
+    <string name="reading_progress_one">%1$s of %2$s document read</string>
+    <string name="reading_progress_other">%1$s of %2$s documents read</string>
+    <string name="reading_goes_on">The app reads the rest in the background. If that fails for a document, the app tries again later.</string>
+    <string name="reading_unreadable">The app cannot read these PDFs, for example because of a password or damage. The search finds them only by name and details:</string>
     <string name="learned_senders">Learned senders</string>
     <string name="no_learned_senders">None yet. When you enter or correct a sender after scanning, the app learns it.</string>
     <string name="learned_sender_delete">Delete learned sender %1$s</string>
@@ -113,6 +119,11 @@
     <string name="filter_label">%1$s: %2$s</string>
     <string name="date_range">%1$s–%2$s</string>
     <string name="no_documents">No documents here yet.</string>
+    <string name="unread_in_search_one">The text of %1$s document has not been read yet. Matches may be missing.</string>
+    <string name="unread_in_search_other">The text of %1$s documents has not been read yet. Matches may be missing.</string>
+    <string name="found_in_text">Found in the text (%1$s)</string>
+    <string name="passage_page">Page %1$s</string>
+    <string name="passage_description">Found on page %1$s: %2$s</string>
     <string name="no_matches">No documents match your filters.</string>
     <string name="sort_file_newest">File: newest</string>
     <string name="sort_file_oldest">File: oldest</string>

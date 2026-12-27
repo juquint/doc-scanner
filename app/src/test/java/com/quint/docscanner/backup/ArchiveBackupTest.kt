@@ -1264,7 +1264,7 @@ class ArchiveBackupTest {
         var lastAllowsMobileData: Boolean? = null
         override val activity = flowOf(null)
 
-        override suspend fun schedule(allowsMobileData: Boolean) = Unit
+        override suspend fun schedule(allowsMobileData: Boolean, keepsNextTry: Boolean) = Unit
         var retries = 0
 
         override suspend fun retry(allowsMobileData: Boolean) {

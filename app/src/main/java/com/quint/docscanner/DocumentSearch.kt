@@ -56,16 +56,66 @@ fun filterAndSortDocuments(
     filter: DocumentSearchFilter,
     zoneId: ZoneId = ZoneId.systemDefault()
 ): List<ArchiveDocument> {
-    val words = filter.query.withWholeUmlauts().split(WHITESPACE).filter(String::isNotEmpty)
-    val matching = documents.filter { document ->
-        (filter.folderName == null || document.folderName == filter.folderName) &&
-            words.all(document::mentions) &&
-            filter.kinds.matches(document.kind) &&
-            filter.senders.matches(document.sender) &&
-            matchesDateFilter(document, filter.dateFilter, zoneId)
-    }
+    val words = SearchWord.wordsOf(filter.query)
+    return documents.filter { it.passes(filter, zoneId) && it.wordsMissing(words).isEmpty() }.sortedBy(filter.sortOrder)
+}
 
-    return when (filter.sortOrder) {
+/**
+ * The documents that the search finds only with their text, so none that [filterAndSortDocuments] finds
+ * in the same [documents]. Each comes with the first place of the first word that its fields lack.
+ * [texts] has what was read so far, by [ArchiveDocument.metadataId].
+ */
+fun findInTexts(
+    documents: List<ArchiveDocument>,
+    filter: DocumentSearchFilter,
+    texts: Map<Long, DocumentText>,
+    zoneId: ZoneId = ZoneId.systemDefault()
+): List<TextMatch> = matchesWithText(documents, filter, zoneId) { document, words ->
+    texts[document.metadataId]?.find(document.wordsMissing(words))
+}
+
+/**
+ * Those of [matches] that [findInTexts] would still find in [documents], which were listed again since.
+ * A document whose fields lack other words now is left out, because its text has to be searched for
+ * them. So is one that needs no text any more.
+ */
+fun matchesStillIn(
+    documents: List<ArchiveDocument>,
+    filter: DocumentSearchFilter,
+    matches: List<TextMatch>,
+    zoneId: ZoneId = ZoneId.systemDefault()
+): List<TextMatch> {
+    val matchesById = matches.filter { it.document.metadataId != null }.associateBy { it.document.metadataId }
+    return matchesWithText(documents, filter, zoneId) { document, words ->
+        matchesById[document.metadataId]
+            ?.takeIf { it.document.wordsMissing(words) == document.wordsMissing(words) }
+            ?.passage
+    }
+}
+
+/** The documents for which [passageIn] finds the words of the search, in the order of [filter]. */
+private fun matchesWithText(
+    documents: List<ArchiveDocument>,
+    filter: DocumentSearchFilter,
+    zoneId: ZoneId,
+    passageIn: (ArchiveDocument, List<SearchWord>) -> Passage?
+): List<TextMatch> {
+    val words = SearchWord.wordsOf(filter.query)
+    return documents.filter { it.passes(filter, zoneId) }
+        .sortedBy(filter.sortOrder)
+        .mapNotNull { document -> passageIn(document, words)?.let { TextMatch(document, it) } }
+}
+
+/** Whether all filters let the document through, whatever the search says. */
+private fun ArchiveDocument.passes(filter: DocumentSearchFilter, zoneId: ZoneId): Boolean =
+    (filter.folderName == null || folderName == filter.folderName) &&
+        filter.kinds.matches(kind) &&
+        filter.senders.matches(sender) &&
+        matchesDateFilter(this, filter.dateFilter, zoneId)
+
+private fun List<ArchiveDocument>.sortedBy(order: DocumentSortOrder): List<ArchiveDocument> {
+    val matching = this
+    return when (order) {
         DocumentSortOrder.FILE_NEWEST -> matching.sortedByDescending(ArchiveDocument::lastModified)
         DocumentSortOrder.FILE_OLDEST -> matching.sortedBy(ArchiveDocument::lastModified)
         DocumentSortOrder.DOCUMENT_DATE_NEWEST -> matching.sortedWith(
@@ -85,10 +135,12 @@ fun filterAndSortDocuments(
     }
 }
 
-private val WHITESPACE = Regex("""\s+""")
-
-private fun ArchiveDocument.mentions(word: String): Boolean =
-    listOfNotNull(name, folderName, kind, sender).any { it.withWholeUmlauts().contains(word, ignoreCase = true) }
+/** Those of [words] that occur in none of the fields. */
+private fun ArchiveDocument.wordsMissing(words: List<SearchWord>): List<SearchWord> {
+    if (words.isEmpty()) return words
+    val fields = listOfNotNull(name, folderName, kind, sender).map(::SearchableText)
+    return words.filterNot { word -> fields.any { word in it } }
+}
 
 /** Some computers, such as Macs, store an "ü" in a file name as "u" and a separate mark. */
 fun String.withWholeUmlauts(): String = Normalizer.normalize(this, Normalizer.Form.NFC)
