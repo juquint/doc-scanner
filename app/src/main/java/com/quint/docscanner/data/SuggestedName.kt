@@ -5,7 +5,7 @@ import com.quint.docscanner.recognition.kindShownIn
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-/** The word for a document of no known kind, in the names that the app suggests. */
+/** What names that say nothing else about a document call it. The search treats both words as one kind. */
 fun documentTermIn(language: TextLanguage): String = when (language) {
     TextLanguage.GERMAN -> "Dokument"
     TextLanguage.ENGLISH -> "Document"

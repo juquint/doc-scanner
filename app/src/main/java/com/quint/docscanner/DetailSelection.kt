@@ -19,16 +19,10 @@ fun withoutCase(text: String): String =
 
 /** What the field for a kind or a sender offers: [entries] in alphabetical order, each only once. */
 class DetailSelection private constructor(private val options: List<Option>) {
-    /**
-     * [stored] is what a document gets, [shown] what the user sees, and [terms] is everything that
-     * names it. The spelling is fixed for the kinds of the fixed list.
-     */
-    private class Option(
-        val stored: String,
-        val shown: String = stored,
-        val terms: List<String> = listOf(stored),
-        val hasFixedSpelling: Boolean = false
-    )
+    /** [stored] is what a document gets, [shown] what the user sees. Only a kind of the fixed list has a [kind]. */
+    private class Option(val stored: String, val shown: String = stored, val kind: Kind? = null) {
+        val terms: List<String> get() = kind?.terms ?: listOf(stored)
+    }
 
     val entries: List<String> = options.map { it.shown }
 
@@ -40,18 +34,19 @@ class DetailSelection private constructor(private val options: List<Option>) {
 
     /**
      * What to store when the user has changed a field [from] what it showed [to] their input. If they
-     * changed only the case, they corrected it, and theirs counts, unless the spelling is fixed.
-     * Otherwise, it is the entry that [spellingOf] finds.
+     * changed only the case, they corrected it, and theirs counts. Otherwise, the entry that [to] names
+     * counts. A kind of the fixed list always gets its German term, whatever is shown or entered.
      */
     fun toStoreAfterChange(from: String, to: String): String {
         val option = optionFor(to)
         val isCorrection = withoutCase(to.trim()) == withoutCase(from.trim())
-        return if (option == null || isCorrection && !option.hasFixedSpelling) to else option.stored
+        return if (option == null || isCorrection && option.kind == null) to else option.stored
     }
 
     private fun optionFor(input: String): Option? {
+        val kind = Kind.of(input)
         val term = withoutCase(input.trim())
-        return options.firstOrNull { option -> option.terms.any { withoutCase(it) == term } }
+        return options.firstOrNull { if (it.kind != null) it.kind == kind else withoutCase(it.stored) == term }
     }
 
     companion object {
@@ -59,7 +54,7 @@ class DetailSelection private constructor(private val options: List<Option>) {
         fun ofKinds(documents: List<ArchiveDocument>, language: TextLanguage): DetailSelection {
             val ownKinds = documents.mapNotNull { it.kind }.filter { Kind.of(it) == null }
             return of(
-                RECOGNIZED_KINDS.map { Option(it.german, it.termIn(language), it.terms, hasFixedSpelling = true) } +
+                RECOGNIZED_KINDS.map { Option(it.german, it.termIn(language), it) } +
                     ownKinds.map { Option(it) }
             )
         }

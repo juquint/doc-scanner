@@ -336,6 +336,27 @@ class DocumentSearchTest {
     }
 
     @Test
+    fun `a term of several words is found however its words are separated`() {
+        val underscores = document("2026-03_credit_note_Amazon.pdf")
+        val hyphen = document("credit-note.pdf")
+        val spread = document("Note 5.pdf", folder = "Credit")
+        val german = document("A.pdf", kind = "Gutschrift")
+        val half = document("Note 6.pdf")
+        val documents = listOf(underscores, hyphen, spread, german, half)
+
+        listOf("Gutschrift", "credit note").forEach { assertEquals(it, documents - half, find(it, documents)) }
+        assertEquals(listOf(hyphen, german), find("credit-note", documents))
+        assertEquals(listOf(underscores, german), find("credit_note", documents))
+    }
+
+    @Test
+    fun `a kind that an earlier version stored in English is searched like the German one`() {
+        val documents = listOf("Rechnung", "Invoice", "RECHNUNG").map { document("Scan.pdf", kind = it) }
+
+        listOf("Re", "Rech", "Invoice").forEach { assertEquals(it, documents, find(it, documents)) }
+    }
+
+    @Test
     fun `Dokument and Document are searched like the terms of a kind`() {
         val documents = listOf(document("2026-12-03 Dokument.pdf"), document("2026-12-03 Document.pdf"))
 

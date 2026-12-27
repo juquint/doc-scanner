@@ -692,7 +692,7 @@ private fun DocumentsContent(
     onDismissUpdate: () -> Unit
 ) {
     val language = textLanguage()
-    val kinds = remember(state.documents, language) { state.kindSelection(language) }
+    val kinds = rememberKinds(state, language)
     val visibleDocuments = remember(state.documents, filter) { filterAndSortDocuments(state.documents, filter) }
     // From the same documents and filter, so that no document is in both.
     val foundInText = state.documentsFoundInText
@@ -1488,13 +1488,13 @@ private fun DocumentNameDialog(
         hasChosenDate = true
     }
     var typedName by rememberSaveable { mutableStateOf<String?>(null) }
-    val kindInput = rememberSaveable(saver = DetailInput.Saver) { DetailInput() }
+    val language = textLanguage()
+    val kindInput = rememberKindInput(language)
     val senderInput = rememberSaveable(saver = DetailInput.Saver) { DetailInput() }
     val suggestionSeen = senderInput.typed == null || senderInput.shownBefore.isNotEmpty()
-    val language = textLanguage()
-    val kinds = remember(state.documents, language) { state.kindSelection(language) }
+    val kinds = rememberKinds(state, language)
     val senders = state.senderSelection
-    val kind = kindInput.typedKindIn(language) ?: kinds.spellingOf(state.recognizedDocument.kind.orEmpty())
+    val kind = kindInput.typed ?: kinds.spellingOf(state.recognizedDocument.kind.orEmpty())
     val sender = senderInput.typed ?: state.senderSuggestion?.sender.orEmpty()
     val details = DocumentDetails.fromFields(
         documentDate,
@@ -1544,7 +1544,7 @@ private fun DocumentNameDialog(
                         }
                         DetailField(
                             value = kind,
-                            onValueChange = { kindInput.change(from = kind, to = it, language) },
+                            onValueChange = { kindInput.change(from = kind, to = it) },
                             selection = kinds,
                             label = if (state.isRecognizing && kindInput.typed == null) R.string.recognizing_kind
                             else R.string.kind,
@@ -1552,7 +1552,7 @@ private fun DocumentNameDialog(
                         )
                         DetailField(
                             value = sender,
-                            onValueChange = { senderInput.change(from = sender, to = it, language) },
+                            onValueChange = { senderInput.change(from = sender, to = it) },
                             selection = senders,
                             label = if (state.isRecognizing && senderInput.typed == null) R.string.recognizing_sender
                             else R.string.sender,
@@ -1619,8 +1619,24 @@ private fun DocumentNameDialog(
     }
 }
 
+@Composable
+private fun rememberKinds(state: ArchiveUiState, language: TextLanguage): DetailSelection =
+    remember(state.documents, language) { state.kindSelection(language) }
+
+/** What the user enters as the kind stays as typed, until a change of the language translates it. */
+@Composable
+private fun rememberKindInput(language: TextLanguage): DetailInput {
+    val input = rememberSaveable(saver = DetailInput.Saver) { DetailInput() }
+    var shownIn by rememberSaveable { mutableStateOf(language) }
+    if (shownIn != language) {
+        input.translateKind(language)
+        shownIn = language
+    }
+    return input
+}
+
 /** What the user has entered in the field for a kind or a sender. */
-private class DetailInput(typed: String? = null, shownBefore: String = "", private var typedIn: TextLanguage? = null) {
+private class DetailInput(typed: String? = null, shownBefore: String = "") {
     /** Null until the user changes the field. */
     var typed by mutableStateOf(typed)
         private set
@@ -1629,22 +1645,19 @@ private class DetailInput(typed: String? = null, shownBefore: String = "", priva
     var shownBefore by mutableStateOf(shownBefore)
         private set
 
-    fun change(from: String, to: String, language: TextLanguage) {
+    fun change(from: String, to: String) {
         if (typed == null) shownBefore = from
         typed = to
-        typedIn = language
     }
 
-    /** [typed] as a kind, which follows a change of the language since then. Before that, it stays as entered. */
-    fun typedKindIn(language: TextLanguage): String? =
-        typed?.let { if (typedIn == language) it else kindShownIn(language, it) }
+    fun translateKind(language: TextLanguage) {
+        typed = typed?.let { kindShownIn(language, it) }
+    }
 
     companion object {
         val Saver = listSaver<DetailInput, String?>(
-            save = { listOf(it.typed, it.shownBefore, it.typedIn?.name) },
-            restore = { (typed, shownBefore, typedIn) ->
-                DetailInput(typed, shownBefore.orEmpty(), typedIn?.let(TextLanguage::valueOf))
-            }
+            save = { listOf(it.typed, it.shownBefore) },
+            restore = { (typed, shownBefore) -> DetailInput(typed, shownBefore.orEmpty()) }
         )
     }
 }
@@ -1720,9 +1733,9 @@ private fun DocumentDetailsDialog(
     val dates = dateFormats()
     var documentDate by rememberSaveable { mutableStateOf(document.documentDate) }
     val language = textLanguage()
-    val kinds = remember(state.documents, language) { state.kindSelection(language) }
-    val kindInput = rememberSaveable(saver = DetailInput.Saver) { DetailInput() }
-    val kind = kindInput.typedKindIn(language) ?: kindShownIn(language, document.kind.orEmpty())
+    val kinds = rememberKinds(state, language)
+    val kindInput = rememberKindInput(language)
+    val kind = kindInput.typed ?: kindShownIn(language, document.kind.orEmpty())
     var sender by rememberSaveable { mutableStateOf(document.sender.orEmpty()) }
     var datePickerOpen by rememberSaveable { mutableStateOf(false) }
 
@@ -1775,7 +1788,7 @@ private fun DocumentDetailsDialog(
                 }
                 DetailField(
                     value = kind,
-                    onValueChange = { kindInput.change(from = kind, to = it, language) },
+                    onValueChange = { kindInput.change(from = kind, to = it) },
                     selection = kinds,
                     label = R.string.kind,
                     enabled = !busy

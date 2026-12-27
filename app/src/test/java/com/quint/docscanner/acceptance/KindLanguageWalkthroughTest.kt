@@ -1,7 +1,5 @@
 package com.quint.docscanner.acceptance
 
-import android.app.LocaleManager
-import android.os.LocaleList
 import androidx.annotation.StringRes
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
@@ -53,7 +51,7 @@ class KindLanguageWalkthroughTest {
         app.finishScan { listOf("Rechnung", "Rechnungsdatum: 02.03.2026") }
         app.waitForText("2026-03-02 Invoice")
 
-        switchTo("de")
+        app.switchLanguage("de")
         assertField(R.string.kind, "Rechnung")
         assertField(R.string.pdf_name, "2026-03-02 Rechnung")
         app.screenshot("kind-de-scan")
@@ -63,21 +61,27 @@ class KindLanguageWalkthroughTest {
         assertField(R.string.kind, "Contract")
         assertField(R.string.pdf_name, "2026-03-02 Vertrag")
         type(R.string.kind, "Vertrag")
-        switchTo("en")
+        app.switchLanguage("en")
         assertField(R.string.kind, "Contract")
         assertField(R.string.pdf_name, "2026-03-02 Contract")
 
+        // Typed in the other language, it follows a change there and back.
+        type(R.string.kind, "Vertrag")
+        app.switchLanguage("de")
+        app.switchLanguage("en")
+        assertField(R.string.kind, "Contract")
+
         type(R.string.kind, "")
         assertField(R.string.pdf_name, "2026-03-02 Document")
-        switchTo("de")
+        app.switchLanguage("de")
         assertField(R.string.pdf_name, "2026-03-02 Dokument")
         click(R.string.no_date)
         app.compose.onNode(hasText("_dokument.pdf", substring = true) and hasSetTextAction()).assertExists()
-        switchTo("en")
+        app.switchLanguage("en")
         app.compose.onNode(hasText("_document.pdf", substring = true) and hasSetTextAction()).assertExists()
 
         type(R.string.pdf_name, "Meine Rechnung")
-        switchTo("de")
+        app.switchLanguage("de")
         assertField(R.string.pdf_name, "Meine Rechnung")
     }
 
@@ -94,7 +98,7 @@ class KindLanguageWalkthroughTest {
         click(R.string.kind)
         app.screenshot("kind-en-filter")
         option("Invoice", "2").performClick()
-        switchTo("de")
+        app.switchLanguage("de")
         option("Rechnung", "2").assertIsOn()
         app.screenshot("kind-de-filter")
         click(R.string.apply)
@@ -109,7 +113,7 @@ class KindLanguageWalkthroughTest {
         click(R.string.edit_details)
         assertField(R.string.kind, "Rechnung")
         type(R.string.sender, "Musterschutz")
-        switchTo("en")
+        app.switchLanguage("en")
         assertField(R.string.kind, "Invoice")
         app.screenshot("kind-en-details")
         click(R.string.save)
@@ -153,6 +157,15 @@ class KindLanguageWalkthroughTest {
         listOf("Vaccination record", "Stromrechnung Mai", "Heizung").forEach { app.compose.onNodeWithText(it).assertExists() }
         listOf("Car policy", "Home contents").forEach { app.compose.onNodeWithText(it).assertDoesNotExist() }
         app.screenshot("kind-en-search")
+
+        app.compose.onNode(hasText("Invoice") and hasSetTextAction()).performTextReplacement("")
+        app.archive.addDocument("Insurance/2026-03_credit_note_Amazon.pdf")
+        app.reloadArchive()
+        app.switchLanguage("de")
+        app.compose.onNodeWithText("Dokumente durchsuchen").performTextReplacement("Gutschrift")
+        app.waitForText("2026-03_credit_note_Amazon")
+        app.compose.onNodeWithText("Heizung").assertDoesNotExist()
+        app.screenshot("kind-de-search")
     }
 
     /** What an earlier version of the app has stored as the kind of the document at [path]. */
@@ -161,12 +174,6 @@ class KindLanguageWalkthroughTest {
         val existing = dao.listForArchive(app.archive.uri.toString())
             .single { "${it.folderName}/${it.name}" == path }
         dao.update(existing.copy(kind = kind))
-    }
-
-    private fun switchTo(language: String) {
-        app.compose.activity.getSystemService(LocaleManager::class.java).applicationLocales =
-            LocaleList.forLanguageTags(language)
-        app.deliverLanguageChange()
     }
 
     private fun click(@StringRes name: Int) =

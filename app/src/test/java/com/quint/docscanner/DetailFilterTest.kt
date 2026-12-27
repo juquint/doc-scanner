@@ -67,6 +67,8 @@ class DetailFilterTest {
         assertEquals(listOf(listOf("Rechnung"), listOf("Invoice")), missing("Stromrechnung.pdf", "INVOICE"))
         assertEquals(listOf(emptyList<String>(), emptyList()), missing("2026-12-03 Rechnung Vodafone.pdf", "Rechnung"))
         assertEquals(listOf(emptyList<String>(), emptyList()), missing("2026-12-03 invoice Vodafone.pdf", "Rechnung"))
+        assertEquals(listOf(emptyList<String>(), emptyList()), missing("2026-03_credit_note.pdf", "Gutschrift"))
+        assertEquals(listOf(emptyList<String>(), emptyList()), missing("Payment-reminder May.pdf", "Mahnung"))
         assertEquals(listOf(listOf("Dokument"), listOf("Dokument")), missing("Document.pdf", "Dokument"))
     }
 

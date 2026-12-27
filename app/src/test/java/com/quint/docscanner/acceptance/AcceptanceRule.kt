@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.LocaleList
 import androidx.annotation.StringRes
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
@@ -177,6 +178,13 @@ class AcceptanceRule : TestRule {
         val chosen = RuntimeEnvironment.getApplication()
             .getSystemService(LocaleManager::class.java).applicationLocales
         recreateWith("+" + if (chosen.isEmpty) "en-rUS" else chosen[0].language)
+    }
+
+    /** Chooses the [language], such as "de", as the user can in Android or the app, or none with null. */
+    fun switchLanguage(language: String?) {
+        RuntimeEnvironment.getApplication().getSystemService(LocaleManager::class.java).applicationLocales =
+            language?.let(LocaleList::forLanguageTags) ?: LocaleList.getEmptyLocaleList()
+        deliverLanguageChange()
     }
 
     /**

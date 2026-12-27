@@ -65,7 +65,7 @@ fun WhatsNewScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp)
         ) {
             item {
-                if (stringResource(R.string.language_tag) != "de") {
+                if (textLanguage() != TextLanguage.GERMAN) {
                     Text(
                         stringResource(R.string.whats_new_only_in_german),
                         style = MaterialTheme.typography.bodyMedium,

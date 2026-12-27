@@ -139,8 +139,12 @@ private fun List<ArchiveDocument>.sortedBy(order: DocumentSortOrder): List<Archi
 /** Those of [words] that occur in none of the fields, not even as the term of the other language. */
 private fun ArchiveDocument.wordsMissing(words: List<SearchWord>): List<SearchWord> {
     if (words.isEmpty()) return words
-    val fields = listOfNotNull(name, folderName, kind, sender).map(::SearchableText)
-    return words.filterNot { word -> fields.any { it.containsInAnyLanguage(word) } }
+    val fields = listOfNotNull(name, folderName, kind?.let(::kindToStore), sender).map(::SearchableText)
+    return words.filterNot { word ->
+        fields.any { word in it } ||
+            // As if the user had typed that term: its words may stand anywhere.
+            word.translations.any { term -> term.all { part -> fields.any { it.find(part) != null } } }
+    }
 }
 
 /** Some computers, such as Macs, store an "ü" in a file name as "u" and a separate mark. */

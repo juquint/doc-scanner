@@ -70,6 +70,15 @@ class DetailSelectionTest {
             assertEquals(it, "Rechnung", edit(it, "vodafone").kind)
         }
         assertEquals("Invoice copy", edit("Invoice copy", "vodafone").kind)
+        assertEquals("Gutschrift", edit("credit\u00A0note", "vodafone").kind)
+    }
+
+    @Test
+    fun `changing only the case of a kind of the list corrects nothing`() {
+        val kinds = DetailSelection.ofKinds(emptyList(), TextLanguage.ENGLISH)
+
+        assertEquals("Rechnung", kinds.toStoreAfterChange(from = "Invoice", to = "INVOICE"))
+        assertEquals("Rechnung", kinds.toStoreAfterChange(from = "Invoice", to = "Invoice"))
     }
 
     @Test

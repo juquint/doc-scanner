@@ -9,7 +9,38 @@ import org.junit.Test
 class KindTest {
     @Test
     fun `every kind of the list has a German and an English term of its own`() {
-        assertEquals(28, RECOGNIZED_KINDS.size)
+        val expected = mapOf(
+            "Rechnung" to "Invoice",
+            "Mahnung" to "Payment reminder",
+            "Gutschrift" to "Credit note",
+            "Quittung" to "Receipt",
+            "Kassenbon" to "Sales receipt",
+            "Angebot" to "Quote",
+            "Auftragsbestätigung" to "Order confirmation",
+            "Lieferschein" to "Delivery note",
+            "Vertrag" to "Contract",
+            "Mietvertrag" to "Rental agreement",
+            "Arbeitsvertrag" to "Employment contract",
+            "Kündigung" to "Termination notice",
+            "Bescheid" to "Official notice",
+            "Steuerbescheid" to "Tax assessment",
+            "Lohnsteuerbescheinigung" to "Wage tax certificate",
+            "Kontoauszug" to "Account statement",
+            "Gehaltsabrechnung" to "Payslip",
+            "Arbeitszeugnis" to "Employment reference",
+            "Versicherungsschein" to "Insurance policy",
+            "Beitragsrechnung" to "Premium invoice",
+            "Nebenkostenabrechnung" to "Service charge statement",
+            "Verbrauchsabrechnung" to "Utility bill",
+            "Abrechnung" to "Statement",
+            "Arztbrief" to "Medical letter",
+            "Befund" to "Medical report",
+            "Rezept" to "Prescription",
+            "Arbeitsunfähigkeitsbescheinigung" to "Sick note",
+            "Bescheinigung" to "Certificate"
+        )
+        assertEquals(expected, RECOGNIZED_KINDS.associate { it.german to it.english })
+        assertEquals(expected.size, RECOGNIZED_KINDS.size)
         val terms = RECOGNIZED_KINDS.flatMap { listOf(it.german, it.english) }
 
         assertEquals(emptyList<String>(), terms.filter(String::isBlank))
@@ -24,6 +55,9 @@ class KindTest {
             assertEquals(it, "Rental agreement", kindShownIn(TextLanguage.ENGLISH, it))
         }
         assertSame(Kind.of("Invoice"), Kind.of("Rechnung"))
+        // As in text pasted from a PDF or a Mac.
+        assertEquals("Gutschrift", kindToStore("Credit\u00A0note"))
+        assertEquals("Kündigung", kindToStore("Ku\u0308ndigung"))
     }
 
     @Test

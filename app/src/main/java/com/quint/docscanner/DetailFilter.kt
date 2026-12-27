@@ -4,10 +4,12 @@ import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.withoutForbiddenCharacters
 import com.quint.docscanner.recognition.Kind
 import com.quint.docscanner.recognition.kindShownIn
+import com.quint.docscanner.recognition.kindToStore
 
 /**
- * The kinds or senders to show, kinds as they are stored. Null stands for documents without one.
- * Without any [values], the filter lets every document through. Case never matters.
+ * The kinds or senders to show, kinds as [kindToStore] returns them, because earlier versions stored
+ * other terms too. Null stands for documents without one. Without any [values], the filter lets every
+ * document through. Case never matters.
  */
 data class DetailFilter(val values: List<String?> = emptyList()) {
     constructor(vararg values: String?) : this(values.toList())
@@ -41,17 +43,20 @@ fun detailOptions(details: List<String?>, chosen: DetailFilter, spelling: Detail
 
 /** The kind as shown in [language] and the sender, as far as the name does not already say them, in any language. */
 fun ArchiveDocument.detailsMissingInName(language: TextLanguage): List<String> {
-    val shownName = name.removeSuffix(".pdf").withWholeUmlauts()
+    val shownName = name.removeSuffix(".pdf").withWholeUmlauts().withSpacesBetweenWords()
     fun isInName(detail: String): Boolean {
         val term = detail.withWholeUmlauts()
         // The suggested name has them without the characters that file names cannot contain.
-        return shownName.containsTerm(term) || shownName.containsTerm(term.withoutForbiddenCharacters())
+        return listOf(term, term.withoutForbiddenCharacters()).any { shownName.containsTerm(it.withSpacesBetweenWords()) }
     }
     return listOfNotNull(
-        kind?.takeUnless { (Kind.of(it)?.terms ?: listOf(it)).any(::isInName) }?.let { kindShownIn(language, it) },
+        kind?.takeUnless { Kind.termsFor(it).any(::isInName) }?.let { kindShownIn(language, it) },
         sender?.takeUnless(::isInName)
     )
 }
+
+/** Names of downloaded files often have "_" or "-" between the words. */
+private fun String.withSpacesBetweenWords() = replace('_', ' ').replace('-', ' ')
 
 /** Whether [term] occurs, but not as part of a longer word. */
 private fun String.containsTerm(term: String): Boolean =

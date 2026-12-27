@@ -35,8 +35,11 @@ class SearchWord private constructor(
     internal val joined: List<String>,
     /** The whole number if this is a part of one typed with spaces. The text need not contain it. */
     internal val number: String?,
-    /** What a name or detail may contain instead: the terms of the other language for what this is a part of. */
-    internal val translations: List<String>
+    /**
+     * The terms of the other language for what this is a part of, each as its words. A name or detail may
+     * contain all words of one of them instead. Not for the text of a document.
+     */
+    internal val translations: List<List<String>>
 ) {
     companion object {
         /** The words of what the user typed. All of them have to occur, in any order. */
@@ -52,12 +55,13 @@ class SearchWord private constructor(
         /** Also "ß", which is folded to two characters, and a letter with its accent as a character of its own. */
         private fun isSingle(word: String) = word.length == 1 || folded(word).length == 1
 
-        private fun translationsOf(word: String): List<String> {
+        private fun translationsOf(word: String): List<List<String>> {
             if (word.withWholeUmlauts().count(Char::isLetter) < MIN_LETTERS_TO_TRANSLATE) return emptyList()
-            val folded = folded(word)
+            // Also "credit-note", as in the name of a file.
+            val folded = folded(word).replace('-', ' ').replace('_', ' ')
             return FOLDED_TERMS.flatMap { (german, english) ->
                 listOfNotNull(english.takeIf { folded in german }, german.takeIf { folded in english })
-            }.distinct()
+            }.distinct().map { it.split(' ') }
         }
 
         /** The word at [index] joined with the number before it, and with the one after it. */
@@ -90,9 +94,6 @@ class SearchableText(val text: String) {
 
     /** Whether [word] occurs, also as part of a longer one. */
     operator fun contains(word: SearchWord): Boolean = find(word.folded) != null
-
-    /** The same, or whether the term of the other language occurs. Not for the text of a document. */
-    fun containsInAnyLanguage(word: SearchWord): Boolean = word in this || word.translations.any { find(it) != null }
 
     /** Where [foldedWord] occurs first in [text]. Null if it does not. */
     internal fun find(foldedWord: String): IntRange? {
