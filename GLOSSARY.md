@@ -34,6 +34,10 @@ _Avoid_: Type, category, document class
 The name the app proposes for a new scan, made of its **Document date**, **Kind** and **Sender** as far as they are known, whether the app recognised them or the user entered them.
 _Avoid_: Default name, generated title
 
+**Document text**:
+The text the app has read from the pages of a document, used to search it. It can contain recognition errors and is never shown as a whole.
+_Avoid_: Content, full text, OCR result
+
 ### Backing up
 
 **Backup**:
