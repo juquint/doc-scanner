@@ -73,6 +73,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -440,6 +441,9 @@ fun ArchiveScreen(
         )
     } else if (whatsNewOpen) {
         WhatsNewScreen(snackbarHostState, onClose = { whatsNewOpen = false }, modifier = modifier)
+    } else if (state.isFindingArchive) {
+        // Takes only a moment. The page for setting up the archive would flash before the documents.
+        Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
     } else if (state.rootUri == null) {
         ArchiveSetupScreen(
             busy = busy,
@@ -764,7 +768,10 @@ private fun DocumentsContent(
                         stringResource(if (isNarrowed) R.string.no_matches else R.string.no_documents),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (isNarrowed) ResetFiltersButton(onResetFilters)
+                    // With active filters, the button is next to their chips.
+                    if (filter.activeFilters == 0 && (isNarrowed || filter.folderName != null)) {
+                        ResetFiltersButton(onResetFilters)
+                    }
                     if (state.hasNoFolders) {
                         Button(onClick = onCreateFirstFolder, modifier = Modifier.padding(top = 16.dp)) {
                             Text(stringResource(R.string.create_first_folder))

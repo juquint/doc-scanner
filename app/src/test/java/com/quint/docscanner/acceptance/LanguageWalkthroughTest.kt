@@ -6,7 +6,6 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -112,10 +111,6 @@ class LanguageWalkthroughTest {
         fun screenshot(name: String) = app.screenshot("$language-$name")
         fun click(id: Int) = app.compose.onNode(hasText(app.text(id)) and hasClickAction()).performClick()
 
-        // Offered twice if nothing matches: next to the filters and in the empty list.
-        fun resetFilters() =
-            app.compose.onAllNodes(hasText(app.text(R.string.filters_reset)) and hasClickAction()).onFirst().performClick()
-
         app.waitForText(app.text(R.string.setup_choose))
         screenshot("setup")
         app.openSampleArchive()
@@ -135,7 +130,7 @@ class LanguageWalkthroughTest {
         click(R.string.apply)
         app.closeFilterSheet()
         screenshot("date-range-active")
-        resetFilters()
+        click(R.string.filters_reset)
         app.openFilterSheet()
         click(R.string.filter_date)
         click(R.string.date_filter_month)
@@ -143,7 +138,7 @@ class LanguageWalkthroughTest {
         click(R.string.apply)
         app.closeFilterSheet()
         screenshot("date-filter-active")
-        resetFilters()
+        click(R.string.filters_reset)
         app.openFilterSheet()
 
         click(R.string.kind)

@@ -52,6 +52,8 @@ data class TextSearchRequest(
 data class TextMatches(val request: TextSearchRequest, val matches: List<TextMatch>)
 
 data class ArchiveUiState(
+    /** Whether the app has just started and does not know yet which archive the user has chosen, or whether any. */
+    val isFindingArchive: Boolean = false,
     val rootUri: Uri? = null,
     val rootName: String? = null,
     val folders: List<ArchiveFolder> = emptyList(),
@@ -189,7 +191,7 @@ class ArchiveViewModel(
     private val currentTime: () -> LocalDateTime = LocalDateTime::now
 ) : ViewModel() {
 
-    private val currentState = mutableStateOf(ArchiveUiState())
+    private val currentState = mutableStateOf(ArchiveUiState(isFindingArchive = true))
     var uiState: ArchiveUiState
         get() = currentState.value
         private set(value) {
@@ -629,6 +631,7 @@ class ArchiveViewModel(
 
     /** Another archive starts without anything that belongs to the previous one. A pending scan stays. */
     private fun ArchiveUiState.withRoot(uri: Uri) = if (uri == rootUri) this else copy(
+        isFindingArchive = false,
         rootUri = uri,
         rootName = null,
         folders = emptyList(),

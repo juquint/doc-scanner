@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.performScrollToNode
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnySibling
@@ -28,9 +30,9 @@ import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextReplacement
@@ -54,6 +56,7 @@ import com.quint.docscanner.recognition.RecognizedDocument
 import com.quint.docscanner.recognition.SenderMark
 import com.quint.docscanner.recognition.SenderMarkType
 import com.quint.docscanner.ui.theme.DocScannerTheme
+import com.quint.docscanner.ui.theme.PaperLight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -82,6 +85,19 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText(
             "DocScanner scans your papers, files them as PDFs in your folders and helps you find them again quickly."
         ).assertIsDisplayed()
+    }
+
+    @Test
+    fun untilItIsKnownWhetherThereIsAnArchive_thePageIsEmpty() {
+        var state by mutableStateOf(ArchiveUiState(isFindingArchive = true))
+        composeRule.setContent { DocScannerTheme { TestArchiveScreen(state = state) } }
+        composeRule.onAllNodes(hasText("", substring = true)).assertCountEquals(0)
+        composeRule.onAllNodes(hasClickAction()).assertCountEquals(0)
+        val pixels = composeRule.onRoot().captureToImage().toPixelMap()
+        assertEquals(PaperLight.background, pixels[pixels.width / 2, pixels.height / 2])
+
+        state = ArchiveUiState(isLoading = false)
+        composeRule.onNodeWithText("Set up your archive").assertIsDisplayed()
     }
 
     @Test
@@ -965,7 +981,7 @@ class ArchiveScreenTest {
         composeRule.waitForIdle()
         Espresso.pressBack()
         composeRule.onNodeWithText("Document date:", substring = true).assertIsDisplayed()
-        composeRule.onAllNodesWithText("Reset filters").onFirst().performClick()
+        composeRule.onNodeWithText("Reset filters").performClick()
         composeRule.onNodeWithText("Document date:", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("Reset filters").assertDoesNotExist()
     }

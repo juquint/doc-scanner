@@ -23,7 +23,6 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -106,7 +105,7 @@ class DocumentListWalkthroughTest {
         // The folder does not count, but goes too.
         app.compose.onNode(hasText("Medical") and isSelectable()).performClick()
         assertActiveFilters(2)
-        app.compose.onAllNodesWithText(app.text(R.string.filters_reset))[0].performClick()
+        app.compose.onNodeWithText(app.text(R.string.filters_reset)).performClick()
         assertActiveFilters(0)
         app.compose.onNodeWithText(app.text(R.string.filters_reset)).assertDoesNotExist()
         app.compose.onNodeWithText("Car policy").assertIsDisplayed()

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
@@ -72,6 +73,8 @@ class DetailFilterWalkthroughTest {
         edit("Assessment with a deliberately long name to check wrapping", sender = "Finanzamt")
         app.waitForText("No documents match your filters.")
         app.screenshot("filter-nothing-left")
+        // Only next to the chip, not in the empty list too.
+        app.compose.onNodeWithText("Reset filters").assertIsDisplayed()
 
         // The entry stays until the user removes it.
         app.compose.onNode(hasText("No sender") and hasClickAction()).performClick()
@@ -97,6 +100,18 @@ class DetailFilterWalkthroughTest {
         app.waitForText("Reset filters")
         app.compose.onNodeWithText("Reset filters").performClick()
         assertShown("Car policy", "Home contents")
+    }
+
+    @Test
+    fun anEmptyFolder_leadsBackToAllDocuments() {
+        app.archive.file("Travel").mkdir()
+        app.openSampleArchive()
+        app.compose.onNode(hasText("Travel") and hasClickAction()).performScrollTo().performClick()
+        app.compose.onNodeWithText("No documents here yet.").assertIsDisplayed()
+        app.screenshot("filter-empty-folder")
+        app.compose.onNodeWithText("Reset filters").performClick()
+        assertShown("Car policy", "Home contents")
+        app.compose.onNodeWithText("Reset filters").assertDoesNotExist()
     }
 
     @Test

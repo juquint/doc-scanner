@@ -29,6 +29,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -885,6 +886,28 @@ class ArchiveViewModelTest {
         }
 
     @Test
+    fun `until the stored choice is read, it is open whether there is an archive`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val stored = MutableSharedFlow<Uri?>()
+            repository.archiveRootUri = stored
+            repository.folders = listOf(insurance)
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.isFindingArchive)
+
+            // While the archive itself is being read, it is known already.
+            val listing = CompletableDeferred<Unit>()
+            repository.beforeListingDocuments = { listing.await() }
+            stored.emit(rootUri)
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.isFindingArchive)
+            assertSame(rootUri, viewModel.uiState.rootUri)
+            listing.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.isFindingArchive)
+        }
+
+    @Test
     fun `an archive can be chosen after the settings could not be read`() =
         runTest(mainDispatcherRule.dispatcher) {
             // What the repository does then: it reports no archive, and nothing more after that.
@@ -892,6 +915,7 @@ class ArchiveViewModelTest {
             repository.folders = listOf(insurance)
             val viewModel = viewModel()
             advanceUntilIdle()
+            assertFalse(viewModel.uiState.isFindingArchive)
 
             viewModel.selectArchiveRoot(rootUri)
             advanceUntilIdle()
