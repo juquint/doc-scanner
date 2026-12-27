@@ -96,6 +96,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.ViewModelProvider
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.RESULT_FORMAT_JPEG
@@ -1284,14 +1285,17 @@ private fun DocumentNameDialog(
     val documentName = typedName
         ?: if (isNamingScan) state.suggestedScanName(details, language) else state.suggestedDocumentName.orEmpty()
     val isRecognizingName = isNamingScan && state.isRecognizing && typedName == null
+    var isAskingToDiscard by rememberSaveable { mutableStateOf(false) }
     var datePickerOpen by rememberSaveable { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = {
             if (!busy) {
-                if (isNamingScan) onCancelPendingScan() else onCancelRename()
+                if (isNamingScan) isAskingToDiscard = true else onCancelRename()
             }
         },
+        // A tap next to it happens too easily for what a scan costs. The back gesture asks first.
+        properties = DialogProperties(dismissOnClickOutside = !isNamingScan),
         title = { Text(stringResource(if (isNamingScan) R.string.name_scan_title else R.string.rename_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1404,6 +1408,23 @@ private fun DocumentNameDialog(
             onDismiss = { datePickerOpen = false }
         )
     }
+    if (isAskingToDiscard) {
+        DiscardScanDialog(busy, onDiscard = onCancelPendingScan, onKeep = { isAskingToDiscard = false })
+    }
+}
+
+/** Going back once more keeps the scan, so that one gesture too many cannot cost it. */
+@Composable
+private fun DiscardScanDialog(busy: Boolean, onDiscard: () -> Unit, onKeep: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onKeep,
+        title = { Text(stringResource(R.string.discard_scan_title)) },
+        text = { Text(stringResource(R.string.discard_scan_text)) },
+        confirmButton = {
+            Button(onClick = onDiscard, enabled = !busy) { Text(stringResource(R.string.discard)) }
+        },
+        dismissButton = { TextButton(onClick = onKeep) { Text(stringResource(R.string.keep_scan)) } }
+    )
 }
 
 @Composable

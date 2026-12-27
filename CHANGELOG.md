@@ -15,6 +15,10 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 - Eine andere PDF-App, zum Beispiel zum Drucken oder Unterschreiben, erreichst du über „In anderer App öffnen“ im Menü des Dokuments
 - Kommst du aus einem Dokument oder den Einstellungen zurück, steht die Dokumentenliste noch an derselben Stelle
 
+### Behoben
+
+- Ein Scan geht nicht mehr aus Versehen verloren, bevor er gespeichert ist: Ein Tippen neben das Fenster nach dem Scannen ändert nichts mehr, und bei „Zurück“ fragt die App, ob sie den Scan verwerfen soll. „Abbrechen“ verwirft ihn wie bisher sofort
+
 ## 1.8.0 - 2026-12-27
 
 ### Neu

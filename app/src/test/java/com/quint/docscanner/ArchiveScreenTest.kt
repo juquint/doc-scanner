@@ -412,7 +412,7 @@ class ArchiveScreenTest {
     }
 
     @Test
-    fun back_closesTheSelectionBeforeTheDialog() {
+    fun back_closesTheSelectionBeforeItAsksToDiscard() {
         val dialog = openScanDialog(filed("a", sender = "Vodafone"))
         composeRule.onNodeWithText("Recognizing sender…").performClick()
         assertEquals(listOf("Vodafone"), offered())
@@ -422,7 +422,8 @@ class ArchiveScreenTest {
         assertEquals(0, dialog.cancelled)
 
         Espresso.pressBack()
-        assertEquals(1, dialog.cancelled)
+        composeRule.onNodeWithText("Discard scan?").assertIsDisplayed()
+        assertEquals(0, dialog.cancelled)
     }
 
     @Test
