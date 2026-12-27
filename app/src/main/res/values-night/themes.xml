@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.DocScanner" parent="android:Theme.Material.NoActionBar" />
+    <color name="background_paper">#14130F</color>
+    <color name="background_plum">#151114</color>
+    <color name="background_phone">@android:color/system_neutral2_900</color>
+
+    <style name="Base.Theme.DocScanner" parent="android:Theme.Material.NoActionBar" />
 </resources>

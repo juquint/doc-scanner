@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -31,14 +32,17 @@ class LanguageWalkthroughTest {
     fun choosingGermanBeforeAnArchive_translatesTheApp() {
         app.waitForText("Set up your archive")
         clickIcon("Settings")
-        app.compose.onNode(option("System", R.string.language)).assertIsSelected()
-        app.compose.onNodeWithText("Deutsch").performClick()
+        app.assertSetting(R.string.language, "System")
+        app.openSetting(R.string.language)
+        app.compose.onNode(option("System")).assertIsSelected()
+        app.compose.onNode(option("Deutsch")).performClick()
         assertEquals("de", localeManager.applicationLocales.toLanguageTags())
         app.deliverLanguageChange()
 
         // The settings stay open.
         app.compose.onNodeWithText("Einstellungen").assertIsDisplayed()
-        app.compose.onNodeWithText("Deutsch").assertIsSelected()
+        app.assertSetting(R.string.language, "Deutsch")
+        app.compose.onNode(isDialog()).assertDoesNotExist()
         clickIcon("Zurück")
         app.compose.onNodeWithText("Richte dein Archiv ein").assertIsDisplayed()
 
@@ -46,7 +50,7 @@ class LanguageWalkthroughTest {
         app.compose.onNodeWithText("Meine Dokumente").assertIsDisplayed()
 
         clickIcon("Einstellungen")
-        app.compose.onNode(option("System", R.string.language)).performClick()
+        app.chooseSetting(R.string.language, "System")
         assertTrue(localeManager.applicationLocales.isEmpty)
         app.deliverLanguageChange()
         clickIcon("Back")
@@ -59,7 +63,7 @@ class LanguageWalkthroughTest {
         app.switchLanguage("de")
 
         clickIcon("Einstellungen")
-        app.compose.onNodeWithText("Deutsch").assertIsSelected()
+        app.assertSetting(R.string.language, "Deutsch")
     }
 
     @Test

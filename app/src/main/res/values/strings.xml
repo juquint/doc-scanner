@@ -10,6 +10,8 @@
     <string name="my_documents">My documents</string>
     <string name="archive">Archive</string>
     <string name="change_archive_location">Change archive location</string>
+    <string name="archive_loading">Loading…</string>
+    <string name="archive_unnamed">Name unknown</string>
     <string name="documents">Documents</string>
     <string name="folders">Folders</string>
     <string name="scan">Scan</string>
@@ -38,6 +40,10 @@
     <string name="appearance_light">Light</string>
     <string name="appearance_dark">Dark</string>
     <string name="follow_system">System</string>
+    <string name="color_theme">Colors</string>
+    <string name="color_theme_paper">Paper and ink</string>
+    <string name="color_theme_plum">Plum</string>
+    <string name="color_theme_phone">Like the phone</string>
     <string name="reading">Search in the text</string>
     <string name="reading_empty">No documents yet</string>
     <string name="reading_progress_one">%1$s of %2$s document read</string>

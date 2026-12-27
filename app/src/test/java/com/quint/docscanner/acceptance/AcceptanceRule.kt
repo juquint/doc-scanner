@@ -9,17 +9,23 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.LocaleList
 import androidx.annotation.StringRes
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -202,10 +208,12 @@ class AcceptanceRule : TestRule {
         recreateWith(if (dark) "+night" else "+notnight")
     }
 
-    /** Whether the background is light, taken from the left edge, where nothing else is drawn. */
-    fun isScreenLight(): Boolean {
+    fun isScreenLight(): Boolean = Color(screenBackground()).luminance() > 0.5f
+
+    /** The background, taken from the left edge, where nothing else is drawn. */
+    fun screenBackground(): Int {
         val image = takeScreenshot()
-        return image.getColor(2, image.height / 2).luminance() > 0.5f
+        return image.getPixel(2, image.height / 2)
     }
 
     fun waitForText(text: String) = compose.waitUntil(TIMEOUT_MILLIS) {
@@ -269,6 +277,30 @@ class AcceptanceRule : TestRule {
         }
     }
 
+    /** Chooses the location of the archive in the settings, by default the one it has, and closes them. */
+    fun chooseOtherLocation(uri: Uri = archive.uri) {
+        compose.onNodeWithContentDescription(text(R.string.settings)).performClick()
+        pickDirectory(R.string.archive, uri)
+        compose.onNodeWithContentDescription(text(R.string.back)).performClick()
+    }
+
+    /** Chooses the [option] of the setting with this [title] in the open settings. */
+    fun chooseSetting(@StringRes title: Int, option: String) {
+        openSetting(title)
+        compose.onNode(option(option)).performClick()
+    }
+
+    /** Shows the options of the setting with this [title] in the open settings. */
+    fun openSetting(@StringRes title: Int) {
+        compose.onNode(hasText(text(title)) and hasClickAction()).performScrollTo().performClick()
+    }
+
+    /** That the row of the setting shows this value, as one element for screen readers. */
+    fun assertSetting(@StringRes title: Int, value: String) {
+        compose.onNode(hasText(text(title)) and hasClickAction()).performScrollTo()
+            .assertIsDisplayed().assertTextEquals(text(title), value)
+    }
+
     /** Loads the archive again, so that [document] shows what is stored. */
     fun reloadArchive() {
         archive.makeReadable()
@@ -278,7 +310,7 @@ class AcceptanceRule : TestRule {
     /** Like [reloadArchive], but the storage provider keeps the disturbances set in [archive]. */
     fun reloadDisturbedArchive() {
         archive.makeSlow()
-        pickSampleArchive(R.string.change_archive_location)
+        chooseOtherLocation()
         waitForSlowListing()
         archive.endSlowListing()
         waitUntilLoaded()
@@ -324,11 +356,8 @@ class ReaderForWorkers(
 /** The field with this label in the open dialog. The filters behind it are called the same. */
 fun field(label: String): SemanticsMatcher = hasText(label) and hasAnyAncestor(isDialog())
 
-/** An option of the settings in the section with the given title, since "System" is in several. */
-fun option(name: String, @StringRes section: Int): SemanticsMatcher {
-    val title = RuntimeEnvironment.getApplication().getString(section)
-    return hasText(name) and hasAnyAncestor(hasContentDescription(title))
-}
+/** An option in the open dialog of a setting. The row behind it can show the same. */
+fun option(name: String): SemanticsMatcher = hasText(name) and isSelectable() and hasAnyAncestor(isDialog())
 
 /**
  * Robolectric gives every test its own app storage but keeps statics, so the database and

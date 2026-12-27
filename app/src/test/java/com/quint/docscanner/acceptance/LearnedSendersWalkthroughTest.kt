@@ -96,7 +96,7 @@ class LearnedSendersWalkthroughTest {
         app.screenshot("learned-senders-german")
         assertTrue(topOf("Ärztehaus am Musterplatz") < topOf(longName) && topOf(longName) < topOf("Musterfunk"))
 
-        app.compose.onNodeWithText("Dunkel").performScrollTo().performClick()
+        app.chooseSetting(R.string.appearance, "Dunkel")
         app.deliverAppearanceChange()
         app.waitForText("Musterfunk")
         app.compose.onNodeWithText("Version", substring = true).performScrollTo()
