@@ -9,6 +9,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 - Ist die App auf Englisch eingestellt, zeigt sie auch die Arten auf Englisch und schlägt englische Namen vor, zum Beispiel „2026-12-03 Invoice Stadtwerke Berlin“. Vorhandene Dateien benennt sie nicht um. Du kannst eine Art in beiden Sprachen eingeben: Aus „Invoice“ wird in der deutschen App „Rechnung“
 - Die Arten, die die App von sich aus anbietet, schreibt sie jetzt immer gleich: Aus „RECHNUNG“ wird „Rechnung“. Deine eigenen Arten behalten deine Schreibweise
 - Die Suche findet Arten in Name, Ordner, Art und Absender in beiden Sprachen: „Invoice“ findet auch „Stromrechnung Mai“ und „Rechnung“ auch „Invoice Vodafone“. Im Text der Dokumente sucht sie weiter nur nach dem, was du eingibst
+- Die Dokumentenliste erkennt Art und Absender im Namen auch, wenn dort Unterstriche oder Bindestriche statt Leerzeichen stehen, und zeigt sie dann nicht noch einmal
 - Ein Scan, auf dem die App nichts erkennt, heißt in der deutschen App jetzt zum Beispiel „2026-12-03_143000_dokument.pdf“ statt „…_document.pdf“
 
 ## 1.7.0 - 2026-12-27

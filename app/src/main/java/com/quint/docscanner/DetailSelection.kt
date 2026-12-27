@@ -29,7 +29,7 @@ class DetailSelection private constructor(private val options: List<Option>) {
     fun narrowedTo(input: String): List<String> =
         options.filter { option -> option.terms.any { it.contains(input.trim(), ignoreCase = true) } }.map { it.shown }
 
-    /** The entry that [input] names apart from case and spaces around it, or [input] as it is. */
+    /** The entry that [input] names apart from case and spaces around it, or as in [Kind.of]. Otherwise [input] as it is. */
     fun spellingOf(input: String): String = optionFor(input)?.shown ?: input
 
     /**

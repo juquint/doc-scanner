@@ -56,7 +56,7 @@ fun ArchiveDocument.detailsMissingInName(language: TextLanguage): List<String> {
 }
 
 /** Names of downloaded files often have "_" or "-" between the words. */
-private fun String.withSpacesBetweenWords() = replace('_', ' ').replace('-', ' ')
+internal fun String.withSpacesBetweenWords() = replace('_', ' ').replace('-', ' ')
 
 /** Whether [term] occurs, but not as part of a longer word. */
 private fun String.containsTerm(term: String): Boolean =

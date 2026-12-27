@@ -5,7 +5,10 @@ import com.quint.docscanner.recognition.kindShownIn
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-/** What names that say nothing else about a document call it. The search treats both words as one kind. */
+/**
+ * Stands in suggested names if neither kind nor sender is known. The search treats both words like the
+ * two terms of a kind.
+ */
 fun documentTermIn(language: TextLanguage): String = when (language) {
     TextLanguage.GERMAN -> "Dokument"
     TextLanguage.ENGLISH -> "Document"

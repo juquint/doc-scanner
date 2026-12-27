@@ -58,7 +58,7 @@ class SearchWord private constructor(
         private fun translationsOf(word: String): List<List<String>> {
             if (word.withWholeUmlauts().count(Char::isLetter) < MIN_LETTERS_TO_TRANSLATE) return emptyList()
             // Also "credit-note", as in the name of a file.
-            val folded = folded(word).replace('-', ' ').replace('_', ' ')
+            val folded = folded(word).withSpacesBetweenWords()
             return FOLDED_TERMS.flatMap { (german, english) ->
                 listOfNotNull(english.takeIf { folded in german }, german.takeIf { folded in english })
             }.distinct().map { it.split(' ') }

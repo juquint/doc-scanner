@@ -1629,7 +1629,7 @@ private fun rememberKindInput(language: TextLanguage): DetailInput {
     val input = rememberSaveable(saver = DetailInput.Saver) { DetailInput() }
     var shownIn by rememberSaveable { mutableStateOf(language) }
     if (shownIn != language) {
-        input.translateKind(language)
+        input.replaceTyped { kindShownIn(language, it) }
         shownIn = language
     }
     return input
@@ -1650,8 +1650,9 @@ private class DetailInput(typed: String? = null, shownBefore: String = "") {
         typed = to
     }
 
-    fun translateKind(language: TextLanguage) {
-        typed = typed?.let { kindShownIn(language, it) }
+    /** Changes what the user has typed, if anything. It still counts as typed. */
+    fun replaceTyped(replacement: (String) -> String) {
+        typed = typed?.let(replacement)
     }
 
     companion object {

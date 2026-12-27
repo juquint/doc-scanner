@@ -142,7 +142,7 @@ private fun ArchiveDocument.wordsMissing(words: List<SearchWord>): List<SearchWo
     val fields = listOfNotNull(name, folderName, kind?.let(::kindToStore), sender).map(::SearchableText)
     return words.filterNot { word ->
         fields.any { word in it } ||
-            // As if the user had typed that term: its words may stand anywhere.
+            // The words of the term may stand anywhere, like those that the user types.
             word.translations.any { term -> term.all { part -> fields.any { it.find(part) != null } } }
     }
 }
