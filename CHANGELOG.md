@@ -6,12 +6,15 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ### Neu
 
+- Die App hat eigene Farben. In den Einstellungen wählst du unter „Farben“ zwischen „Papier und Tinte“, „Pflaume“ und „Wie das Handy“, jeweils hell und dunkel. Nach dem Update gilt „Papier und Tinte“, die bisherigen Farben bekommst du mit „Wie das Handy“ zurück. Die Farben deiner Ordner bleiben gleich
 - Die Farbe eines neuen Ordners wählst du jetzt gleich beim Erstellen
 - Nach dem Scannen siehst du, in welchen Ordner das Dokument kommt. Du kannst dort einen anderen wählen oder einen neuen erstellen. Vorgeschlagen wird der Ordner, nach dem du gerade filterst, sonst der vom letzten Scan, auch nach einem Neustart der App
 
 ### Geändert
 
 - Auf der Ordnerseite sehen alle Ordner gleich kräftig aus. Bisher war der Ordner hervorgehoben, in den der nächste Scan kam
+- Den Speicherort des Archivs änderst du jetzt in den Einstellungen unter „Archiv“. Der Knopf dafür oben in der App ist weg
+- In den Einstellungen brauchen Sprache, Darstellung und Farben nur noch je eine Zeile. Sie zeigt, was gerade gilt, und öffnet die Auswahl
 - Einen neuen Ordner erstellst du auf der Ordnerseite über „Neuer Ordner“ unten rechts. Das Eingabefeld, das dort immer zu sehen war, ist weg
 - Gibt es einen Ordner mit dem Namen schon, sagt die App das jetzt, statt den vorhandenen als „bereit“ zu melden. Groß- und Kleinschreibung macht dabei keinen Unterschied
 - Die App hat ein eigenes Symbol: ein Blatt im Sucher, dessen umgeknickte Ecke zum Sucher gehört. Du siehst es auch beim Start der App. Färbt dein Handy die Symbole ein, passt es sich an

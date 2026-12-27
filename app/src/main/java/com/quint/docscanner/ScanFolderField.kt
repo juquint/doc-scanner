@@ -3,7 +3,6 @@ package com.quint.docscanner
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenu
@@ -22,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.quint.docscanner.data.ArchiveFolder
+import com.quint.docscanner.ui.theme.FolderSymbol
 
 /** Shows the folder a scan goes to, null if there is none yet, and offers the others and a new one. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -42,7 +42,7 @@ fun ScanFolderField(
             onValueChange = {},
             readOnly = true,
             label = { Text(stringResource(R.string.folder)) },
-            leadingIcon = folder?.let { { FolderIcon(it) } },
+            leadingIcon = folder?.let { { FolderSymbol(it.color) } },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = isOpen) },
             singleLine = true,
             enabled = enabled,
@@ -65,7 +65,7 @@ fun ScanFolderField(
             folders.forEach { entry ->
                 DropdownMenuItem(
                     text = { Text(entry.name) },
-                    leadingIcon = { FolderIcon(entry) },
+                    leadingIcon = { FolderSymbol(entry.color) },
                     onClick = {
                         open = false
                         onChoose(entry)
@@ -76,7 +76,3 @@ fun ScanFolderField(
         }
     }
 }
-
-@Composable
-private fun FolderIcon(folder: ArchiveFolder) =
-    Icon(Icons.Default.Folder, contentDescription = null, tint = folderAccentColor(folder.color))

@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DriveFolderUpload
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Folder
@@ -89,11 +88,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -126,6 +123,9 @@ import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.MlKitPageTextReader
 import com.quint.docscanner.recognition.kindShownIn
 import com.quint.docscanner.ui.theme.DocScannerTheme
+import com.quint.docscanner.ui.theme.FolderSymbol
+import com.quint.docscanner.ui.theme.floatingButtonColor
+import com.quint.docscanner.ui.theme.folderAccentColor
 import java.time.Instant
 import java.time.LocalDate
 import java.time.Month
@@ -140,6 +140,7 @@ class MainActivity : ComponentActivity() {
     private var isScannerOpening by mutableStateOf(false)
     private var language by mutableStateOf(AppLanguage.SYSTEM)
     private var appearance by mutableStateOf(Appearance.SYSTEM)
+    private var colorTheme by mutableStateOf(ColorTheme.PAPER)
     private var isUpdateUnseen by mutableStateOf(false)
 
     private val archiveRootLauncher = registerForActivityResult(
@@ -197,6 +198,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        colorTheme = ColorTheme.current(this)
+        setTheme(colorTheme.windowTheme)
         super.onCreate(savedInstanceState)
         archiveViewModel = ViewModelProvider(
             this,
@@ -212,8 +215,9 @@ class MainActivity : ComponentActivity() {
             BackupViewModel.Factory(ArchiveBackup(applicationContext), archiveViewModel::showMessage, archiveViewModel::reloadQuietly)
         )[BackupViewModel::class.java]
         appearance = Appearance.current(this)
-        // On a new phone the choice has been transferred, but Android does not know it yet.
+        // On a new phone the choices have been transferred, but Android does not know them yet.
         appearance.handToAndroid(this)
+        colorTheme.handToAndroid(this)
         installedVersion = InstalledVersion(applicationContext)
         enableEdgeToEdge()
         val backupActions = BackupActions(
@@ -235,7 +239,7 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            DocScannerTheme {
+            DocScannerTheme(colorTheme) {
                 ArchiveScreen(
                     state = archiveViewModel.uiState,
                     isScannerOpening = isScannerOpening,
@@ -273,6 +277,11 @@ class MainActivity : ComponentActivity() {
                     onAppearanceChange = {
                         it.save(this)
                         appearance = it
+                    },
+                    colorTheme = colorTheme,
+                    onColorThemeChange = {
+                        it.save(this)
+                        colorTheme = it
                     },
                     onDeleteLearnedSender = archiveViewModel::deleteLearnedSender,
                     backup = backupViewModel.uiState,
@@ -381,6 +390,8 @@ fun ArchiveScreen(
     onLanguageChange: (AppLanguage) -> Unit,
     appearance: Appearance,
     onAppearanceChange: (Appearance) -> Unit,
+    colorTheme: ColorTheme,
+    onColorThemeChange: (ColorTheme) -> Unit,
     onDeleteLearnedSender: (Long) -> Unit,
     backup: BackupUiState,
     backupActions: BackupActions,
@@ -410,10 +421,14 @@ fun ArchiveScreen(
     backup.otherBackup?.let { RestoreDialog(it, backupActions.onRestore, backupActions.onDeclineRestore) }
     if (settingsOpen) {
         SettingsScreen(
+            archive = if (state.rootUri == null) null else ArchiveSetting(state.rootName, isBusy = busy),
+            onChangeArchive = onChooseRoot,
             language = language,
             onLanguageChange = onLanguageChange,
             appearance = appearance,
             onAppearanceChange = onAppearanceChange,
+            colorTheme = colorTheme,
+            onColorThemeChange = onColorThemeChange,
             learnedSenders = state.learnedSenders,
             onDeleteLearnedSender = onDeleteLearnedSender,
             backup = backup.copy(canChoose = state.rootUri != null),
@@ -450,15 +465,7 @@ fun ArchiveScreen(
                             )
                         }
                     },
-                    actions = {
-                        IconButton(onClick = onChooseRoot, enabled = !busy) {
-                            Icon(
-                                Icons.Default.DriveFolderUpload,
-                                stringResource(R.string.change_archive_location)
-                            )
-                        }
-                        SettingsButton(onClick = { settingsOpen = true })
-                    }
+                    actions = { SettingsButton(onClick = { settingsOpen = true }) }
                 )
             },
             bottomBar = {
@@ -482,6 +489,7 @@ fun ArchiveScreen(
                     ExtendedFloatingActionButton(
                         onClick = onScan,
                         expanded = !busy,
+                        containerColor = floatingButtonColor(),
                         icon = { Icon(Icons.Default.Scanner, null) },
                         text = { Text(stringResource(R.string.scan)) }
                     )
@@ -489,6 +497,7 @@ fun ArchiveScreen(
                 if (destination == ArchiveDestination.FOLDERS && !state.archiveLoadFailed) {
                     ExtendedFloatingActionButton(
                         onClick = newFolderActions.onBegin,
+                        containerColor = floatingButtonColor(),
                         // The button hides its text from a screen reader and leaves it to the icon.
                         icon = { Icon(Icons.Default.Add, stringResource(R.string.new_folder)) },
                         text = { Text(stringResource(R.string.new_folder)) }
@@ -776,12 +785,7 @@ private fun DocumentsContent(
                         onClick = { onFolderFilterChange(folder.name) },
                         label = { Text(folder.name) },
                         leadingIcon = {
-                            Icon(
-                                Icons.Default.Folder,
-                                contentDescription = null,
-                                tint = accent,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            FolderSymbol(folder.color, size = 18.dp)
                         },
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = accent.copy(alpha = 0.10f),
@@ -1328,7 +1332,7 @@ private fun FolderContent(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Folder, null, tint = accent)
+                            FolderSymbol(folder.color)
                             Box {
                                 var menuExpanded by remember { mutableStateOf(false) }
                                 IconButton(onClick = { menuExpanded = true }) {
@@ -1368,7 +1372,9 @@ private fun FolderContent(
                                 count.toString()
                             ),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            // The secondary colour is too pale for the stronger background.
+                            color = if (folder == state.selectedFolder) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -1409,21 +1415,6 @@ private fun FolderColorDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
-}
-
-@Composable
-internal fun folderAccentColor(folderColor: FolderColor): Color {
-    val dark = isSystemInDarkTheme()
-    return when (folderColor) {
-        FolderColor.BLUE -> if (dark) Color(0xFF90CAF9) else Color(0xFF1565C0)
-        FolderColor.TEAL -> if (dark) Color(0xFF80CBC4) else Color(0xFF00796B)
-        FolderColor.GREEN -> if (dark) Color(0xFFA5D6A7) else Color(0xFF2E7D32)
-        FolderColor.YELLOW -> if (dark) Color(0xFFFFE082) else Color(0xFFF9A825)
-        FolderColor.ORANGE -> if (dark) Color(0xFFFFCC80) else Color(0xFFEF6C00)
-        FolderColor.RED -> if (dark) Color(0xFFEF9A9A) else Color(0xFFC62828)
-        FolderColor.PURPLE -> if (dark) Color(0xFFCE93D8) else Color(0xFF7B1FA2)
-        FolderColor.PINK -> if (dark) Color(0xFFF48FB1) else Color(0xFFC2185B)
-    }
 }
 
 /** Call it inside a `key` for the scan or document it shows. */

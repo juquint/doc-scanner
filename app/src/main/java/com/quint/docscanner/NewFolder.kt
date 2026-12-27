@@ -31,6 +31,8 @@ import com.quint.docscanner.data.ArchiveException
 import com.quint.docscanner.data.FolderAttempt
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.FolderUnconfirmedException
+import com.quint.docscanner.ui.theme.folderAccentColor
+import com.quint.docscanner.ui.theme.folderEdgeColor
 
 /** What the user has entered for a new folder, and how creating it is going. */
 data class NewFolder(
@@ -116,7 +118,7 @@ fun FolderColorChoice(selected: FolderColor, onSelect: (FolderColor) -> Unit, en
                             .then(
                                 if (selected == color) {
                                     Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                } else Modifier
+                                } else Modifier.border(1.dp, folderEdgeColor(color), CircleShape)
                             )
                             .semantics { contentDescription = label }
                             .selectable(selected == color, enabled, Role.RadioButton) { onSelect(color) }

@@ -16,7 +16,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.quint.docscanner.R
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.FolderColor
@@ -81,7 +80,7 @@ class ArchiveWalkthroughTest {
 
         app.archive.deleteDuplicate("Medical")
         app.archive.makeReadable()
-        app.pickSampleArchive(R.string.change_archive_location)
+        app.chooseOtherLocation()
         app.waitForText("Medical")
         assertEquals(FolderColor.GREEN, app.folderColor("Medical"))
     }
@@ -117,7 +116,7 @@ class ArchiveWalkthroughTest {
     fun searchingWhileTheArchiveLoads_keepsTheSearch() {
         app.openSampleArchive()
         app.archive.makeSlow()
-        app.pickSampleArchive(R.string.change_archive_location)
+        app.chooseOtherLocation()
         app.waitForSlowListing()
         app.compose.onNodeWithText("Search documents").performTextInput("r")
         app.compose.onAllNodes(hasText("Taxes") and hasClickAction()).onFirst().performScrollTo().performClick()
