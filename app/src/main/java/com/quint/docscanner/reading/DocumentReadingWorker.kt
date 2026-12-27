@@ -90,7 +90,7 @@ internal val Uri.isOnPhone get() = authority == "com.android.externalstorage.doc
 fun interface ReadingScheduler {
     /**
      * Makes sure that a run begins after this, or goes on, which reads all documents of [archive] that
-     * are waiting for it now. A run that is already reading them is not disturbed.
+     * are unread now. A run that is already reading them is not disturbed.
      */
     suspend fun schedule(archive: Uri)
 }

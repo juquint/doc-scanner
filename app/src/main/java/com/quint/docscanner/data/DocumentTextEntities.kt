@@ -121,7 +121,7 @@ data class UnreadDocument(
         return triedAt + when {
             // Not the fault of the document, but each copy costs time and data.
             failedCopies > 0 -> COPY_WAIT_MILLIS shl (failedCopies - 1).coerceAtMost(MAX_COPY_DOUBLINGS)
-            // It has stopped the reading more than once and waits, so that the others get their turn.
+            // It has stopped the reading more than once, so the others get their turn.
             failures >= MAX_FAILURES -> DAY_MILLIS shl (failures - MAX_FAILURES).coerceAtMost(MAX_DOUBLINGS)
             rejectedAt != null -> CONFIRMATION_MILLIS
             else -> 0
@@ -173,7 +173,7 @@ data class ReadingCount(val state: ReadingState, val name: String, val folderNam
 /** How much of an archive the search in the texts covers. Each document is in one of the three. */
 data class ReadingProgress(
     val read: Int,
-    /** Also those that have to be read again, and those that wait because they stopped the reading. */
+    /** Also those that have to be read again, and those that are tried again only later. */
     val unread: Int,
     /** By name. */
     val unreadable: List<UnreadableDocument> = emptyList()

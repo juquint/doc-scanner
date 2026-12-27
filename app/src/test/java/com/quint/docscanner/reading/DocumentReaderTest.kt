@@ -15,9 +15,8 @@ import com.quint.docscanner.acceptance.SampleStorage
 import com.quint.docscanner.acceptance.forgetProcessSingletons
 import com.quint.docscanner.acceptance.samplePdf
 import com.quint.docscanner.backup.ArchiveBackup
-import com.quint.docscanner.backup.BackupActivity
 import com.quint.docscanner.backup.BackupRunner
-import com.quint.docscanner.backup.BackupScheduler
+import com.quint.docscanner.backup.IdleScheduler
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
@@ -36,9 +35,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -805,7 +802,7 @@ class DocumentReaderTest {
     @Test
     fun readingChangesNeitherTheDocumentNorTheBackup() = runBlocking {
         val location = SampleBackupLocation(temporaryFolder.root)
-        val backup = ArchiveBackup(app, NoBackupScheduler, 1_000L) { now }
+        val backup = ArchiveBackup(app, IdleScheduler, 1_000L) { now }
         backup.chooseLocation(location.uri)
         pdfs.put("Scan", "Kabel")
         saveScan("Scan")
@@ -1089,7 +1086,7 @@ class DocumentReaderTest {
     @Test
     fun readingAndBackup_doNotWaitForEachOther() = runBlocking {
         val location = SampleBackupLocation(temporaryFolder.root)
-        ArchiveBackup(app, NoBackupScheduler, 1_000L) { now }.chooseLocation(location.uri)
+        ArchiveBackup(app, IdleScheduler, 1_000L) { now }.chooseLocation(location.uri)
         pdfs.put("Scan", "Kabel")
         saveScan("Scan")
         var isBackedUp = false
@@ -1334,14 +1331,6 @@ class DocumentReaderTest {
     /** The names of the documents that are found in the text. One instance, so also with what it remembers. */
     private suspend fun find(query: String): List<String> =
         search.find(archive.uri, documents(), DocumentSearchFilter(query)).first().map { it.document.name }
-
-    private object NoBackupScheduler : BackupScheduler {
-        override suspend fun schedule(allowsMobileData: Boolean, keepsNextTry: Boolean) = Unit
-        override suspend fun retry(allowsMobileData: Boolean) = Unit
-        override suspend fun restart(allowsMobileData: Boolean) = Unit
-        override fun cancel() = Unit
-        override val activity: Flow<BackupActivity?> = flowOf(null)
-    }
 
     private companion object {
         /** The titles in the PDFs of the sample archive, the newest first. */

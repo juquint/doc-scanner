@@ -41,7 +41,7 @@ sealed interface ReadingResult {
 }
 
 /**
- * Reads the text of the documents that are waiting for it and stores it page by page. It only reads
+ * Reads the text of the unread documents and stores it page by page. It only reads
  * the archive: listing it would interfere with the renames and loads of the app.
  *
  * [wasOutOfTime] tells, once a run is stopped, whether Android did so because it took too long.
