@@ -7,9 +7,11 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 ### Neu
 
 - Die Farbe eines neuen Ordners wählst du jetzt gleich beim Erstellen
+- Nach dem Scannen siehst du, in welchen Ordner das Dokument kommt. Du kannst dort einen anderen wählen oder einen neuen erstellen. Vorgeschlagen wird der Ordner, nach dem du gerade filterst, sonst der vom letzten Scan, auch nach einem Neustart der App
 
 ### Geändert
 
+- Auf der Ordnerseite sehen alle Ordner gleich kräftig aus. Bisher war der Ordner hervorgehoben, in den der nächste Scan kam
 - Einen neuen Ordner erstellst du auf der Ordnerseite über „Neuer Ordner“ unten rechts. Das Eingabefeld, das dort immer zu sehen war, ist weg
 - Gibt es einen Ordner mit dem Namen schon, sagt die App das jetzt, statt den vorhandenen als „bereit“ zu melden. Groß- und Kleinschreibung macht dabei keinen Unterschied
 - Die App hat ein eigenes Symbol: ein Blatt im Sucher, dessen umgeknickte Ecke zum Sucher gehört. Du siehst es auch beim Start der App. Färbt dein Handy die Symbole ein, passt es sich an
@@ -18,6 +20,10 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 - Die Suche findet Arten in Name, Ordner, Art und Absender in beiden Sprachen: „Invoice“ findet auch „Stromrechnung Mai“ und „Rechnung“ auch „Invoice Vodafone“. Im Text der Dokumente sucht sie weiter nur nach dem, was du eingibst
 - Die Dokumentenliste erkennt Art und Absender im Namen auch, wenn dort Unterstriche oder Bindestriche statt Leerzeichen stehen, und zeigt sie dann nicht noch einmal
 - Ein Scan, auf dem die App nichts erkennt, heißt in der deutschen App jetzt zum Beispiel „2026-12-03_143000_dokument.pdf“ statt „…_document.pdf“
+
+### Behoben
+
+- Ein Scan landet nicht mehr in einem anderen Ordner als dem, nach dem du die Dokumentenliste gerade filterst
 
 ## 1.7.0 - 2026-12-27
 

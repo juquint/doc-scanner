@@ -183,6 +183,7 @@
     <!-- Folders -->
     <string name="document_count_one">%1$s Dokument</string>
     <string name="document_count_other">%1$s Dokumente</string>
+    <string name="folder">Ordner</string>
     <string name="new_folder">Neuer Ordner</string>
     <string name="folder_name">Name des Ordners</string>
     <string name="create">Erstellen</string>
@@ -212,7 +213,7 @@
     <string name="scan_cancelled">Scan abgebrochen</string>
     <string name="scanner_opening">Scanner wird geöffnet …</string>
     <string name="scan_needs_folder">Erstelle oder wähle vor dem Scannen einen Ordner</string>
-    <string name="save_needs_folder">Wähle vor dem Scannen einen Ordner</string>
+    <string name="save_needs_folder">Wähle einen Ordner für das Dokument</string>
     <string name="no_pdf_viewer">Es ist keine App zum Anzeigen von PDFs installiert</string>
     <string name="scanner_no_pdf">Der Scanner hat kein PDF geliefert</string>
 

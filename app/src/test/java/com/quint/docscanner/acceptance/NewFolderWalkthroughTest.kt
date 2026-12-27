@@ -34,7 +34,7 @@ class NewFolderWalkthroughTest {
     val app = AcceptanceRule()
 
     @Test
-    fun aNewFolder_getsTheChosenColourAndTheNextScan() = createTravel("new-folder")
+    fun aNewFolder_getsTheChosenColourAndScans() = createTravel("new-folder")
 
     @Test
     @Config(qualifiers = "+de-rDE-night")
@@ -60,6 +60,7 @@ class NewFolderWalkthroughTest {
         assertEquals(FolderColor.PINK, app.folderColor("Travel"))
         assertTrue(app.archive.file("Travel").isDirectory)
 
+        app.compose.onNodeWithText("Travel").performClick()
         app.finishScan()
         app.compose.onNodeWithText(app.text(R.string.pdf_name)).performTextReplacement("Ticket")
         app.compose.onNodeWithText(app.text(R.string.save)).performClick()

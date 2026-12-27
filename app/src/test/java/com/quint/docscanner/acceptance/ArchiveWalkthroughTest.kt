@@ -50,6 +50,7 @@ class ArchiveWalkthroughTest {
         app.createFolder("Travel: 2026")
 
         app.waitForText("Folder 'Travel_ 2026' ready")
+        app.compose.onNodeWithText("Travel_ 2026").performClick()
         saveScanAs("Musterfunk", "Ticket", listOf("Notiz"))
         assertEquals(setOf("Ticket.pdf"), app.archive.fileNames("Travel_ 2026"))
     }

@@ -23,6 +23,9 @@ interface ArchiveDataSource {
         earlierAttempt: FolderAttempt? = null
     ): ArchiveFolder
     suspend fun updateFolderColor(rootUri: Uri, folder: ArchiveFolder, color: FolderColor)
+
+    /** The name of the folder that [savePdf] last saved to in this archive. It may be gone since. Never fails. */
+    suspend fun lastScanFolder(rootUri: Uri): String?
     suspend fun listDocuments(rootUri: Uri, folder: ArchiveFolder): Listing<ArchiveDocument>
     suspend fun savePdf(
         sourceUri: Uri,

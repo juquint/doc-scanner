@@ -248,6 +248,7 @@ class MainActivity : ComponentActivity() {
                     onBeginRename = archiveViewModel::beginRename,
                     onBeginEditDetails = archiveViewModel::beginEditDetails,
                     onRequestDelete = archiveViewModel::requestDelete,
+                    onChooseScanFolder = archiveViewModel::chooseScanFolder,
                     onSavePendingScan = archiveViewModel::savePendingScan,
                     onCancelPendingScan = archiveViewModel::cancelPendingScan,
                     onRenameDocument = archiveViewModel::renameDocument,
@@ -360,6 +361,7 @@ fun ArchiveScreen(
     onBeginRename: (ArchiveDocument) -> Unit,
     onBeginEditDetails: (ArchiveDocument) -> Unit,
     onRequestDelete: (ArchiveDocument) -> Unit,
+    onChooseScanFolder: (ArchiveFolder) -> Unit,
     onSavePendingScan: (name: String, details: DocumentDetails, suggestionSeen: Boolean) -> Unit,
     onCancelPendingScan: () -> Unit,
     onRenameDocument: (String) -> Unit,
@@ -556,6 +558,8 @@ fun ArchiveScreen(
         DocumentNameDialog(
             state = state,
             busy = busy,
+            onChooseScanFolder = onChooseScanFolder,
+            onNewFolder = newFolderActions.onBegin,
             onSavePendingScan = onSavePendingScan,
             onCancelPendingScan = onCancelPendingScan,
             onRenameDocument = onRenameDocument,
@@ -576,8 +580,11 @@ fun ArchiveScreen(
         onConfirm = onConfirmDelete,
         onCancel = onCancelDelete
     )
-    // Last, so that it is in front of a dialog that opens it.
-    state.newFolder?.let { NewFolderDialog(it, newFolderActions) }
+    // Last, so that it is in front of a dialog that opens it. With the key, it opens again in front of the
+    // dialog for a scan that returns while it is open.
+    key(state.scanToName) {
+        state.newFolder?.let { NewFolderDialog(it, newFolderActions) }
+    }
 }
 
 @Composable
@@ -1313,11 +1320,7 @@ private fun FolderContent(
                 val accent = folderAccentColor(folder.color)
                 Card(
                     modifier = Modifier.clickable { onSelectFolder(folder) },
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (folder == state.selectedFolder) {
-                            accent.copy(alpha = 0.28f)
-                        } else accent.copy(alpha = 0.14f)
-                    )
+                    colors = CardDefaults.cardColors(containerColor = accent.copy(alpha = 0.14f))
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         Row(
@@ -1428,6 +1431,8 @@ internal fun folderAccentColor(folderColor: FolderColor): Color {
 private fun DocumentNameDialog(
     state: ArchiveUiState,
     busy: Boolean,
+    onChooseScanFolder: (ArchiveFolder) -> Unit,
+    onNewFolder: () -> Unit,
     onSavePendingScan: (name: String, details: DocumentDetails, suggestionSeen: Boolean) -> Unit,
     onCancelPendingScan: () -> Unit,
     onRenameDocument: (String) -> Unit,
@@ -1482,6 +1487,13 @@ private fun DocumentNameDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (isNamingScan) {
+                        ScanFolderField(
+                            folder = state.selectedFolder,
+                            folders = state.folders,
+                            onChoose = onChooseScanFolder,
+                            onNewFolder = onNewFolder,
+                            enabled = !busy
+                        )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)

@@ -190,6 +190,7 @@
     <!-- Not plurals: Android would pick the form by the phone's language, not by that of the text. -->
     <string name="document_count_one">%1$s document</string>
     <string name="document_count_other">%1$s documents</string>
+    <string name="folder">Folder</string>
     <string name="new_folder">New folder</string>
     <string name="folder_name">Folder name</string>
     <string name="create">Create</string>
@@ -219,7 +220,7 @@
     <string name="scan_cancelled">Scan cancelled</string>
     <string name="scanner_opening">Opening scanner…</string>
     <string name="scan_needs_folder">Create or select a folder before scanning</string>
-    <string name="save_needs_folder">Select a folder before scanning</string>
+    <string name="save_needs_folder">Choose a folder for the document</string>
     <string name="no_pdf_viewer">No PDF viewer is installed</string>
     <string name="scanner_no_pdf">The scanner did not return a PDF</string>
 
