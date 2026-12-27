@@ -173,6 +173,10 @@
     <string name="delete_title">Dokument löschen?</string>
     <string name="delete_text">„%1$s“ endgültig löschen? Das lässt sich nicht rückgängig machen.</string>
     <string name="name_scan_title">Gescanntes Dokument benennen</string>
+    <string name="discard_scan_title">Scan verwerfen?</string>
+    <string name="discard_scan_text">Die gescannten Seiten sind noch nicht gespeichert. Verwirfst du sie, musst du das Dokument noch einmal scannen.</string>
+    <string name="discard">Verwerfen</string>
+    <string name="keep_scan">Scan behalten</string>
     <string name="rename_title">Dokument umbenennen</string>
     <string name="pdf_name">PDF-Name</string>
     <string name="pdf_name_hint">.pdf wird automatisch ergänzt, wenn es fehlt</string>

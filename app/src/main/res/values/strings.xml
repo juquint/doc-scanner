@@ -179,6 +179,10 @@
     <string name="delete_title">Delete document?</string>
     <string name="delete_text">Delete \'%1$s\' permanently? This cannot be undone.</string>
     <string name="name_scan_title">Name scanned document</string>
+    <string name="discard_scan_title">Discard scan?</string>
+    <string name="discard_scan_text">The scanned pages are not saved yet. If you discard them, you have to scan the document again.</string>
+    <string name="discard">Discard</string>
+    <string name="keep_scan">Keep scan</string>
     <string name="rename_title">Rename document</string>
     <string name="pdf_name">PDF name</string>
     <string name="pdf_name_hint">.pdf is added automatically if omitted</string>
