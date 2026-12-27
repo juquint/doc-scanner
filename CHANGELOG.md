@@ -4,6 +4,8 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+## 1.8.0 - 2026-12-27
+
 ### Neu
 
 - Die App hat eigene Farben. In den Einstellungen wählst du unter „Farben“ zwischen „Papier und Tinte“, „Pflaume“ und „Wie das Handy“, jeweils hell und dunkel. Nach dem Update gilt „Papier und Tinte“, die bisherigen Farben bekommst du mit „Wie das Handy“ zurück. Die Farben deiner Ordner bleiben gleich
