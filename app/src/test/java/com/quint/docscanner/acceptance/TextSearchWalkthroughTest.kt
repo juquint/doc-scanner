@@ -99,7 +99,7 @@ class TextSearchWalkthroughTest {
 
         // Not the 5 within the number before it.
         search("5")
-        waitForPassage("Großen Straße 5. Bitte prüfen Sie")
+        waitForPassage("Found on page 2: der Großen Straße 5. Bitte prüfen Sie")
         app.screenshot("text-search-passage-single-character")
 
         search("policy")

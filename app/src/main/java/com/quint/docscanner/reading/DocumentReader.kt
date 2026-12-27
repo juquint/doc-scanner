@@ -80,7 +80,7 @@ class DocumentReader(
     private suspend fun readAll(isOnFreeNetwork: Boolean, endsAt: Long): ReadingResult {
         // With its address, because a document that is renamed meanwhile deserves another try.
         val tried = mutableSetOf<Pair<Long, String>>()
-        var copyFailuresInARow = 0
+        var copyFailuresSinceSettled = 0
         var hasRead = false
         while (true) {
             // Asked anew each time: the user may have saved a scan or chosen another archive.
@@ -105,7 +105,7 @@ class DocumentReader(
             val next = when {
                 // Another one each time, or a few bad ones could keep all others waiting.
                 isPaused -> candidates.minByOrNull { it.triedAt ?: 0 }
-                copyFailuresInARow > 0 -> candidates.minByOrNull { it.failedCopies }
+                copyFailuresSinceSettled > 0 -> candidates.minByOrNull { it.failedCopies }
                 else -> candidates.firstOrNull()
             }
             if (next == null) {
@@ -116,12 +116,12 @@ class DocumentReader(
             when (read(next, endsAt)) {
                 Ending.SETTLED -> {
                     hasRead = true
-                    copyFailuresInARow = 0
+                    copyFailuresSinceSettled = 0
                     continue
                 }
                 Ending.OUT_OF_TIME -> return ReadingResult.OutOfTime
                 Ending.FAILED -> Unit
-                Ending.NOT_COPIED -> copyFailuresInARow++
+                Ending.NOT_COPIED -> copyFailuresSinceSettled++
             }
             // Without the archive, each of thousands of documents would have to time out.
             val isArchiveGone = !isReachable(archiveUri)
@@ -131,7 +131,7 @@ class DocumentReader(
             else texts.noteFailure(next.documentId, currentTimeMillis())
             if (isArchiveGone) return ReadingResult.Failed(hasRead)
             // The connection is too bad, though it answers. Copying takes most of the time and data.
-            if (copyFailuresInARow >= FAILURES_IN_A_ROW) return ReadingResult.Failed(hasRead)
+            if (copyFailuresSinceSettled >= FAILURES_IN_A_ROW) return ReadingResult.Failed(hasRead)
         }
     }
 
