@@ -21,6 +21,7 @@ import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.hasLastingAccess
 import com.quint.docscanner.reading.DocumentReader
+import com.quint.docscanner.reading.ReadingResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -132,7 +133,7 @@ class RestoreTest {
         assertTrue(BackupRunner(app, PATIENCE, { planned += it }).run())
 
         assertEquals(FILES.size, planned.size)
-        assertTrue(DocumentReader(app, pdfs).run(isOnFreeNetwork = true))
+        assertEquals(ReadingResult.Done, DocumentReader(app, pdfs).run(isOnFreeNetwork = true))
         assertEquals(setOf("Car policypdf" to 1, "Vaccination recordpdf" to 1), pdfs.read.toSet())
         assertEquals(emptySet<OutstandingChange>(), status().outstanding)
     }

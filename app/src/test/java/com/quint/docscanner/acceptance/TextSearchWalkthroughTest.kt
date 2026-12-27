@@ -19,6 +19,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.quint.docscanner.R
+import com.quint.docscanner.reading.UnreadablePdfException
 import com.quint.docscanner.reading.WorkManagerReadingScheduler
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
@@ -162,14 +163,47 @@ class TextSearchWalkthroughTest {
 
         app.pdfs.beforeReading = { _, _ -> throw IOException() }
         pageRead.completeExceptionally(IOException())
-        waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 1 } }
+        waitUntil { runs().singleOrNull { !it.state.isFinished }?.state == WorkInfo.State.ENQUEUED }
 
         app.pdfs.beforeReading = { _, _ -> }
         saveScan("Third")
-        assertEquals(0, runs().single { !it.state.isFinished }.runAttemptCount)
+        assertEquals(0, runs().single { !it.state.isFinished }.initialDelayMillis)
         letReadingStart()
         search("kabel")
         app.waitForText("Found in the text (3)")
+    }
+
+    @Test
+    fun aLostConnectionAndALockedPdf_doNotEndTheReading() {
+        app.pdfs.put("Scan", "Kabel", "Router")
+        app.pdfs.put("Car policypdf", "Router")
+        app.openSampleArchive()
+        saveScan("Letter")
+        app.pdfs.beforeReading = { title, number ->
+            if (title == "Car policypdf") throw UnreadablePdfException()
+            // The first page is stored, the second one never comes.
+            if (number == 2) throw IOException()
+        }
+        letReadingStart()
+        waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED && it.initialDelayMillis > 0 } }
+        search("kabel")
+        app.waitForText("Found in the text (1)")
+
+        // Nobody opens the app or loads the archive again, only the time passes.
+        app.pdfs.beforeReading = { title, _ -> assertEquals("Scan", title) }
+        val retry = runs().single { it.state == WorkInfo.State.ENQUEUED }
+        WorkManagerTestInitHelper.getTestDriver(RuntimeEnvironment.getApplication())!!.setInitialDelayMet(retry.id)
+        letReadingStart()
+        waitUntil { runs().all { it.state.isFinished } }
+        assertEquals(listOf("Scan" to 1, "Scan" to 2), app.pdfs.read)
+
+        // The locked one is found by its name, as before.
+        search("policy")
+        app.waitForText("Car policy")
+        app.screenshot("text-search-locked-pdf")
+        search("router")
+        app.waitForText("Found in the text (1)")
+        app.screenshot("text-search-after-lost-connection")
     }
 
     @Test

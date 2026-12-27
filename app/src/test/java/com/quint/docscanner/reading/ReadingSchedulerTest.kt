@@ -14,18 +14,21 @@ import com.quint.docscanner.acceptance.ReaderForWorkers
 import com.quint.docscanner.acceptance.SampleArchive
 import com.quint.docscanner.acceptance.SamplePdfTextReader
 import com.quint.docscanner.acceptance.forgetProcessSingletons
+import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import java.io.IOException
 import java.util.UUID
 
 /** What is planned with Android when the archive is loaded again or another one is chosen. */
@@ -39,6 +42,9 @@ class ReadingSchedulerTest {
     private val scheduler = WorkManagerReadingScheduler(app)
     private lateinit var archive: SampleArchive
 
+    /** What the runs take for the time. WorkManager has its own clock. */
+    private var now = 1_800_000_000_000L
+
     @Before
     fun openArchive() = runBlocking {
         forgetProcessSingletons()
@@ -46,7 +52,7 @@ class ReadingSchedulerTest {
         ArchiveRepository(app).selectArchiveRoot(archive.uri)
         val configuration = Configuration.Builder()
             .setExecutor(SynchronousExecutor())
-            .setWorkerFactory(ReaderForWorkers(pdfs))
+            .setWorkerFactory(ReaderForWorkers(pdfs) { now })
             .build()
         WorkManagerTestInitHelper.initializeTestWorkManager(app, configuration)
     }
@@ -99,6 +105,121 @@ class ReadingSchedulerTest {
         assertEquals(NetworkType.NOT_REQUIRED, unfinished().single().constraints.requiredNetworkType)
     }
 
+    @Test
+    fun aRunThatHasUsedUpItsTime_isFollowedAtOnceByAFreshOne() = runBlocking {
+        pdfs.put("Car policypdf", "Kabel", "Router")
+        pdfs.beforeReading = { _, number -> if (number == 1) now += 8 * MINUTE }
+        val first = runOnce()
+
+        val next = waitForNext(first)
+        assertEquals(0, next.initialDelayMillis)
+        assertEquals(0, next.runAttemptCount)
+        driver().setAllConstraintsMet(next.id)
+        waitUntil { unfinished().isEmpty() }
+        assertEquals(listOf("Car policypdf" to 1, "Car policypdf" to 2), pdfs.read)
+    }
+
+    @Test
+    fun whileTheArchiveIsUnreachable_theNextTryComesLater_butWithinAnHour() = runBlocking {
+        archive.storage.isUnreachable = true
+        var run = runOnce()
+        val minutes = List(7) {
+            val next = waitForNext(run)
+            run = next.id
+            startNow(run)
+            next.initialDelayMillis / MINUTE
+        }
+        assertEquals(listOf(5L, 10L, 20L, 40L, 60L, 60L, 60L), minutes)
+    }
+
+    @Test
+    fun afterARunThatHasReadSomething_theNextTryComesSoonAgain() = runBlocking {
+        archive.storage.isUnreachable = true
+        val second = waitForNext(runOnce())
+        startNow(second.id)
+        val third = waitForNext(second.id)
+        assertEquals(10 * MINUTE, third.initialDelayMillis)
+
+        // The first document is read, and the connection is lost with the second one.
+        archive.storage.isUnreachable = false
+        pdfs.put("Home contentspdf", "Kabel")
+        pdfs.beforeReading = { _, _ -> archive.storage.isUnreachable = true }
+        startNow(third.id)
+        assertEquals(5 * MINUTE, waitForNext(third.id).initialDelayMillis)
+    }
+
+    @Test
+    fun aNewScan_doesNotWaitForTheRetryOfAFailedRun() = runBlocking {
+        archive.storage.isUnreachable = true
+        val failed = waitForNext(runOnce())
+        assertTrue(failed.initialDelayMillis > 0)
+
+        scheduler.schedule(archive.uri)
+        val next = unfinished().single()
+        assertNotEquals(failed.id, next.id)
+        assertEquals(0, next.initialDelayMillis)
+    }
+
+    @Test
+    fun aNewScanSavedWhileARunIsPlanningItsRetry_doesNotWaitForItEither() = runBlocking {
+        val (_, page) = startReading()
+        // What the run does as its last step.
+        scheduler.scheduleNext(isOnFreeNetwork = true, delayMillis = 60 * MINUTE)
+        assertEquals(2, unfinished().size)
+
+        scheduler.schedule(archive.uri)
+        page.complete(Unit)
+        assertEquals(0, unfinished().single().initialDelayMillis)
+    }
+
+    @Test
+    fun aRunQueuedBehindOneThatFails_startsWithoutWaitingForItsRetry() = runBlocking {
+        val (id, page) = startReading()
+        scheduler.schedule(archive.uri)
+        val queued = unfinished().single { it.id != id }
+        archive.storage.isUnreachable = true
+        page.complete(Unit)
+
+        val next = waitForNext(id)
+        assertEquals(queued.id, next.id)
+        assertEquals(0, next.initialDelayMillis)
+    }
+
+    @Test
+    fun ifOnlyHeldBackDocumentsAreLeft_theNextRunIsPlannedForWhenTheyAreDue() = runBlocking {
+        pdfs.put("Car policypdf", "Kabel")
+        pdfs.beforeReading = { _, _ -> throw IOException() }
+        val retry = waitForNext(runOnce())
+        startNow(retry.id)
+
+        assertEquals(24 * 60 * MINUTE, waitForNext(retry.id).initialDelayMillis)
+    }
+
+    @Test
+    fun aRunThatFailsUnexpectedly_isNotTheLastOne() = runBlocking {
+        ArchiveDatabase.getInstance(app).openHelper.writableDatabase.execSQL("DROP TABLE document_reading")
+        val id = runOnce()
+        waitUntil { unfinished().singleOrNull()?.let { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 1 } == true }
+        assertEquals(id, unfinished().single().id)
+    }
+
+    /** Lets a new run start and returns its id. */
+    private suspend fun runOnce(): UUID {
+        scheduler.schedule(archive.uri)
+        return unfinished().single().id.also { driver().setAllConstraintsMet(it) }
+    }
+
+    private fun startNow(id: UUID) {
+        driver().setInitialDelayMet(id)
+        driver().setAllConstraintsMet(id)
+    }
+
+    /** Waits until this run has ended and returns the one that it leaves behind. */
+    private suspend fun waitForNext(id: UUID): WorkInfo {
+        waitUntil { unfinished().singleOrNull()?.let { it.id != id && it.state == WorkInfo.State.ENQUEUED } == true }
+        return unfinished().single()
+    }
+
     /** Returns the run and what its first page waits for. */
     private suspend fun startReading(): Pair<UUID, CompletableDeferred<Unit>> {
         pdfs.put("Car policypdf", "Kabel")
@@ -125,6 +246,7 @@ class ReadingSchedulerTest {
     }
 
     private companion object {
+        const val MINUTE = 60_000L
         val ON_PHONE: Uri = Uri.parse("content://com.android.externalstorage.documents/tree/primary%3AArchive")
     }
 }

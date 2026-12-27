@@ -24,7 +24,9 @@ import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.DocumentChangedException
 import com.quint.docscanner.data.DocumentDetails
+import com.quint.docscanner.filterAndSortDocuments
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -63,6 +66,10 @@ class DocumentReaderTest {
     private var timesScheduled = 0
     private var schedulingFailure: Exception? = null
     private var now = 1_800_000_000_000L
+
+    /** Whether Android says that it stops runs because they take too long. */
+    private var isOutOfTime = false
+    private var freeSpace = Long.MAX_VALUE
 
     @Before
     fun openArchive() = runBlocking {
@@ -202,8 +209,14 @@ class DocumentReaderTest {
 
         assertTrue(run())
         assertEquals(listOf("Good.pdf"), find("kabel"))
+        // Without its text, it is found as before.
+        assertEquals(
+            listOf("Locked.pdf"),
+            filterAndSortDocuments(documents(), DocumentSearchFilter("insurance locked")).map { it.name }
+        )
 
         pdfs.beforeReading = { title, _ -> assertEquals("Good", title) }
+        documents()
         assertTrue(run())
     }
 
@@ -270,6 +283,22 @@ class DocumentReaderTest {
     }
 
     @Test
+    fun aRename_doesNotCountAgainstTheDocument() = runBlocking {
+        run()
+        pdfs.put("Scan", "Kabel")
+        saveScan("Scan")
+        val scan = document("Scan")
+        archive.storage.onRead = {
+            archive.storage.onRead = {}
+            runBlocking { repository.renameDocument(archive.uri, ArchiveFolder("Insurance"), scan, "Renamed") }
+        }
+        pdfs.beforeReading = { _, _ -> throw IOException() }
+
+        assertEquals("Only its first failure", ReadingResult.Failed(hasRead = false), result())
+        assertTrue(result() is ReadingResult.Waiting)
+    }
+
+    @Test
     fun aScanSavedDuringARun_isReadByIt() = runBlocking {
         pdfs.put("First", "Kabel")
         pdfs.put("Second", "Kabel")
@@ -278,6 +307,298 @@ class DocumentReaderTest {
 
         assertTrue(run())
         assertEquals(setOf("First.pdf", "Second.pdf"), find("kabel").toSet())
+    }
+
+    @Test
+    fun aDocumentThatEndsTheAppTwice_isHeldBack_andTriedAgainTheNextDay() = runBlocking {
+        pdfs.put("Good", "Kabel")
+        pdfs.put("Bad", "Kabel")
+        saveScan("Good")
+        // The newest, so it comes first.
+        saveScan("Bad")
+        repeat(2) { crashAt("Bad", 0) }
+        assertEquals("The others have not had their turn", emptyList<String>(), find("kabel"))
+
+        val failedAt = now
+        val waiting = result() as ReadingResult.Waiting
+        assertEquals(listOf("Good.pdf"), find("kabel"))
+        assertTrue("${waiting.until - failedAt}", waiting.until in failedAt + DAY - 1_000..failedAt + DAY)
+
+        // It keeps to that, however often the app is opened.
+        assertEquals(waiting, result())
+        assertEquals(listOf("Good" to 1), pdfs.read)
+
+        now = waiting.until
+        assertTrue(run())
+        assertEquals(setOf("Good.pdf", "Bad.pdf"), find("kabel").toSet())
+    }
+
+    @Test
+    fun aDocumentThatFailsAgain_waitsLongerEachTime_butNeverForGood() = runBlocking {
+        run()
+        pdfs.put("Bad", "Kabel")
+        saveScan("Bad")
+        pdfs.beforeReading = { _, _ -> throw OutOfMemoryError() }
+        assertEquals(ReadingResult.Failed(hasRead = false), result())
+
+        val days = List(8) {
+            val start = now
+            val until = (result() as ReadingResult.Waiting).until
+            now = until
+            (until - start + DAY / 2) / DAY
+        }
+        assertEquals(listOf(1L, 2L, 4L, 8L, 16L, 32L, 32L, 32L), days)
+    }
+
+    @Test
+    fun aHeldBackDocument_isTriedAtOnce_whenItsFileHasChanged() = runBlocking {
+        run()
+        pdfs.put("Bad", "Kabel")
+        pdfs.put("Repaired", "Router")
+        saveScan("Bad")
+        repeat(2) { crashAt("Bad", 1) }
+        documents()
+        assertTrue(result() is ReadingResult.Waiting)
+
+        archive.file("Insurance/Bad.pdf").writeBytes(samplePdf("Repaired"))
+        documents()
+        assertTrue(run())
+        assertEquals(listOf("Bad.pdf"), find("router"))
+    }
+
+    @Test
+    fun aLongDocumentThatEndsTheAppAgainAndAgain_goesOnAsLongAsPagesAreAdded() = runBlocking {
+        run()
+        pdfs.put("Contract", "Eins", "Zwei", "Drei", "Vier", "Fünf")
+        saveScan("Contract")
+
+        (2..5).forEach { crashAt("Contract", it) }
+
+        assertTrue(run())
+        assertEquals("No page is read twice", listOf("Contract" to 5), pdfs.read)
+        assertEquals(listOf("Contract.pdf"), find("eins funf"))
+    }
+
+    @Test
+    fun aRunStoppedForOtherReasons_doesNotCountAgainstTheDocument() = runBlocking {
+        run()
+        pdfs.put("Scan", "Kabel")
+        saveScan("Scan")
+        // The connection, the battery or the user, however long it took.
+        repeat(4) { stopAt("Scan", 1, after = 9 * MINUTE) }
+        // Android's time limit, soon after the document was begun.
+        isOutOfTime = true
+        repeat(4) { stopAt("Scan", 1, after = 4 * MINUTE) }
+
+        assertTrue(run())
+        assertEquals(listOf("Scan.pdf"), find("kabel"))
+    }
+
+    @Test
+    fun aPageThatTakesUpTheWholeTimeTwice_holdsItsDocumentBack() = runBlocking {
+        pdfs.put("Good", "Kabel")
+        pdfs.put("Slow", "Eins", "Kabel")
+        saveScan("Good")
+        saveScan("Slow")
+        isOutOfTime = true
+        repeat(2) { stopAt("Slow", 2, after = 6 * MINUTE) }
+
+        assertTrue(result() is ReadingResult.Waiting)
+        assertEquals(listOf("Good.pdf"), find("kabel"))
+    }
+
+    @Test
+    fun aLostConnection_doesNotLengthenTheWaitOfAHeldBackDocument() = runBlocking {
+        run()
+        pdfs.put("Bad", "Kabel")
+        saveScan("Bad")
+        repeat(2) { crashAt("Bad", 1) }
+        now = (result() as ReadingResult.Waiting).until
+        archive.storage.isUnreachable = true
+        assertEquals(ReadingResult.Failed(hasRead = false), result())
+
+        archive.storage.isUnreachable = false
+        assertTrue(run())
+        assertEquals(listOf("Bad.pdf"), find("kabel"))
+    }
+
+    @Test
+    fun ifTheArchiveIsLostAgainAndAgain_noDocumentIsHeldBack() = runBlocking {
+        run()
+        pdfs.put("Scan", "Kabel")
+        saveScan("Scan")
+        repeat(3) {
+            // While the PDF is being copied.
+            archive.storage.onRead = { archive.storage.isUnreachable = true }
+            assertEquals(ReadingResult.Failed(hasRead = false), result())
+            archive.storage.isUnreachable = false
+        }
+
+        archive.storage.onRead = {}
+        assertTrue(run())
+        assertEquals(listOf("Scan.pdf"), find("kabel"))
+    }
+
+    @Test
+    fun aRunEndsItselfBeforeAndroidDoes_andTheNextOneGoesOn() = runBlocking {
+        run()
+        pdfs.put("Contract", *Array(20) { "Seite" })
+        saveScan("Contract")
+        pdfs.beforeReading = { _, number -> if (number > 0) now += MINUTE }
+
+        assertEquals(ReadingResult.OutOfTime, result())
+        assertEquals(8, pdfs.read.size)
+        assertEquals(ReadingResult.OutOfTime, result())
+        assertTrue(run())
+        assertEquals((1..20).map { "Contract" to it }, pdfs.read)
+    }
+
+    @Test
+    fun ifNothingCanBeRecognised_theArchiveIsNotCopiedAgainAndAgain() = runBlocking {
+        OLDER.forEach { pdfs.put(it, "Kabel") }
+        val copied = mutableListOf<String>()
+        archive.storage.onRead = { copied += it }
+        pdfs.beforeReading = { _, _ -> throw UnsatisfiedLinkError() }
+
+        var waiting = result() as ReadingResult.Waiting
+        assertEquals(3, copied.size)
+        assertTrue(waiting.until in now..now + 60 * MINUTE)
+        // Opening the app does not change that.
+        assertEquals(waiting, result())
+        assertEquals(3, copied.size)
+
+        // One each hour, and another one each time.
+        repeat(5) {
+            now = waiting.until
+            waiting = result() as ReadingResult.Waiting
+        }
+        assertEquals(8, copied.size)
+        assertEquals(OLDER.size, copied.toSet().size)
+
+        // Once it works again, none has to wait for it.
+        now = waiting.until
+        pdfs.beforeReading = { _, _ -> }
+        assertTrue(run())
+        assertEquals(setOf("Car policy.pdf", "Home contents.pdf"), find("kabel").toSet())
+    }
+
+    @Test
+    fun ifEachDocumentEndsTheApp_itDoesNotCrashAgainAndAgain() = runBlocking {
+        OLDER.forEach { pdfs.put(it, "Kabel") }
+        listOf(0, 0, 1, 1, 2).forEach { crashAt(OLDER[it], 0) }
+
+        val waiting = result() as ReadingResult.Waiting
+        assertEquals(emptyList<Any>(), pdfs.read)
+        assertTrue(waiting.until <= now + 60 * MINUTE)
+    }
+
+    @Test
+    fun severalBadDocumentsInARow_doNotKeepTheOthersWaiting() = runBlocking {
+        OLDER.forEach { pdfs.put(it, "Kabel") }
+        val bad = List(4) { "Bad$it" }
+        bad.forEach {
+            pdfs.put(it, "Router")
+            saveScan(it)
+        }
+        pdfs.beforeReading = { title, _ -> if (title in bad) throw IOException() }
+
+        // Within three hours, though the bad ones are the newest.
+        repeat(4) { now = (result() as ReadingResult.Waiting).until }
+        assertEquals(OLDER.toSet(), pdfs.read.map { it.first }.toSet())
+    }
+
+    @Test
+    fun manyDocumentsDeletedOutsideTheApp_doNotKeepTheOthersWaiting() = runBlocking {
+        val gone = List(5) { "Gone$it" }
+        pdfs.put("Good", "Kabel")
+        saveScan("Good")
+        gone.forEach { saveScan(it) }
+        gone.forEach { assertTrue(archive.file("Insurance/$it.pdf").delete()) }
+
+        result()
+        assertEquals(listOf("Good.pdf"), find("kabel"))
+    }
+
+    @Test
+    fun ifNoDocumentCanBeCopied_theRunEndsSoon() = runBlocking {
+        archive.storage.isStillArriving = true
+        assertEquals(3, copiesOfAFailedRun())
+    }
+
+    @Test
+    fun ifThePhoneIsFull_nothingIsCopiedAndNoDocumentHeldBack() = runBlocking {
+        pdfs.put("Scan", "Kabel")
+        saveScan("Scan")
+        freeSpace = 1_000_000
+        repeat(3) { assertEquals(0, copiesOfAFailedRun()) }
+
+        freeSpace = Long.MAX_VALUE
+        assertTrue(run())
+        assertEquals(listOf("Scan.pdf"), find("kabel"))
+    }
+
+    @Test
+    fun aPdfThatDoesNotFitOnThePhone_isNotCopied_andStopsNoOther() = runBlocking {
+        pdfs.put("Small", "Kabel")
+        pdfs.put("Large", "Kabel")
+        saveScan("Small")
+        saveScan("Large")
+        archive.file("Insurance/Large.pdf").appendText("%".repeat(100_000))
+        freeSpace = 50 * 1024 * 1024L + 50_000
+        val copied = mutableListOf<String>()
+        archive.storage.onRead = { copied += it }
+
+        repeat(2) { result() }
+        assertTrue(result() is ReadingResult.Waiting)
+        assertEquals(listOf("Small.pdf"), find("kabel"))
+        assertFalse("Insurance/Large.pdf" in copied)
+    }
+
+    @Test
+    fun aPdfThatChangesWhileItsPagesAreRead_endsUpWithItsNewText() = runBlocking {
+        pdfs.put("Scan", "Kabel", "Router")
+        pdfs.put("Newer scan", "Telefon", "Fax")
+        saveScan("Scan")
+        pdfs.beforeReading = { title, number ->
+            if (title == "Scan" && number == 2) archive.file("Insurance/Scan.pdf").writeBytes(samplePdf("Newer scan"))
+        }
+        assertFalse(run())
+
+        // Without the app having listed the folder.
+        assertTrue(run())
+        assertEquals(listOf("Scan.pdf"), find("telefon fax"))
+        assertEquals(emptyList<String>(), find("kabel"))
+    }
+
+    @Test
+    fun aDocumentRenamedWhileItsPagesAreRead_isNotReadAgain() = runBlocking {
+        archive.storage.changesDateWhenRenaming = true
+        pdfs.put("Scan", "Kabel", "Router")
+        saveScan("Scan")
+        archive.file("Insurance/Scan.pdf").setLastModified(1_700_000_000_000L)
+        val scan = document("Scan")
+        pdfs.beforeReading = { _, number ->
+            if (number == 2) repository.renameDocument(archive.uri, ArchiveFolder("Insurance"), scan, "Renamed")
+        }
+
+        assertTrue(run())
+        documents()
+        assertTrue(run())
+        assertEquals(listOf("Scan" to 1, "Scan" to 2), pdfs.read)
+        assertEquals(listOf("Renamed.pdf"), find("kabel router"))
+    }
+
+    @Test
+    fun aClockThatWasWrong_doesNotHoldADocumentBack() = runBlocking {
+        run()
+        pdfs.put("Bad", "Kabel")
+        saveScan("Bad")
+        now += 1_000 * DAY
+        repeat(2) { crashAt("Bad", 1) }
+        now -= 1_000 * DAY
+
+        assertTrue(run())
+        assertEquals(listOf("Bad.pdf"), find("kabel"))
     }
 
     @Test
@@ -646,10 +967,45 @@ class DocumentReaderTest {
         }
     }
 
-    private suspend fun run(isOnFreeNetwork: Boolean = true) = DocumentReader(app, pdfs).run(isOnFreeNetwork)
+    /** Whether the run has left nothing to do. */
+    private suspend fun run(isOnFreeNetwork: Boolean = true) = result(isOnFreeNetwork) == ReadingResult.Done
 
-    /** Runs until the page with this [number] is about to be read, and is stopped by Android there. */
-    private suspend fun stopAt(title: String, number: Int) = coroutineScope {
+    private suspend fun result(isOnFreeNetwork: Boolean = true) =
+        DocumentReader(app, pdfs, { isOutOfTime }, { freeSpace }) { now++ }.run(isOnFreeNetwork)
+
+    /**
+     * The app ends without an exception when this page is about to be read, or the PDF to be opened if
+     * [number] is 0. The run gets no chance to store anything.
+     */
+    private suspend fun crashAt(title: String, number: Int) {
+        val hasReached = CompletableDeferred<Unit>()
+        pdfs.beforeReading = { current, page ->
+            if (current == title && page == number) {
+                hasReached.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        CoroutineScope(Dispatchers.IO).launch { run() }
+        withTimeout(10_000) { hasReached.await() }
+        // As in a new process. The lock was held by the run.
+        val lock = DocumentReader::class.java.getDeclaredField("oneAtATime").apply { isAccessible = true }
+        (lock.get(null) as Mutex).unlock()
+        pdfs.beforeReading = { _, _ -> }
+        pdfs.read.clear()
+    }
+
+    private suspend fun copiesOfAFailedRun(): Int {
+        var copies = 0
+        archive.storage.onRead = { copies++ }
+        assertEquals(ReadingResult.Failed(hasRead = false), result())
+        return copies
+    }
+
+    /**
+     * Runs until the page with this [number] is about to be read, and is stopped by Android [after] so
+     * many milliseconds there.
+     */
+    private suspend fun stopAt(title: String, number: Int, after: Long = 0) = coroutineScope {
         val hasReached = CompletableDeferred<Unit>()
         pdfs.beforeReading = { current, page ->
             if (current == title && page == number) {
@@ -658,7 +1014,8 @@ class DocumentReaderTest {
             }
         }
         val run = launch { run() }
-        hasReached.await()
+        withTimeout(10_000) { hasReached.await() }
+        now += after
         run.cancelAndJoin()
         pdfs.beforeReading = { _, _ -> }
     }
@@ -705,6 +1062,8 @@ class DocumentReaderTest {
             "Tax return 2024pdf",
             "Vaccination recordpdf"
         )
+        const val MINUTE = 60_000L
+        const val DAY = 24 * 60 * MINUTE
         const val ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }
 }

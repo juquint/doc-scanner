@@ -43,7 +43,17 @@ data class DocumentReadingEntity(
     /** Whether it was scanned with the app and not read since. Those come first. */
     val isNewScan: Boolean = false,
     /** Whether the pages that are being read are to replace the text of an earlier version. */
-    val replacesText: Boolean = false
+    val replacesText: Boolean = false,
+    /**
+     * How often the app has tried to read it since the file changed or a page was stored last. Noted
+     * before each try, because a PDF can end the whole app. A try that ended for a reason outside the
+     * document is taken back.
+     */
+    val tries: Int = 0,
+    /** When the last try began, or when the document was read completely. */
+    val triedAt: Long? = null,
+    /** Whether the last try got as far as opening the PDF, so that it says something about the reading. */
+    val wasOpened: Boolean = false
 ) {
     val version get() = FileVersion(fileSize, fileModifiedAt)
 }
@@ -75,7 +85,37 @@ data class DocumentPageEntity(
 )
 
 /** A document whose text is to be read, and where it was stored last. */
-data class UnreadDocument(val documentId: Long, val documentUri: String)
+data class UnreadDocument(
+    val documentId: Long,
+    val documentUri: String,
+    val tries: Int,
+    val triedAt: Long?
+) {
+    /**
+     * It has stopped the reading more than once and waits, so that the others get their turn. Not for
+     * good: the reason can be gone after an update, for example.
+     */
+    val isHeldBack get() = tries >= MAX_TRIES
+
+    /** From when on it may be tried. A last try in the future was noted while the clock was wrong. */
+    fun isDueAt(now: Long): Long {
+        if (!isHeldBack || triedAt == null || triedAt > now) return 0
+        return triedAt + (DAY_MILLIS shl (tries - MAX_TRIES).coerceAtMost(MAX_DOUBLINGS))
+    }
+
+    private companion object {
+        const val MAX_TRIES = 2
+        const val DAY_MILLIS = 24 * 60 * 60 * 1000L
+
+        /** 32 days. */
+        const val MAX_DOUBLINGS = 5
+    }
+}
+
+/** Where a document is stored now, and which version of its file is being read. */
+data class DocumentInReading(val documentUri: String, val fileSize: Long?, val fileModifiedAt: Long?) {
+    val version get() = FileVersion(fileSize, fileModifiedAt)
+}
 
 /** Which page of which document, without its text. */
 data class StoredPage(val id: Long, val documentId: Long)

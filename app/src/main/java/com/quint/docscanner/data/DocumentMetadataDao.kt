@@ -51,8 +51,9 @@ interface DocumentMetadataDao {
     }
 
     @Query(
-        "INSERT INTO document_reading (documentId, state, fileSize, fileModifiedAt, isNewScan, replacesText) " +
-            "SELECT :to, state, fileSize, fileModifiedAt, isNewScan, replacesText " +
+        "INSERT INTO document_reading (documentId, state, fileSize, fileModifiedAt, isNewScan, replacesText, " +
+            "tries, triedAt, wasOpened) " +
+            "SELECT :to, state, fileSize, fileModifiedAt, isNewScan, replacesText, tries, triedAt, wasOpened " +
             "FROM document_reading WHERE documentId = :from"
     )
     suspend fun copyReading(from: Long, to: Long)

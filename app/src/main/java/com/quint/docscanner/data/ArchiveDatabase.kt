@@ -181,6 +181,9 @@ abstract class ArchiveDatabase : RoomDatabase() {
                         "fileModifiedAt INTEGER, " +
                         "isNewScan INTEGER NOT NULL, " +
                         "replacesText INTEGER NOT NULL, " +
+                        "tries INTEGER NOT NULL, " +
+                        "triedAt INTEGER, " +
+                        "wasOpened INTEGER NOT NULL, " +
                         "PRIMARY KEY(documentId), " +
                         "FOREIGN KEY(documentId) REFERENCES document_metadata(id) " +
                         "ON UPDATE NO ACTION ON DELETE CASCADE)"

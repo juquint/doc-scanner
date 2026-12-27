@@ -11,7 +11,8 @@ import kotlinx.coroutines.flow.Flow
 abstract class DocumentTextDao {
     /** New scans first, then the rest, each with the newest first. */
     @Query(
-        "SELECT document_metadata.id AS documentId, documentUri FROM document_metadata " +
+        "SELECT document_metadata.id AS documentId, documentUri, COALESCE(tries, 0) AS tries, triedAt " +
+            "FROM document_metadata " +
             "LEFT JOIN document_reading ON documentId = document_metadata.id " +
             "WHERE archiveUri = :archiveUri AND (state IS NULL OR state = 'UNREAD') " +
             "ORDER BY COALESCE(isNewScan, 0) DESC, createdAt DESC, document_metadata.id DESC"
@@ -19,16 +20,17 @@ abstract class DocumentTextDao {
     abstract suspend fun unreadDocuments(archiveUri: String): List<UnreadDocument>
 
     /**
-     * Has the documents read again whose file is another one than the one that was read. [versions]
-     * has what the folder was listed with, by the id of the document. Until then their old text counts.
+     * Has the documents read again whose file is another one than the one that was read, or than the
+     * one that could not be read. [versions] has what the folder was listed with, by the id of the
+     * document. Until then their old text counts.
      */
     @Transaction
     open suspend fun noteVersions(archiveUri: String, folderName: String, versions: Map<Long, FileVersion>) {
-        for (reading in finishedReadings(archiveUri, folderName)) {
+        for (reading in triedReadings(archiveUri, folderName)) {
             val listed = versions[reading.documentId] ?: continue
             val noted =
                 if (listed.canBe(reading.version)) reading.withVersion(reading.version.filledFrom(listed))
-                else reading.copy(state = ReadingState.UNREAD)
+                else reading.copy(state = ReadingState.UNREAD, tries = 0, triedAt = null)
             if (noted != reading) update(noted)
         }
     }
@@ -45,22 +47,65 @@ abstract class DocumentTextDao {
     }
 
     /**
+     * Notes a try before anything is done with the document. If [holdsBack] is false, it does not add
+     * to earlier ones. Returns false if the document is gone or does not have to be read any more.
+     */
+    @Transaction
+    open suspend fun beginTry(documentId: Long, now: Long, holdsBack: Boolean): Boolean {
+        if (!exists(documentId)) return false
+        val reading = reading(documentId) ?: DocumentReadingEntity(documentId).also { insert(it) }
+        if (reading.state != ReadingState.UNREAD) return false
+        val tries = if (holdsBack) reading.tries + 1 else reading.tries.coerceAtLeast(1)
+        update(reading.copy(tries = tries, triedAt = now, wasOpened = false))
+        return true
+    }
+
+    /** The last try ended for a reason outside the document. The one before it was at [previousTryAt]. */
+    @Transaction
+    open suspend fun takeBackTry(documentId: Long, previousTryAt: Long?) {
+        val reading = reading(documentId)?.takeIf { it.state == ReadingState.UNREAD && it.tries > 0 } ?: return
+        val tries = reading.tries - 1
+        update(reading.copy(tries = tries, triedAt = previousTryAt.takeIf { tries > 0 }))
+    }
+
+    /** The PDF is about to be opened, which can end the app. */
+    @Query("UPDATE document_reading SET wasOpened = 1 WHERE documentId = :documentId")
+    abstract suspend fun noteOpening(documentId: Long)
+
+    /**
+     * When the PDFs were tried that were opened but not read, since the last one that was read. If
+     * these are several different ones, the reason is probably none of them.
+     */
+    @Query(
+        "SELECT triedAt FROM document_reading WHERE state = 'UNREAD' AND tries > 0 AND wasOpened = 1 AND triedAt > " +
+            "COALESCE((SELECT MAX(triedAt) FROM document_reading WHERE state = 'READ' AND triedAt <= :now), 0)"
+    )
+    abstract suspend fun failuresInARow(now: Long): List<Long>
+
+    /** Null if the document is gone or does not have to be read any more. */
+    @Query(
+        "SELECT documentUri, fileSize, fileModifiedAt FROM document_reading " +
+            "JOIN document_metadata ON document_metadata.id = documentId " +
+            "WHERE documentId = :documentId AND state = 'UNREAD'"
+    )
+    abstract suspend fun inReading(documentId: Long): DocumentInReading?
+
+    /**
      * Prepares for reading [version] of a document. Pages of another version are deleted, or kept until
      * all new ones are there if they are its current text. Returns how many pages of [version] are
      * stored already, or null if the document is gone or does not have to be read any more.
      */
     @Transaction
     open suspend fun beginReading(documentId: Long, version: FileVersion): Int? {
-        if (!exists(documentId)) return null
-        val reading = reading(documentId) ?: DocumentReadingEntity(documentId).also { insert(it) }
-        if (reading.state != ReadingState.UNREAD) return null
+        val reading = reading(documentId)?.takeIf { it.state == ReadingState.UNREAD } ?: return null
         if (version.canBe(reading.version)) {
             update(reading.withVersion(version.filledFrom(reading.version)))
             return countPages(documentId, isCurrent = !reading.replacesText)
         }
         deletePages(documentId, isCurrent = false)
         val replacesText = countPages(documentId, isCurrent = true) > 0
-        update(reading.withVersion(version).copy(replacesText = replacesText))
+        // Earlier tries say nothing about this file.
+        update(reading.withVersion(version).copy(replacesText = replacesText, tries = 1))
         return 0
     }
 
@@ -69,18 +114,22 @@ abstract class DocumentTextDao {
     open suspend fun storePage(documentId: Long, number: Int, text: String): Boolean {
         val reading = reading(documentId)?.takeIf { it.state == ReadingState.UNREAD } ?: return false
         insert(DocumentPageEntity(documentId = documentId, number = number, text = text, isCurrent = !reading.replacesText))
+        // It is getting somewhere, but the next page can still stop it.
+        if (reading.tries != 1) update(reading.copy(tries = 1))
         return true
     }
 
     /** All pages are stored. Does nothing if the document is gone. */
     @Transaction
-    open suspend fun finishReading(documentId: Long) {
+    open suspend fun finishReading(documentId: Long, now: Long) {
         val reading = reading(documentId)?.takeIf { it.state == ReadingState.UNREAD } ?: return
         if (reading.replacesText) {
             deletePages(documentId, isCurrent = true)
             makePagesCurrent(documentId)
         }
-        update(reading.copy(state = ReadingState.READ, isNewScan = false, replacesText = false))
+        update(
+            reading.copy(state = ReadingState.READ, isNewScan = false, replacesText = false, tries = 0, triedAt = now)
+        )
     }
 
     /**
@@ -92,7 +141,7 @@ abstract class DocumentTextDao {
         val reading = reading(documentId)?.takeIf { it.state == ReadingState.UNREAD } ?: return
         deletePages(documentId, isCurrent = true)
         deletePages(documentId, isCurrent = false)
-        update(reading.copy(state = ReadingState.UNREADABLE, isNewScan = false, replacesText = false))
+        update(reading.copy(state = ReadingState.UNREADABLE, isNewScan = false, replacesText = false, tries = 0))
     }
 
     /** The pages that count in the search. Emits again whenever that changes. */
@@ -123,9 +172,9 @@ abstract class DocumentTextDao {
     @Query(
         "SELECT document_reading.* FROM document_reading " +
             "JOIN document_metadata ON document_metadata.id = documentId " +
-            "WHERE archiveUri = :archiveUri AND folderName = :folderName AND state != 'UNREAD'"
+            "WHERE archiveUri = :archiveUri AND folderName = :folderName AND (state != 'UNREAD' OR tries > 0)"
     )
-    protected abstract suspend fun finishedReadings(archiveUri: String, folderName: String): List<DocumentReadingEntity>
+    protected abstract suspend fun triedReadings(archiveUri: String, folderName: String): List<DocumentReadingEntity>
 
     @Query("SELECT COUNT(*) FROM document_page WHERE documentId = :documentId AND isCurrent = :isCurrent")
     protected abstract suspend fun countPages(documentId: Long, isCurrent: Boolean): Int
