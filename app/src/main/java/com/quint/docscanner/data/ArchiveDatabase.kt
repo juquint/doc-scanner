@@ -181,8 +181,11 @@ abstract class ArchiveDatabase : RoomDatabase() {
                         "fileModifiedAt INTEGER, " +
                         "isNewScan INTEGER NOT NULL, " +
                         "replacesText INTEGER NOT NULL, " +
-                        "tries INTEGER NOT NULL, " +
+                        "failures INTEGER NOT NULL, " +
+                        "failedCopies INTEGER NOT NULL, " +
                         "triedAt INTEGER, " +
+                        "rejectedAt INTEGER, " +
+                        "begunAt INTEGER, " +
                         "wasOpened INTEGER NOT NULL, " +
                         "PRIMARY KEY(documentId), " +
                         "FOREIGN KEY(documentId) REFERENCES document_metadata(id) " +

@@ -55,6 +55,7 @@ import org.junit.runner.RunWith
 import org.robolectric.shadows.ShadowLog
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
 
 /** Reads documents in the sample archive without waiting for Android to start a run, and finds them again. */
 @RunWith(AndroidJUnit4::class)
@@ -177,6 +178,7 @@ class DocumentReaderTest {
         assertFalse(run())
 
         archive.storage.unreadable.clear()
+        now += 5 * MINUTE
         assertTrue(run())
         assertEquals(listOf("Scan.pdf"), find("kabel"))
     }
@@ -192,10 +194,12 @@ class DocumentReaderTest {
 
         archive.storage.onRead = {}
         archive.storage.isStillArriving = true
+        now += 5 * MINUTE
         assertFalse(run())
         assertEquals(emptyList<File>(), pdfs.files)
 
         archive.storage.isStillArriving = false
+        now += 10 * MINUTE
         assertTrue(run())
         assertEquals(listOf("Scan.pdf"), find("kabel"))
     }
@@ -210,7 +214,7 @@ class DocumentReaderTest {
             if (title == "Locked" || title == "Damaged" && number == 2) throw UnreadablePdfException(SecurityException())
         }
 
-        assertTrue(run())
+        assertTrue(runAndConfirm())
         assertEquals(listOf("Good.pdf"), find("kabel"))
         // Without its text, it is found as before.
         assertEquals(
@@ -221,6 +225,55 @@ class DocumentReaderTest {
         pdfs.beforeReading = { title, _ -> assertEquals("Good", title) }
         documents()
         assertTrue(run())
+    }
+
+    @Test
+    fun aPdfOfWhichNothingHasArrivedYet_isUnreadUntilItIsThere() = runBlocking {
+        run()
+        pdfs.put("Scan", "Kabel")
+        saveScan("Scan")
+        val file = archive.file("Insurance/Scan.pdf")
+        val content = file.readBytes()
+        // Nothing says that more is to come.
+        file.writeBytes(ByteArray(0))
+        now = (result() as ReadingResult.Waiting).until
+        assertEquals(ReadingProgress(read = OLDER.size, unread = 1), progress())
+
+        file.writeBytes(content)
+        assertTrue(run())
+        assertEquals(listOf("Scan.pdf"), find("kabel"))
+    }
+
+    @Test
+    fun aPdfIsUnreadable_onlyIfTheSameFileCannotBeReadSomeMinutesLater() = runBlocking {
+        run()
+        pdfs.put("Scan", "Kabel")
+        saveScan("Scan")
+        var tries = 0
+        pdfs.beforeReading = { _, _ ->
+            tries++
+            throw UnreadablePdfException()
+        }
+        val start = now
+        val waiting = result() as ReadingResult.Waiting
+        assertTrue("${waiting.until - start}", waiting.until in start + 5 * MINUTE..start + 30 * MINUTE)
+        // However often the app is opened meanwhile.
+        assertEquals(waiting, result())
+        assertEquals(1, tries)
+
+        // Another version, which nobody has tried yet.
+        now = waiting.until
+        archive.file("Insurance/Scan.pdf").appendText("%")
+        now = (result() as ReadingResult.Waiting).until
+        assertEquals(ReadingProgress(read = OLDER.size, unread = 1), progress())
+
+        // A lost connection says nothing about it.
+        archive.storage.isUnreachable = true
+        assertEquals(ReadingResult.Failed(hasRead = false), result())
+        archive.storage.isUnreachable = false
+        assertTrue(run())
+        assertEquals(3, tries)
+        assertEquals(listOf("Scan.pdf"), progress().unreadable.map { it.name })
     }
 
     @Test
@@ -443,6 +496,97 @@ class DocumentReaderTest {
     }
 
     @Test
+    fun aBadConnection_holdsNoDocumentBackForDays() = runBlocking {
+        run()
+        val scans = listOf("One", "Two", "Three")
+        scans.forEach {
+            pdfs.put(it, "Kabel")
+            saveScan(it)
+        }
+        // The archive answers, but no PDF gets here, or not even its size and date.
+        val ids = scans.map { "Insurance/$it.pdf" }
+        listOf(archive.storage.unreadable, archive.storage.unqueryable).forEach { disturbed ->
+            disturbed += ids
+            repeat(3) {
+                assertFalse(run())
+                now += 5 * MINUTE
+            }
+            disturbed.clear()
+        }
+
+        now += 60 * MINUTE
+        assertTrue(run())
+        assertEquals(scans.map { "$it.pdf" }.toSet(), find("kabel").toSet())
+    }
+
+    @Test
+    fun anAppThatIsClosedTwiceWhileCopying_doesNotHoldTheDocumentBack() = runBlocking {
+        run()
+        pdfs.put("Scan", "Kabel")
+        saveScan("Scan")
+        repeat(2) {
+            crashWhileCopying()
+            now += 10 * MINUTE
+        }
+
+        assertTrue(run())
+        assertEquals(listOf("Scan.pdf"), find("kabel"))
+    }
+
+    @Test
+    fun scansThatCannotBeCopied_doNotKeepTheOthersWaiting() = runBlocking {
+        OLDER.forEach { pdfs.put(it, "Kabel") }
+        List(4) { "Bad$it" }.forEach {
+            saveScan(it)
+            archive.storage.unreadable += "Insurance/$it.pdf"
+        }
+
+        repeat(2) {
+            result()
+            now += 5 * MINUTE
+        }
+        assertEquals(OLDER.toSet(), pdfs.read.map { it.first }.toSet())
+    }
+
+    @Test
+    fun aPdfThatCanNeverBeCopied_isTriedLessAndLess_butEachDay() = runBlocking {
+        run()
+        saveScan("Bad")
+        archive.storage.unreadable += "Insurance/Bad.pdf"
+        val copies = mutableListOf<Long>()
+        archive.storage.onRead = { copies += now }
+
+        val start = now
+        while (now < start + 10 * DAY) runAsPlanned()
+
+        assertTrue("${copies.size}", copies.size in 10..40)
+        assertTrue(copies.zipWithNext().all { (one, next) -> next - one < DAY })
+    }
+
+    @Test
+    fun aCopyThatTakesUpTheWholeTime_doesNotKeepTheOthersWaiting() = runBlocking {
+        OLDER.forEach { pdfs.put(it, "Kabel") }
+        saveScan("Large")
+        isOutOfTime = true
+        // Android stops the run in the middle of the copy.
+        coroutineScope {
+            val run = launch(start = CoroutineStart.LAZY) { run() }
+            archive.storage.onRead = {
+                archive.storage.onRead = {}
+                now += 10 * MINUTE
+                run.cancel()
+            }
+            run.start()
+        }
+
+        val copied = mutableListOf<String>()
+        archive.storage.onRead = { copied += it }
+        result()
+        assertEquals(OLDER, pdfs.read.map { it.first })
+        assertFalse("Insurance/Large.pdf" in copied)
+    }
+
+    @Test
     fun aRunEndsItselfBeforeAndroidDoes_andTheNextOneGoesOn() = runBlocking {
         run()
         pdfs.put("Contract", *Array(20) { "Seite" })
@@ -478,9 +622,13 @@ class DocumentReaderTest {
         assertEquals(8, copied.size)
         assertEquals(OLDER.size, copied.toSet().size)
 
-        // Once it works again, none has to wait for it.
+        // Once it works again, those that have failed twice follow within a day.
         now = waiting.until
         pdfs.beforeReading = { _, _ -> }
+        waiting = result() as ReadingResult.Waiting
+        assertEquals(OLDER.drop(3), pdfs.read.map { it.first })
+        assertTrue(waiting.until < now + DAY)
+        now += DAY
         assertTrue(run())
         assertEquals(setOf("Car policy.pdf", "Home contents.pdf"), find("kabel").toSet())
     }
@@ -508,6 +656,56 @@ class DocumentReaderTest {
         // Within three hours, though the bad ones are the newest.
         repeat(4) { now = (result() as ReadingResult.Waiting).until }
         assertEquals(OLDER.toSet(), pdfs.read.map { it.first }.toSet())
+    }
+
+    @Test
+    fun threeDocumentsThatFailAgainAndAgain_areHeldBack_thoughAllOthersAreRead() = runBlocking {
+        run()
+        listOf("One", "Two", "Three").forEach {
+            pdfs.put(it, "Kabel")
+            saveScan(it)
+        }
+        var tries = 0
+        pdfs.beforeReading = { _, _ ->
+            tries++
+            throw OutOfMemoryError()
+        }
+
+        val start = now
+        while (now < start + 10 * DAY) runAsPlanned()
+        // Two each, and then after 1, 2 and 4 days.
+        assertEquals(15, tries)
+    }
+
+    @Test
+    fun aLostConnectionDuringThePause_leavesTheTriesAsTheyWere() = runBlocking {
+        run()
+        listOf("Third", "Second", "First").forEach {
+            pdfs.put(it, "Kabel")
+            saveScan(it)
+        }
+        repeat(2) { crashAt("First", 0) }
+        val tried = mutableListOf<String>()
+        pdfs.beforeReading = { title, _ ->
+            tried += title
+            throw OutOfMemoryError()
+        }
+        assertTrue(result() is ReadingResult.Waiting)
+        assertEquals(listOf("Second", "Third"), tried)
+
+        // The turn of the first one, which waits the longest.
+        now += DAY
+        archive.storage.onRead = { archive.storage.isUnreachable = true }
+        assertEquals(ReadingResult.Failed(hasRead = false), result())
+        archive.storage.onRead = {}
+        archive.storage.isUnreachable = false
+        tried.clear()
+        result()
+        assertEquals(listOf("First"), tried)
+
+        val start = now
+        while (now < start + 2 * DAY - 60 * MINUTE) runAsPlanned()
+        assertEquals("It has failed three times", 1, tried.count { it == "First" })
     }
 
     @Test
@@ -725,7 +923,7 @@ class DocumentReaderTest {
         file.writeBytes(samplePdf("Locked"))
         documents()
         pdfs.beforeReading = { title, _ -> if (title == "Locked") throw UnreadablePdfException() }
-        assertTrue(run())
+        assertTrue(runAndConfirm())
         assertEquals(emptyList<String>(), find("kabel"))
 
         file.writeBytes(samplePdf("Unlocked"))
@@ -980,7 +1178,7 @@ class DocumentReaderTest {
         assertEquals(ReadingProgress(read = 0, unread = 7), progress())
 
         pdfs.beforeReading = { title, _ -> if (title == "Locked") throw UnreadablePdfException() }
-        assertTrue(run())
+        assertTrue(runAndConfirm())
         val locked = UnreadableDocument("Locked.pdf", "Insurance")
         assertEquals(ReadingProgress(read = 6, unread = 0, unreadable = listOf(locked)), progress())
 
@@ -1047,11 +1245,43 @@ class DocumentReaderTest {
         }
         CoroutineScope(Dispatchers.IO).launch { run() }
         withTimeout(10_000) { hasReached.await() }
-        // As in a new process. The lock was held by the run.
-        val lock = DocumentReader::class.java.getDeclaredField("oneAtATime").apply { isAccessible = true }
-        (lock.get(null) as Mutex).unlock()
+        forgetRun()
         pdfs.beforeReading = { _, _ -> }
         pdfs.read.clear()
+    }
+
+    /** As in a new process. The lock was held by the run. */
+    private fun forgetRun() {
+        val lock = DocumentReader::class.java.getDeclaredField("oneAtATime").apply { isAccessible = true }
+        (lock.get(null) as Mutex).unlock()
+    }
+
+    /** Whether nothing is left to do after another run, which confirms what this one has found to be unreadable. */
+    private suspend fun runAndConfirm(): Boolean {
+        now = (result() as ReadingResult.Waiting).until
+        return run()
+    }
+
+    /** One run, and then nothing until the next one is due. */
+    private suspend fun runAsPlanned() {
+        when (val result = result()) {
+            is ReadingResult.Waiting -> now = maxOf(now, result.until)
+            is ReadingResult.Failed -> now += 5 * MINUTE
+            else -> throw AssertionError("$result")
+        }
+    }
+
+    /** As [crashAt], while the first PDF is being copied. Its thread waits for good. */
+    private suspend fun crashWhileCopying() {
+        val hasReached = CompletableDeferred<Unit>()
+        archive.storage.onRead = {
+            hasReached.complete(Unit)
+            CountDownLatch(1).await()
+        }
+        CoroutineScope(Dispatchers.IO).launch { run() }
+        withTimeout(10_000) { hasReached.await() }
+        forgetRun()
+        archive.storage.onRead = {}
     }
 
     private suspend fun copiesOfAFailedRun(): Int {

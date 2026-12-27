@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 11,
-    "identityHash": "8a25cd422996a44c12d948777d047680",
+    "identityHash": "eecfe406bb924f55202f38d66d0bbaea",
     "entities": [
       {
         "tableName": "document_metadata",
@@ -465,7 +465,7 @@
       },
       {
         "tableName": "document_reading",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`documentId` INTEGER NOT NULL, `state` TEXT NOT NULL, `fileSize` INTEGER, `fileModifiedAt` INTEGER, `isNewScan` INTEGER NOT NULL, `replacesText` INTEGER NOT NULL, `tries` INTEGER NOT NULL, `triedAt` INTEGER, `wasOpened` INTEGER NOT NULL, PRIMARY KEY(`documentId`), FOREIGN KEY(`documentId`) REFERENCES `document_metadata`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`documentId` INTEGER NOT NULL, `state` TEXT NOT NULL, `fileSize` INTEGER, `fileModifiedAt` INTEGER, `isNewScan` INTEGER NOT NULL, `replacesText` INTEGER NOT NULL, `failures` INTEGER NOT NULL, `failedCopies` INTEGER NOT NULL, `triedAt` INTEGER, `rejectedAt` INTEGER, `begunAt` INTEGER, `wasOpened` INTEGER NOT NULL, PRIMARY KEY(`documentId`), FOREIGN KEY(`documentId`) REFERENCES `document_metadata`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "documentId",
@@ -502,14 +502,30 @@
             "notNull": true
           },
           {
-            "fieldPath": "tries",
-            "columnName": "tries",
+            "fieldPath": "failures",
+            "columnName": "failures",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "failedCopies",
+            "columnName": "failedCopies",
             "affinity": "INTEGER",
             "notNull": true
           },
           {
             "fieldPath": "triedAt",
             "columnName": "triedAt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "rejectedAt",
+            "columnName": "rejectedAt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "begunAt",
+            "columnName": "begunAt",
             "affinity": "INTEGER"
           },
           {
@@ -610,7 +626,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '8a25cd422996a44c12d948777d047680')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'eecfe406bb924f55202f38d66d0bbaea')"
     ]
   }
 }

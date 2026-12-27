@@ -2,12 +2,13 @@ package com.quint.docscanner.acceptance
 
 import com.quint.docscanner.reading.PdfPages
 import com.quint.docscanner.reading.PdfTextReader
+import com.quint.docscanner.reading.UnreadablePdfException
 import java.io.File
 
 /**
  * Stands in for drawing and recognising pages, which needs a device. It knows a PDF by its title, which
  * stands in the file as with [samplePdf], so it also shows that the right file was opened. A PDF that
- * no test has [put] has one empty page, and is not noted.
+ * no test has [put] has one empty page, and is not noted. An empty file is unreadable, as for Android.
  */
 class SamplePdfTextReader : PdfTextReader {
     private val texts = mutableMapOf<String, List<String>>()
@@ -38,6 +39,7 @@ class SamplePdfTextReader : PdfTextReader {
 
     override suspend fun open(pdf: File): PdfPages {
         val content = pdf.readText()
+        if (content.isEmpty()) throw UnreadablePdfException()
         val title = texts.keys.singleOrNull { "($it)" in content } ?: return BlankPage
         beforeReading(title, 0)
         val pages = texts.getValue(title)

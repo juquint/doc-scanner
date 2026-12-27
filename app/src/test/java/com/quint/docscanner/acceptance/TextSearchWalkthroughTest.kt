@@ -192,15 +192,13 @@ class TextSearchWalkthroughTest {
             if (number == 2) throw IOException()
         }
         letReadingStart()
-        waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED && it.initialDelayMillis > 0 } }
+        waitForRetry()
         search("kabel")
         app.waitForText("Found in the text (1)")
 
         // Nobody opens the app or loads the archive again, only the time passes.
-        app.pdfs.beforeReading = { title, _ -> assertEquals("Scan", title) }
-        val retry = runs().single { it.state == WorkInfo.State.ENQUEUED }
-        WorkManagerTestInitHelper.getTestDriver(RuntimeEnvironment.getApplication())!!.setInitialDelayMet(retry.id)
-        letReadingStart()
+        app.pdfs.beforeReading = { title, _ -> if (title != "Scan") throw UnreadablePdfException() }
+        letRetryStart()
         waitUntil { runs().all { it.state.isFinished } }
         assertEquals(listOf("Scan" to 1, "Scan" to 2), app.pdfs.read)
 
@@ -282,7 +280,7 @@ class TextSearchWalkthroughTest {
         app.compose.onNode(hasSetTextAction()).assertIsFocused()
         app.screenshot("reading-notice")
 
-        letReadingStart()
+        letReadingReachTheLastPage()
         app.waitForText("The text of 1 document has not been read yet. Matches may be missing.")
         app.compose.onNode(hasSetTextAction()).assertIsFocused()
         app.screenshot("reading-notice-one")
@@ -313,7 +311,7 @@ class TextSearchWalkthroughTest {
         app.openSampleArchive()
         app.compose.onNode(hasSetTextAction()).performClick()
         search("policy")
-        letReadingStart()
+        letReadingReachTheLastPage()
         app.waitForTextPart("The text of 1 document has not been read yet")
 
         lastPage.complete(Unit)
@@ -329,7 +327,7 @@ class TextSearchWalkthroughTest {
         repeat(12) { app.archive.addDocument("Insurance/Policy $it.pdf") }
         app.reloadArchive()
         search("policy")
-        letReadingStart()
+        letReadingReachTheLastPage()
         app.waitForTextPart("The text of 1 document has not been read yet")
         val list = app.compose.onNode(hasScrollToNodeAction())
         // The field with the notice, three rows and four documents are further up.
@@ -396,7 +394,7 @@ class TextSearchWalkthroughTest {
     private fun showStateInAllSizes(language: String, notice: String, progress: String) {
         putALockedAndASlowPdf()
         app.openSampleArchive()
-        letReadingStart()
+        letReadingReachTheLastPage()
         for ((scale, size) in listOf(1f to "", 2f to "-large-font")) {
             RuntimeEnvironment.setFontScale(scale)
             app.compose.activityRule.scenario.recreate()
@@ -412,13 +410,24 @@ class TextSearchWalkthroughTest {
         }
     }
 
-    /** One PDF is locked, and the oldest one is not read before [lastPage]. */
+    /** One PDF is locked. The oldest one fails at first, and then is not read before [lastPage]. */
     private fun putALockedAndASlowPdf() {
         app.pdfs.put("Car policypdf", "Never read")
         app.pdfs.put("Vaccination recordpdf", "Tetanus")
         app.pdfs.beforeReading = { title, _ ->
-            if (title == "Car policypdf") throw UnreadablePdfException() else lastPage.await()
+            when {
+                title == "Car policypdf" -> throw UnreadablePdfException()
+                app.readingClockAhead == 0L -> throw IOException()
+                else -> lastPage.await()
+            }
         }
+    }
+
+    /** A second run confirms that the locked PDF is unreadable. */
+    private fun letReadingReachTheLastPage() {
+        letReadingStart()
+        waitForRetry()
+        letRetryStart()
     }
 
     private val lastPage = CompletableDeferred<Unit>()
@@ -489,6 +498,17 @@ class TextSearchWalkthroughTest {
         val run = runs().first { it.state == WorkInfo.State.ENQUEUED }
         assertTrue(run.constraints.requiresBatteryNotLow())
         WorkManagerTestInitHelper.getTestDriver(RuntimeEnvironment.getApplication())!!.setAllConstraintsMet(run.id)
+    }
+
+    private fun waitForRetry() =
+        waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED && it.initialDelayMillis > 0 } }
+
+    /** Lets the time pass, for WorkManager and for the run. */
+    private fun letRetryStart() {
+        app.readingClockAhead += 10 * 60_000L
+        val retry = runs().single { it.state == WorkInfo.State.ENQUEUED }
+        WorkManagerTestInitHelper.getTestDriver(RuntimeEnvironment.getApplication())!!.setInitialDelayMet(retry.id)
+        letReadingStart()
     }
 
     private fun waitUntil(condition: () -> Boolean) = app.compose.waitUntil(10_000) {

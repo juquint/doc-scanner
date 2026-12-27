@@ -50,10 +50,12 @@ interface DocumentMetadataDao {
         copyPages(from = document.id, to = id)
     }
 
+    /** Without a try that is going on, because that is one of the document at the old address. */
     @Query(
         "INSERT INTO document_reading (documentId, state, fileSize, fileModifiedAt, isNewScan, replacesText, " +
-            "tries, triedAt, wasOpened) " +
-            "SELECT :to, state, fileSize, fileModifiedAt, isNewScan, replacesText, tries, triedAt, wasOpened " +
+            "failures, failedCopies, triedAt, rejectedAt, wasOpened) " +
+            "SELECT :to, state, fileSize, fileModifiedAt, isNewScan, replacesText, " +
+            "failures, failedCopies, triedAt, rejectedAt, 0 " +
             "FROM document_reading WHERE documentId = :from"
     )
     suspend fun copyReading(from: Long, to: Long)

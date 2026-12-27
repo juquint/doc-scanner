@@ -11,7 +11,8 @@ import kotlinx.coroutines.flow.Flow
 abstract class DocumentTextDao {
     /** New scans first, then the rest, each with the newest first. */
     @Query(
-        "SELECT document_metadata.id AS documentId, documentUri, COALESCE(tries, 0) AS tries, triedAt " +
+        "SELECT document_metadata.id AS documentId, documentUri, COALESCE(failures, 0) AS failures, " +
+            "COALESCE(failedCopies, 0) AS failedCopies, triedAt, rejectedAt " +
             "FROM document_metadata " +
             "LEFT JOIN document_reading ON documentId = document_metadata.id " +
             "WHERE archiveUri = :archiveUri AND (state IS NULL OR state = 'UNREAD') " +
@@ -30,7 +31,7 @@ abstract class DocumentTextDao {
             val listed = versions[reading.documentId] ?: continue
             val noted =
                 if (listed.canBe(reading.version)) reading.withVersion(reading.version.filledFrom(listed))
-                else reading.copy(state = ReadingState.UNREAD, tries = 0, triedAt = null)
+                else reading.withoutTries().copy(state = ReadingState.UNREAD)
             if (noted != reading) update(noted)
         }
     }
@@ -47,37 +48,65 @@ abstract class DocumentTextDao {
     }
 
     /**
-     * Notes a try before anything is done with the document. If [holdsBack] is false, it does not add
-     * to earlier ones. Returns false if the document is gone or does not have to be read any more.
+     * Notes that a try begins, before anything is done with the document: a PDF can end the whole app. It
+     * goes on until one of the functions below says how it ended. Returns false if the document is gone or
+     * does not have to be read any more.
      */
     @Transaction
-    open suspend fun beginTry(documentId: Long, now: Long, holdsBack: Boolean): Boolean {
+    open suspend fun beginTry(documentId: Long, now: Long): Boolean {
         if (!exists(documentId)) return false
-        val reading = reading(documentId) ?: DocumentReadingEntity(documentId).also { insert(it) }
-        if (reading.state != ReadingState.UNREAD) return false
-        val tries = if (holdsBack) reading.tries + 1 else reading.tries.coerceAtLeast(1)
-        update(reading.copy(tries = tries, triedAt = now, wasOpened = false))
+        if (reading(documentId) == null) insert(DocumentReadingEntity(documentId))
+        val reading = unread(documentId) ?: return false
+        update(reading.copy(begunAt = now, wasOpened = false))
         return true
     }
 
-    /** The last try ended for a reason outside the document. The one before it was at [previousTryAt]. */
-    @Transaction
-    open suspend fun takeBackTry(documentId: Long, previousTryAt: Long?) {
-        val reading = reading(documentId)?.takeIf { it.state == ReadingState.UNREAD && it.tries > 0 } ?: return
-        val tries = reading.tries - 1
-        update(reading.copy(tries = tries, triedAt = previousTryAt.takeIf { tries > 0 }))
-    }
-
-    /** The PDF is about to be opened, which can end the app. */
+    /** The PDF is on the phone and about to be opened, so a failure is no longer that of the connection. */
     @Query("UPDATE document_reading SET wasOpened = 1 WHERE documentId = :documentId")
     abstract suspend fun noteOpening(documentId: Long)
+
+    /** The try ended for a reason outside the document, and does not count. */
+    @Query("UPDATE document_reading SET begunAt = NULL WHERE documentId = :documentId")
+    abstract suspend fun takeBackTry(documentId: Long)
+
+    @Transaction
+    open suspend fun noteFailure(documentId: Long, now: Long) {
+        val reading = unread(documentId) ?: return
+        update(reading.afterFailure(now))
+    }
+
+    /** Call it while nothing is being read. A try that is still going on then has ended with the app. */
+    @Transaction
+    open suspend fun noteInterruptedTries() {
+        for (reading in interruptedReadings()) update(reading.afterFailure(reading.begunAt ?: continue))
+    }
+
+    /**
+     * The PDF itself cannot be read. That is final only if the same version could not be read some minutes
+     * earlier either. What was read of it, or of an earlier version, then says nothing reliable about it
+     * any more. Does nothing if the document is gone.
+     */
+    @Transaction
+    open suspend fun noteUnreadable(documentId: Long, now: Long) {
+        val reading = unread(documentId) ?: return
+        val rejectedAt = reading.rejectedAt?.takeIf { it <= now } ?: now
+        val ended = reading.withoutTries().copy(begunAt = null)
+        if (now - rejectedAt < UnreadDocument.CONFIRMATION_MILLIS) {
+            update(ended.copy(triedAt = now, rejectedAt = rejectedAt))
+            return
+        }
+        deletePages(documentId, isCurrent = true)
+        deletePages(documentId, isCurrent = false)
+        update(ended.copy(state = ReadingState.UNREADABLE, isNewScan = false, replacesText = false))
+    }
 
     /**
      * When the PDFs were tried that were opened but not read, since the last one that was read. If
      * these are several different ones, the reason is probably none of them.
      */
     @Query(
-        "SELECT triedAt FROM document_reading WHERE state = 'UNREAD' AND tries > 0 AND wasOpened = 1 AND triedAt > " +
+        "SELECT triedAt FROM document_reading " +
+            "WHERE state = 'UNREAD' AND failures > 0 AND failedCopies = 0 AND triedAt > " +
             "COALESCE((SELECT MAX(triedAt) FROM document_reading WHERE state = 'READ' AND triedAt <= :now), 0)"
     )
     abstract suspend fun failuresInARow(now: Long): List<Long>
@@ -97,51 +126,43 @@ abstract class DocumentTextDao {
      */
     @Transaction
     open suspend fun beginReading(documentId: Long, version: FileVersion): Int? {
-        val reading = reading(documentId)?.takeIf { it.state == ReadingState.UNREAD } ?: return null
+        val reading = unread(documentId) ?: return null
         if (version.canBe(reading.version)) {
             update(reading.withVersion(version.filledFrom(reading.version)))
             return countPages(documentId, isCurrent = !reading.replacesText)
         }
         deletePages(documentId, isCurrent = false)
         val replacesText = countPages(documentId, isCurrent = true) > 0
-        // Earlier tries say nothing about this file.
-        update(reading.withVersion(version).copy(replacesText = replacesText, tries = 1))
+        // Earlier tries say nothing about this file. Failed copies still count, or one that changes all the
+        // time would be copied all the time.
+        update(reading.withVersion(version).copy(replacesText = replacesText, failures = 0, rejectedAt = null))
         return 0
     }
 
     /** False if the document is gone or does not have to be read any more. Nothing is stored then. */
     @Transaction
     open suspend fun storePage(documentId: Long, number: Int, text: String): Boolean {
-        val reading = reading(documentId)?.takeIf { it.state == ReadingState.UNREAD } ?: return false
+        val reading = unread(documentId) ?: return false
         insert(DocumentPageEntity(documentId = documentId, number = number, text = text, isCurrent = !reading.replacesText))
         // It is getting somewhere, but the next page can still stop it.
-        if (reading.tries != 1) update(reading.copy(tries = 1))
+        val progressed = reading.withoutTries()
+        if (progressed != reading) update(progressed)
         return true
     }
 
     /** All pages are stored. Does nothing if the document is gone. */
     @Transaction
     open suspend fun finishReading(documentId: Long, now: Long) {
-        val reading = reading(documentId)?.takeIf { it.state == ReadingState.UNREAD } ?: return
+        val reading = unread(documentId) ?: return
         if (reading.replacesText) {
             deletePages(documentId, isCurrent = true)
             makePagesCurrent(documentId)
         }
         update(
-            reading.copy(state = ReadingState.READ, isNewScan = false, replacesText = false, tries = 0, triedAt = now)
+            reading.withoutTries().copy(
+                state = ReadingState.READ, isNewScan = false, replacesText = false, triedAt = now, begunAt = null
+            )
         )
-    }
-
-    /**
-     * The PDF itself cannot be read. What was read of it, or of an earlier version, says nothing
-     * reliable about it any more. Does nothing if the document is gone.
-     */
-    @Transaction
-    open suspend fun markUnreadable(documentId: Long) {
-        val reading = reading(documentId)?.takeIf { it.state == ReadingState.UNREAD } ?: return
-        deletePages(documentId, isCurrent = true)
-        deletePages(documentId, isCurrent = false)
-        update(reading.copy(state = ReadingState.UNREADABLE, isNewScan = false, replacesText = false, tries = 0))
     }
 
     /** The unreadable documents one by one, the others counted by their state. */
@@ -169,6 +190,13 @@ abstract class DocumentTextDao {
     @Query("SELECT COUNT(*) > 0 FROM document_metadata WHERE id = :documentId")
     protected abstract suspend fun exists(documentId: Long): Boolean
 
+    /** Null if the document is gone or does not have to be read any more. */
+    private suspend fun unread(documentId: Long): DocumentReadingEntity? =
+        reading(documentId)?.takeIf { it.state == ReadingState.UNREAD }
+
+    @Query("SELECT * FROM document_reading WHERE begunAt IS NOT NULL")
+    protected abstract suspend fun interruptedReadings(): List<DocumentReadingEntity>
+
     @Query("SELECT * FROM document_reading WHERE documentId = :documentId")
     protected abstract suspend fun reading(documentId: Long): DocumentReadingEntity?
 
@@ -182,7 +210,7 @@ abstract class DocumentTextDao {
     @Query(
         "SELECT document_reading.* FROM document_reading " +
             "JOIN document_metadata ON document_metadata.id = documentId " +
-            "WHERE archiveUri = :archiveUri AND folderName = :folderName AND (state != 'UNREAD' OR tries > 0)"
+            "WHERE archiveUri = :archiveUri AND folderName = :folderName AND (state != 'UNREAD' OR triedAt IS NOT NULL)"
     )
     protected abstract suspend fun triedReadings(archiveUri: String, folderName: String): List<DocumentReadingEntity>
 
@@ -203,7 +231,4 @@ abstract class DocumentTextDao {
 
     @Update
     protected abstract suspend fun update(reading: DocumentReadingEntity)
-
-    private fun DocumentReadingEntity.withVersion(version: FileVersion) =
-        copy(fileSize = version.size, fileModifiedAt = version.modifiedAt)
 }

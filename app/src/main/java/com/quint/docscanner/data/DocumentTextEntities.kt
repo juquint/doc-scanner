@@ -45,17 +45,36 @@ data class DocumentReadingEntity(
     /** Whether the pages that are being read are to replace the text of an earlier version. */
     val replacesText: Boolean = false,
     /**
-     * How often the app has tried to read it since the file changed or a page was stored last. Noted
-     * before each try, because a PDF can end the whole app. A try that ended for a reason outside the
-     * document is taken back.
+     * How many tries in a row have ended after the PDF was opened and before another page was stored.
+     * That says something about the document, unlike [failedCopies].
      */
-    val tries: Int = 0,
-    /** When the last try began, or when the document was read completely. */
+    val failures: Int = 0,
+    /** How many tries in a row have ended before the PDF was opened, for example because the connection is bad. */
+    val failedCopies: Int = 0,
+    /** When the last try failed, or when the document was read completely. */
     val triedAt: Long? = null,
-    /** Whether the last try got as far as opening the PDF, so that it says something about the reading. */
+    /** When this version of the file first turned out to be unreadable. It may still have been arriving. */
+    val rejectedAt: Long? = null,
+    /**
+     * When the try began that is going on. It counts only once it has ended, so there is nothing to undo
+     * if the reason lies outside the document. One that is there when a run starts was ended together
+     * with the app.
+     */
+    val begunAt: Long? = null,
+    /** Whether the try that is going on got as far as opening the PDF. */
     val wasOpened: Boolean = false
 ) {
     val version get() = FileVersion(fileSize, fileModifiedAt)
+
+    fun withVersion(version: FileVersion) = copy(fileSize = version.size, fileModifiedAt = version.modifiedAt)
+
+    /** As if nothing had been tried yet. A try that is going on goes on. */
+    fun withoutTries() = copy(failures = 0, failedCopies = 0, triedAt = null, rejectedAt = null)
+
+    /** After the try that is going on has failed. */
+    fun afterFailure(now: Long) =
+        if (wasOpened) copy(failures = failures + 1, failedCopies = 0, triedAt = now, begunAt = null)
+        else copy(failedCopies = failedCopies + 1, triedAt = now, begunAt = null)
 }
 
 /**
@@ -84,31 +103,48 @@ data class DocumentPageEntity(
     val isCurrent: Boolean = true
 )
 
-/** A document whose text is to be read, and where it was stored last. */
+/** A document whose text is to be read, and where it was stored last. The rest is as in [DocumentReadingEntity]. */
 data class UnreadDocument(
     val documentId: Long,
     val documentUri: String,
-    val tries: Int,
-    val triedAt: Long?
+    val failures: Int,
+    val failedCopies: Int,
+    val triedAt: Long?,
+    val rejectedAt: Long?
 ) {
     /**
-     * It has stopped the reading more than once and waits, so that the others get their turn. Not for
-     * good: the reason can be gone after an update, for example.
+     * From when on it may be tried again. Nothing is given up for good: the reason can be gone after an
+     * update, for example. A last try in the future was noted while the clock was wrong.
      */
-    val isHeldBack get() = tries >= MAX_TRIES
-
-    /** From when on it may be tried. A last try in the future was noted while the clock was wrong. */
-    fun isDueAt(now: Long): Long {
-        if (!isHeldBack || triedAt == null || triedAt > now) return 0
-        return triedAt + (DAY_MILLIS shl (tries - MAX_TRIES).coerceAtMost(MAX_DOUBLINGS))
+    fun dueAt(now: Long): Long {
+        if (triedAt == null || triedAt > now) return 0
+        return triedAt + when {
+            // Not the fault of the document, but each copy costs time and data.
+            failedCopies > 0 -> COPY_WAIT_MILLIS shl (failedCopies - 1).coerceAtMost(MAX_COPY_DOUBLINGS)
+            // It has stopped the reading more than once and waits, so that the others get their turn.
+            failures >= MAX_FAILURES -> DAY_MILLIS shl (failures - MAX_FAILURES).coerceAtMost(MAX_DOUBLINGS)
+            rejectedAt != null -> CONFIRMATION_MILLIS
+            else -> 0
+        }
     }
 
-    private companion object {
-        const val MAX_TRIES = 2
-        const val DAY_MILLIS = 24 * 60 * 60 * 1000L
+    companion object {
+        /**
+         * A PDF is unreadable if it still is after this time. Until then it can be on its way to a network
+         * drive, which takes minutes for a large one and need not show in its size and date.
+         */
+        const val CONFIRMATION_MILLIS = 10 * 60 * 1000L
+
+        private const val COPY_WAIT_MILLIS = 5 * 60 * 1000L
+
+        /** Almost 11 hours. */
+        private const val MAX_COPY_DOUBLINGS = 7
+
+        private const val MAX_FAILURES = 2
+        private const val DAY_MILLIS = 24 * 60 * 60 * 1000L
 
         /** 32 days. */
-        const val MAX_DOUBLINGS = 5
+        private const val MAX_DOUBLINGS = 5
     }
 }
 

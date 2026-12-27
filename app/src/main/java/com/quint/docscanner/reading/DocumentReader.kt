@@ -30,7 +30,10 @@ sealed interface ReadingResult {
     /** The run has used up its time and the next one can go on at once. */
     data object OutOfTime : ReadingResult
 
-    /** The archive was unavailable, or a document could not be read now. It may work a little later. */
+    /**
+     * The archive was unavailable, the phone is almost full, or a document could not be read now. It may
+     * work a little later.
+     */
     data class Failed(val hasRead: Boolean) : ReadingResult
 
     /** What is left is not to be tried before this time. */
@@ -69,13 +72,14 @@ class DocumentReader(
         oneAtATime.withLock {
             // Left over if the app was killed.
             copies.deleteRecursively()
+            texts.noteInterruptedTries()
             readAll(isOnFreeNetwork, endsAt)
         }
     }
 
     private suspend fun readAll(isOnFreeNetwork: Boolean, endsAt: Long): ReadingResult {
         // With its address, because a document that is renamed meanwhile deserves another try.
-        val failed = mutableSetOf<Pair<Long, String>>()
+        val tried = mutableSetOf<Pair<Long, String>>()
         var failedCopies = 0
         var hasRead = false
         while (true) {
@@ -92,20 +96,24 @@ class DocumentReader(
             // Whatever stops one document after the other would otherwise have the whole archive copied
             // in vain, or end the app again and again. One try from time to time shows whether it is over.
             val failures = texts.failuresInARow(now)
-            val isStuck = failures.size >= FAILURES_IN_A_ROW
-            if (isStuck) {
+            val isPaused = failures.size >= FAILURES_IN_A_ROW
+            if (isPaused) {
                 val pauseEndsAt = (failures.filter { it <= now }.maxOrNull() ?: 0) + PAUSE_MILLIS
                 if (now < pauseEndsAt) return ReadingResult.Waiting(pauseEndsAt)
             }
-            val candidates = unread.filter { it.isDueAt(now) <= now && it.key !in failed }
-            // Another one each time, or a few bad ones could keep all others waiting.
-            val next = if (isStuck) candidates.minByOrNull { it.triedAt ?: 0 } else candidates.firstOrNull()
-            if (next == null) {
-                val isWorthRetrying = unread.any { !it.isHeldBack }
-                return if (isWorthRetrying) ReadingResult.Failed(hasRead)
-                else ReadingResult.Waiting(unread.minOf { it.isDueAt(now) })
+            val candidates = unread.filter { it.dueAt(now) <= now && it.key !in tried }
+            val next = when {
+                // Another one each time, or a few bad ones could keep all others waiting.
+                isPaused -> candidates.minByOrNull { it.triedAt ?: 0 }
+                failedCopies > 0 -> candidates.minByOrNull { it.failedCopies }
+                else -> candidates.firstOrNull()
             }
-            when (read(next, holdsBack = !isStuck, endsAt)) {
+            if (next == null) {
+                val dueAt = unread.minOf { it.dueAt(now) }
+                return if (dueAt <= now) ReadingResult.Failed(hasRead) else ReadingResult.Waiting(dueAt)
+            }
+            tried += next.key
+            when (read(next, endsAt)) {
                 Ending.SETTLED -> {
                     hasRead = true
                     failedCopies = 0
@@ -115,12 +123,12 @@ class DocumentReader(
                 Ending.FAILED -> Unit
                 Ending.NOT_COPIED -> failedCopies++
             }
-            failed += next.key
             // Without the archive, each of thousands of documents would have to time out.
             val isArchiveGone = !isReachable(archiveUri)
             // Or it was not found under its address because the app has renamed it.
             val hasMoved = texts.inReading(next.documentId)?.documentUri != next.documentUri
-            if (isArchiveGone || hasMoved) texts.takeBackTry(next.documentId, next.triedAt)
+            if (isArchiveGone || hasMoved) texts.takeBackTry(next.documentId)
+            else texts.noteFailure(next.documentId, currentTimeMillis())
             if (isArchiveGone) return ReadingResult.Failed(hasRead)
             // The connection is too bad, though it answers. Copying takes most of the time and data.
             if (failedCopies >= FAILURES_IN_A_ROW) return ReadingResult.Failed(hasRead)
@@ -138,35 +146,37 @@ class DocumentReader(
     }
 
     private enum class Ending {
-        /** It is read, unreadable or gone, and not to be tried again. */
+        /** It is read, unreadable as far as this run can tell, or gone. */
         SETTLED,
 
         /** Its pages so far are stored, and the next run goes on with it. */
         OUT_OF_TIME,
+
+        /** The try is not noted as failed yet, because the reason may lie outside the document. */
         FAILED,
 
-        /** The archive has the PDF, but the app could not copy it completely. */
+        /** The same, and the archive has the PDF, but the app could not copy it completely. */
         NOT_COPIED
     }
 
     private class NotCopiedException(cause: Throwable) : Exception(cause)
 
-    private suspend fun read(document: UnreadDocument, holdsBack: Boolean, endsAt: Long): Ending {
+    private suspend fun read(document: UnreadDocument, endsAt: Long): Ending {
+        val id = document.documentId
         lastProgressAt = currentTimeMillis()
-        // Before anything else, because a PDF can end the whole app without an exception.
-        if (!texts.beginTry(document.documentId, lastProgressAt, holdsBack)) return Ending.SETTLED
         try {
-            if (readPages(document, endsAt)) return Ending.SETTLED
-            texts.takeBackTry(document.documentId, document.triedAt)
+            if (!texts.beginTry(id, lastProgressAt) || readPages(document, endsAt)) return Ending.SETTLED
+            texts.takeBackTry(id)
             return Ending.OUT_OF_TIME
         } catch (error: CancellationException) {
             // The connection, the battery or the user has stopped it, unless it got nowhere for too long.
-            val isStuck = wasOutOfTime() && currentTimeMillis() - lastProgressAt >= PATIENCE_MILLIS
-            if (!isStuck) withContext(NonCancellable) { texts.takeBackTry(document.documentId, document.triedAt) }
+            val now = currentTimeMillis()
+            val gotNowhere = wasOutOfTime() && now - lastProgressAt >= PATIENCE_MILLIS
+            withContext(NonCancellable) { if (gotNowhere) texts.noteFailure(id, now) else texts.takeBackTry(id) }
             throw error
         } catch (error: UnreadablePdfException) {
             Log.w(TAG, "A PDF cannot be read: ${error.cause?.javaClass?.simpleName}")
-            texts.markUnreadable(document.documentId)
+            texts.noteUnreadable(id, currentTimeMillis())
             return Ending.SETTLED
         } catch (error: Throwable) {
             // Also if the memory is not enough for it. Only the type, because a message can contain the
@@ -184,12 +194,14 @@ class DocumentReader(
         // Null, as below, if the document was deleted meanwhile. Before the copy, so that another version
         // of the file is not blamed for the tries of this one.
         val stored = texts.beginReading(id, version) ?: return true
-        copies.mkdirs()
-        val copy = File.createTempFile("document", ".pdf", copies)
+        val copy = File(copies, "document.pdf")
         try {
             try {
+                copies.mkdirs()
                 copyWhole(uri, version, copy)
-            } catch (error: IOException) {
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
                 throw NotCopiedException(error)
             }
             texts.noteOpening(id)

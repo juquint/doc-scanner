@@ -66,6 +66,10 @@ class AcceptanceRule : TestRule {
     /** Reads the pages of saved PDFs in place of the recognition, which needs a device. */
     val pdfs = SamplePdfTextReader()
 
+    /** How far the clock is ahead for the runs that read documents. */
+    @Volatile
+    var readingClockAhead = 0L
+
     private val temporaryFolder = TemporaryFolder()
     private val freshInstall = object : ExternalResource() {
         override fun before() {
@@ -75,7 +79,7 @@ class AcceptanceRule : TestRule {
             // Runs background work only once a test says that its conditions are met.
             val configuration = Configuration.Builder()
                 .setExecutor(SynchronousExecutor())
-                .setWorkerFactory(ReaderForWorkers(pdfs))
+                .setWorkerFactory(ReaderForWorkers(pdfs) { System.currentTimeMillis() + readingClockAhead })
                 .build()
             WorkManagerTestInitHelper.initializeTestWorkManager(RuntimeEnvironment.getApplication(), configuration)
         }
