@@ -7,9 +7,9 @@ import androidx.core.net.toUri
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.FileVersion
-import com.quint.docscanner.data.ReadingState
 import com.quint.docscanner.data.UnreadDocument
 import com.quint.docscanner.data.entryAt
+import com.quint.docscanner.data.rootOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -31,39 +31,60 @@ class DocumentReader(context: Context, private val pdfs: PdfTextReader) {
     private val texts = ArchiveDatabase.getInstance(context).documentTextDao()
     private val copies = File(context.cacheDir, "reading")
 
-    /** Returns whether nothing is left to read. Otherwise another run may succeed later. */
-    suspend fun run(): Boolean = withContext(Dispatchers.IO) {
+    /**
+     * Returns whether nothing is left that this run could read. Otherwise another one may succeed later.
+     * Without [isOnFreeNetwork], there may be no network or one with a data limit. The run then leaves
+     * an archive alone that is not on the phone, as when the user has chosen it after the run was
+     * planned. Loading that archive plans another run.
+     */
+    suspend fun run(isOnFreeNetwork: Boolean): Boolean = withContext(Dispatchers.IO) {
         oneAtATime.withLock {
             // Left over if the app was killed.
             copies.deleteRecursively()
-            readAll()
+            readAll(isOnFreeNetwork)
         }
     }
 
-    private suspend fun readAll(): Boolean {
+    private suspend fun readAll(isOnFreeNetwork: Boolean): Boolean {
         // With its address, because a document that is renamed meanwhile deserves another try.
-        val tried = mutableSetOf<UnreadDocument>()
+        val failed = mutableSetOf<UnreadDocument>()
         while (true) {
             // Asked anew each time: the user may have saved a scan or chosen another archive.
             val archiveUri = archiveRootUri.first() ?: return true
+            if (!isOnFreeNetwork && !archiveUri.isOnPhone) return true
             val unread = texts.unreadDocuments(archiveUri.toString())
-            val next = unread.firstOrNull { it !in tried } ?: return unread.isEmpty()
-            tried += next
-            read(next)
+            val next = unread.firstOrNull { it !in failed } ?: return unread.isEmpty()
+            if (!read(next)) {
+                failed += next
+                // Without the archive, each of thousands of documents would have to time out.
+                if (!isReachable(archiveUri)) return false
+            }
         }
     }
 
-    private suspend fun read(document: UnreadDocument) {
+    private fun isReachable(archive: Uri): Boolean = try {
+        resolver.entryAt(rootOf(archive))
+        true
+    } catch (error: Exception) {
+        Log.w(TAG, "The archive is unavailable: ${error.javaClass.simpleName}")
+        false
+    }
+
+    /** Returns whether it is settled, and not to be tried again later. */
+    private suspend fun read(document: UnreadDocument): Boolean {
         try {
             readPages(document)
+            return true
         } catch (error: CancellationException) {
             throw error
         } catch (error: UnreadablePdfException) {
             Log.w(TAG, "A PDF cannot be read: ${error.cause?.javaClass?.simpleName}")
-            texts.finishReading(document.documentId, ReadingState.UNREADABLE)
+            texts.markUnreadable(document.documentId)
+            return true
         } catch (error: Exception) {
             // Only the type, because a message can contain the name of the document.
             Log.w(TAG, "Could not read a document now: ${error.javaClass.simpleName}")
+            return false
         }
     }
 
@@ -86,14 +107,13 @@ class DocumentReader(context: Context, private val pdfs: PdfTextReader) {
                     if (!texts.storePage(document.documentId, number, pages.read(number))) return
                 }
             }
-            texts.finishReading(document.documentId, ReadingState.READ)
+            texts.finishReading(document.documentId)
         } finally {
             copy.delete()
         }
     }
 
-    private fun versionOf(document: Uri): FileVersion =
-        resolver.entryAt(document).let { FileVersion(it.size, it.lastModified) }
+    private fun versionOf(document: Uri): FileVersion = resolver.entryAt(document).version
 
     private suspend fun copy(document: Uri, target: File) {
         val input = resolver.openInputStream(document) ?: throw IOException("The storage provider returned no content")

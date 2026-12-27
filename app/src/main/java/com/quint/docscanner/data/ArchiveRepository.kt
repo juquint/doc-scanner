@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -115,6 +116,7 @@ class ArchiveRepository(
         val archiveUri = rootUri.toString()
         val listing = listFolder(resolveFolder(rootUri, folder))
         if (listing.isComplete) settleUnconfirmedRenames(archiveUri, folder.name, listing.entries)
+        val versions = mutableMapOf<Long, FileVersion>()
         val documents = listing.entries
             .filter { document ->
                 !document.isDirectory &&
@@ -128,9 +130,11 @@ class ArchiveRepository(
                     folderName = folder.name,
                     fileLastModifiedAt = document.lastModified
                 )
+                versions[metadata.id] = document.version
                 metadata.toArchiveDocument(document.uri, document.lastModified ?: 0L)
             }
             .sortedByDescending(ArchiveDocument::lastModified)
+        textDao.noteVersions(archiveUri, folder.name, versions)
         Listing(documents, listing.isComplete)
     }
 
@@ -185,7 +189,9 @@ class ArchiveRepository(
 
     override suspend fun readUnreadDocuments(rootUri: Uri): Unit = withContext(Dispatchers.IO) {
         try {
-            if (textDao.unreadDocuments(rootUri.toString()).isNotEmpty()) readingScheduler.schedule()
+            // The work for the archive that the user has chosen meanwhile must stay.
+            if (archiveRootUri.first() != rootUri) return@withContext
+            if (textDao.unreadDocuments(rootUri.toString()).isNotEmpty()) readingScheduler.schedule(rootUri)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -204,7 +210,10 @@ class ArchiveRepository(
         val archiveFolder = resolveFolder(rootUri, folder)
         val before = settleRenamesAndCheckName(rootUri, archiveFolder, fileName, document.uri)
         // The name on screen may be outdated.
-        val nameBefore = before.entries.firstOrNull { it.uri == document.uri }?.name ?: document.name
+        val listed = before.entries.firstOrNull { it.uri == document.uri }
+        val nameBefore = listed?.name ?: document.name
+        // Before anything is renamed, so that it holds however this ends.
+        if (listed != null) textDao.expectNewDate(rootUri.toString(), document.uri.toString(), listed.version)
         val rename = Rename(
             archiveUri = rootUri.toString(),
             folderName = folder.name,
@@ -470,7 +479,7 @@ class ArchiveRepository(
      */
     private suspend fun copyMetadata(archiveUri: String, from: Uri, to: Uri): DocumentDetails? {
         val existing = metadataDao.findByUri(archiveUri, from.toString()) ?: return null
-        metadataDao.insertReplacing(existing.copy(id = 0, documentUri = to.toString()))
+        metadataDao.insertCopy(existing, to.toString())
         return existing.details()
     }
 

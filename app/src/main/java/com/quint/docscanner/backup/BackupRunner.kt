@@ -16,6 +16,8 @@ import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.FolderMetadataEntity
 import com.quint.docscanner.data.UnrestoredDocumentEntity
 import com.quint.docscanner.data.UnrestoredState
+import com.quint.docscanner.reading.ReadingScheduler
+import com.quint.docscanner.reading.WorkManagerReadingScheduler
 import com.quint.docscanner.data.hasLastingAccess
 import com.quint.docscanner.data.listAllEntriesIn
 import com.quint.docscanner.data.rootOf
@@ -41,6 +43,7 @@ import java.time.LocalDate
 class BackupRunner(
     context: Context,
     private val patienceMillis: Long = BackupStorage.PATIENCE_MILLIS,
+    readingScheduler: ReadingScheduler = WorkManagerReadingScheduler(context.applicationContext),
     private val currentTimeMillis: () -> Long = System::currentTimeMillis
 ) {
     private val appContext = context.applicationContext
@@ -49,7 +52,8 @@ class BackupRunner(
     private val backupDao = database.backupDao()
     private val identity = BackupIdentity(appContext)
     private val waitingClock = WaitingClock(database, currentTimeMillis)
-    private val archiveRootUri = ArchiveRepository(appContext).archiveRootUri
+    private val archiveRepository = ArchiveRepository(appContext, readingScheduler = readingScheduler)
+    private val archiveRootUri = archiveRepository.archiveRootUri
 
     /** The document that the run is restoring right now, or was when it was stopped. */
     @Volatile
@@ -265,7 +269,10 @@ class BackupRunner(
                             throw error
                         }
                     }
-                    if (!isThere) {
+                    if (isThere) {
+                        // After each one, because the run can be stopped before the last.
+                        archiveRepository.readUnreadDocuments(location.archiveUri.toUri())
+                    } else {
                         missing += document.title
                         backupDao.setUnrestoredState(document.copiesKey, document.path, UnrestoredState.GONE)
                     }

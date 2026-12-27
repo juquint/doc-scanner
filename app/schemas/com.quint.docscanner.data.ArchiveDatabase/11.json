@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 11,
-    "identityHash": "3009bcf4b4f260afa80fb174b7c0f523",
+    "identityHash": "5cc90f3ffd9ccf5802709a9a6d95bc7a",
     "entities": [
       {
         "tableName": "document_metadata",
@@ -465,7 +465,7 @@
       },
       {
         "tableName": "document_reading",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`documentId` INTEGER NOT NULL, `state` TEXT NOT NULL, `fileSize` INTEGER, `fileModifiedAt` INTEGER, PRIMARY KEY(`documentId`), FOREIGN KEY(`documentId`) REFERENCES `document_metadata`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`documentId` INTEGER NOT NULL, `state` TEXT NOT NULL, `fileSize` INTEGER, `fileModifiedAt` INTEGER, `isNewScan` INTEGER NOT NULL, `replacesText` INTEGER NOT NULL, PRIMARY KEY(`documentId`), FOREIGN KEY(`documentId`) REFERENCES `document_metadata`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "documentId",
@@ -488,6 +488,18 @@
             "fieldPath": "fileModifiedAt",
             "columnName": "fileModifiedAt",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "isNewScan",
+            "columnName": "isNewScan",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "replacesText",
+            "columnName": "replacesText",
+            "affinity": "INTEGER",
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -512,7 +524,7 @@
       },
       {
         "tableName": "document_page",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `documentId` INTEGER NOT NULL, `number` INTEGER NOT NULL, `text` TEXT NOT NULL, FOREIGN KEY(`documentId`) REFERENCES `document_metadata`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `documentId` INTEGER NOT NULL, `number` INTEGER NOT NULL, `text` TEXT NOT NULL, `isCurrent` INTEGER NOT NULL, FOREIGN KEY(`documentId`) REFERENCES `document_metadata`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -537,6 +549,12 @@
             "columnName": "text",
             "affinity": "TEXT",
             "notNull": true
+          },
+          {
+            "fieldPath": "isCurrent",
+            "columnName": "isCurrent",
+            "affinity": "INTEGER",
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -547,14 +565,15 @@
         },
         "indices": [
           {
-            "name": "index_document_page_documentId_number",
+            "name": "index_document_page_documentId_isCurrent_number",
             "unique": true,
             "columnNames": [
               "documentId",
+              "isCurrent",
               "number"
             ],
             "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_document_page_documentId_number` ON `${TABLE_NAME}` (`documentId`, `number`)"
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_document_page_documentId_isCurrent_number` ON `${TABLE_NAME}` (`documentId`, `isCurrent`, `number`)"
           }
         ],
         "foreignKeys": [
@@ -574,7 +593,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '3009bcf4b4f260afa80fb174b7c0f523')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5cc90f3ffd9ccf5802709a9a6d95bc7a')"
     ]
   }
 }

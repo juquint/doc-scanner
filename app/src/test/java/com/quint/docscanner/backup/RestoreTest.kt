@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.quint.docscanner.acceptance.SampleArchive
 import com.quint.docscanner.acceptance.SampleArchiveProvider
 import com.quint.docscanner.acceptance.SampleBackupLocation
+import com.quint.docscanner.acceptance.SamplePdfTextReader
 import com.quint.docscanner.acceptance.SampleStorage
 import com.quint.docscanner.acceptance.forgetProcessSingletons
 import com.quint.docscanner.data.ArchiveDatabase
@@ -19,6 +20,7 @@ import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.hasLastingAccess
+import com.quint.docscanner.reading.DocumentReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -110,6 +112,29 @@ class RestoreTest {
         val old = oldData.documents.single { it.name == "Car policy.pdf" }
         assertEquals(old.addedAt, policy.createdAt)
         assertEquals(old.updatedAt, policy.updatedAt)
+    }
+
+    /** Even if the app is never opened meanwhile, so nothing lists the archive. */
+    @Test
+    fun restoredDocuments_becomeSearchableByThemselves() = runBlocking {
+        val pdfs = SamplePdfTextReader().apply {
+            put("Car policypdf", "Kabel")
+            put("Vaccination recordpdf", "Kabel")
+        }
+        val planned = mutableListOf<Uri>()
+        startRestore()
+        // The connection is lost after the second document.
+        newStorage.writesLeft = 2
+        assertFalse(BackupRunner(app, PATIENCE, { planned += it }).run())
+        assertEquals(setOf(newArchive), planned.toSet())
+        newStorage.writesLeft = null
+        newStorage.isUnreachable = false
+        assertTrue(BackupRunner(app, PATIENCE, { planned += it }).run())
+
+        assertEquals(FILES.size, planned.size)
+        assertTrue(DocumentReader(app, pdfs).run(isOnFreeNetwork = true))
+        assertEquals(setOf("Car policypdf" to 1, "Vaccination recordpdf" to 1), pdfs.read.toSet())
+        assertEquals(emptySet<OutstandingChange>(), status().outstanding)
     }
 
     @Test

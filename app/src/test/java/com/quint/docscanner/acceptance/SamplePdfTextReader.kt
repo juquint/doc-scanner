@@ -6,7 +6,8 @@ import java.io.File
 
 /**
  * Stands in for drawing and recognising pages, which needs a device. It knows a PDF by its title, which
- * stands in the file as with [samplePdf], so it also shows that the right file was opened.
+ * stands in the file as with [samplePdf], so it also shows that the right file was opened. A PDF that
+ * no test has [put] has one empty page, and is not noted.
  */
 class SamplePdfTextReader : PdfTextReader {
     private val texts = mutableMapOf<String, List<String>>()
@@ -29,9 +30,15 @@ class SamplePdfTextReader : PdfTextReader {
         texts[title] = pages.toList()
     }
 
+    private object BlankPage : PdfPages {
+        override val count = 1
+        override suspend fun read(number: Int) = ""
+        override fun close() = Unit
+    }
+
     override suspend fun open(pdf: File): PdfPages {
         val content = pdf.readText()
-        val title = texts.keys.singleOrNull { "($it)" in content } ?: error("An unexpected PDF")
+        val title = texts.keys.singleOrNull { "($it)" in content } ?: return BlankPage
         beforeReading(title, 0)
         val pages = texts.getValue(title)
         files += pdf

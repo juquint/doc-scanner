@@ -3,12 +3,15 @@ package com.quint.docscanner.reading
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.quint.docscanner.DocumentSearchFilter
 import com.quint.docscanner.acceptance.SampleArchive
+import com.quint.docscanner.acceptance.SampleArchiveProvider
 import com.quint.docscanner.acceptance.SampleBackupLocation
 import com.quint.docscanner.acceptance.SamplePdfTextReader
+import com.quint.docscanner.acceptance.SampleStorage
 import com.quint.docscanner.acceptance.forgetProcessSingletons
 import com.quint.docscanner.acceptance.samplePdf
 import com.quint.docscanner.backup.ArchiveBackup
@@ -19,6 +22,7 @@ import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
+import com.quint.docscanner.data.DocumentChangedException
 import com.quint.docscanner.data.DocumentDetails
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -32,6 +36,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,7 +50,7 @@ import org.robolectric.shadows.ShadowLog
 import java.io.File
 import java.io.IOException
 
-/** Reads scans in the sample archive without waiting for Android to start a run, and finds them again. */
+/** Reads documents in the sample archive without waiting for Android to start a run, and finds them again. */
 @RunWith(AndroidJUnit4::class)
 class DocumentReaderTest {
     @get:Rule
@@ -84,7 +89,7 @@ class DocumentReaderTest {
         assertEquals(listOf("Scan.pdf"), find("vertrag insurance frist"))
         assertEquals(listOf("Scan" to 1, "Scan" to 2, "Scan" to 3), pdfs.read)
         assertEquals(0, pdfs.open)
-        // Read once and for all, and older documents not at all for now.
+        // Read once and for all.
         assertTrue(run())
         assertEquals(3, pdfs.read.size)
     }
@@ -229,7 +234,7 @@ class DocumentReaderTest {
 
         assertTrue(run())
 
-        assertEquals(emptyList<Any>(), texts().observePages(archive.uri.toString()).first())
+        assertTrue(texts().observePages(archive.uri.toString()).first().none { it.documentId == scan.metadataId })
         // A new document of that name does not take over anything.
         saveScan("Scan")
         assertEquals(emptyList<String>(), find("kabel"))
@@ -315,6 +320,279 @@ class DocumentReaderTest {
     }
 
     @Test
+    fun newScansAreReadFirst_thenTheOthersFromNewToOld() = runBlocking {
+        OLDER.forEach { pdfs.put(it, "Kabel") }
+        pdfs.put("Scan", "Kabel")
+        // The clock of the phone was wrong, so only the origin of the scan puts it first.
+        now = 1_000_000_000_000L
+        saveScan("Scan")
+
+        assertTrue(run())
+
+        assertEquals(listOf("Scan") + OLDER, pdfs.read.map { it.first })
+        assertEquals(setOf("Car policy.pdf", "Home contents.pdf", "Scan.pdf"), find("kabel").toSet())
+    }
+
+    @Test
+    fun aPdfThatWasCopiedIn_isReadOnceTheAppHasSeenIt() = runBlocking {
+        run()
+        pdfs.put("Copiedpdf", "Kabel")
+        archive.addDocument("Insurance/Copied.pdf")
+
+        assertEquals(emptyList<String>(), find("kabel"))
+        repository.readUnreadDocuments(archive.uri)
+        assertEquals(1, timesScheduled)
+        assertTrue(run())
+        assertEquals(listOf("Copied.pdf"), find("kabel"))
+    }
+
+    @Test
+    fun aChangedPdf_isReadAgain_andItsOldTextCountsUntilThatIsComplete() = runBlocking {
+        pdfs.put("Scan", "Kabel", "Router", "Modem")
+        pdfs.put("Second version", "Telefon", "Fax")
+        pdfs.put("Third version", "Drucker", "Toner")
+        saveScan("Scan")
+        run()
+        archive.file("Insurance/Scan.pdf").writeBytes(samplePdf("Second version"))
+        documents()
+        repository.readUnreadDocuments(archive.uri)
+        assertEquals("After saving and now", 2, timesScheduled)
+
+        stopAt("Second version", 2)
+        assertEquals(listOf("Scan.pdf"), find("kabel modem"))
+        assertEquals(emptyList<String>(), find("telefon"))
+
+        // Changed once more before that was done.
+        archive.file("Insurance/Scan.pdf").writeBytes(samplePdf("Third version"))
+        stopAt("Third version", 2)
+        assertEquals(listOf("Scan.pdf"), find("kabel modem"))
+        assertEquals(emptyList<String>(), find("drucker"))
+
+        pdfs.read.clear()
+        assertTrue(run())
+        assertEquals("Goes on where it was", listOf("Third version" to 2), pdfs.read)
+        assertEquals(listOf("Scan.pdf"), find("drucker toner"))
+        listOf("kabel", "modem", "telefon").forEach { assertEquals(it, emptyList<String>(), find(it)) }
+    }
+
+    @Test
+    fun anotherDateAlone_isAChangeToo() = runBlocking {
+        pdfs.put("Scan", "Kabel")
+        saveScan("Scan")
+        run()
+        val file = archive.file("Insurance/Scan.pdf")
+        pdfs.put("Scan", "Router")
+        file.setLastModified(file.lastModified() + 10_000)
+
+        documents()
+        assertTrue(run())
+        assertEquals(listOf("Scan.pdf"), find("router"))
+        assertEquals(emptyList<String>(), find("kabel"))
+    }
+
+    @Test
+    fun aPdfThatHasBecomeUnreadable_losesItsText_andIsReadAgainAfterTheNextChange() = runBlocking {
+        pdfs.put("Scan", "Kabel")
+        pdfs.put("Locked", "Kabel")
+        pdfs.put("Unlocked", "Router")
+        saveScan("Scan")
+        run()
+        val file = archive.file("Insurance/Scan.pdf")
+        file.writeBytes(samplePdf("Locked"))
+        documents()
+        pdfs.beforeReading = { title, _ -> if (title == "Locked") throw UnreadablePdfException() }
+        assertTrue(run())
+        assertEquals(emptyList<String>(), find("kabel"))
+
+        file.writeBytes(samplePdf("Unlocked"))
+        documents()
+        assertTrue(run())
+        assertEquals(listOf("Scan.pdf"), find("router"))
+    }
+
+    @Test
+    fun aRenamedDocument_keepsItsTextWithoutBeingReadAgain_thoughItsFileHasANewDate() = runBlocking {
+        archive.storage.changesDateWhenRenaming = true
+        pdfs.put("Scan", "Kabel")
+        saveScan("Scan")
+        run()
+        val file = archive.file("Insurance/Scan.pdf")
+        file.setLastModified(1_700_000_000_000L)
+        documents()
+        run()
+        pdfs.read.clear()
+
+        rename("Scan", "Renamed")
+        assertEquals(listOf("Renamed.pdf"), find("kabel"))
+        assertTrue(run())
+        assertEquals(emptyList<Any>(), pdfs.read)
+
+        // The new date is known now, so a change after that is noticed.
+        pdfs.put("Scan", "Router")
+        archive.file("Insurance/Renamed.pdf").setLastModified(1_750_000_000_000L)
+        documents()
+        run()
+        assertEquals(listOf("Renamed.pdf"), find("router"))
+    }
+
+    @Test
+    fun aPdfThatWasChangedRightBeforeItIsRenamed_isReadAgain() = runBlocking {
+        archive.storage.changesDateWhenRenaming = true
+        pdfs.put("Scan", "Kabel")
+        pdfs.put("Edit", "Router")
+        saveScan("Scan")
+        run()
+        val scan = document("Scan")
+        archive.file("Insurance/Scan.pdf").apply {
+            writeBytes(samplePdf("Edit"))
+            setLastModified(1_700_000_000_000L)
+        }
+
+        repository.renameDocument(archive.uri, ArchiveFolder("Insurance"), scan, "Renamed")
+        assertEquals(listOf("Renamed.pdf"), find("kabel"))
+        assertTrue(run())
+        assertEquals(listOf("Renamed.pdf"), find("router"))
+        assertEquals(emptyList<String>(), find("kabel"))
+    }
+
+    /** The folder cannot be listed any more once the document has its new name. Then the app is closed. */
+    @Test
+    fun anUnconfirmedChangeOfCase_keepsTheTextAfterARestart() = runBlocking {
+        archive.storage.changesDateWhenRenaming = true
+        pdfs.put("Scan", "Kabel", "Router")
+        saveScan("Scan")
+        run()
+        val scan = document("Scan")
+        archive.makeUnlistableOnceRenaming("Insurance")
+        val failure = runCatching {
+            repository.renameDocument(archive.uri, ArchiveFolder("Insurance"), scan, "SCAN")
+        }.exceptionOrNull()
+        assertTrue("$failure", failure is DocumentChangedException)
+        archive.makeReadable()
+        pdfs.read.clear()
+
+        repository = ArchiveRepository(app, readingScheduler = { timesScheduled++ }) { now++ }
+        val known = repository.knownDocumentIds(archive.uri)
+        val listed = repository.listFolders(archive.uri).entries
+            .flatMap { repository.listDocuments(archive.uri, it).entries }
+        repository.reconcileArchive(archive.uri, listed.map { it.uri.toString() }.toSet(), known)
+
+        assertEquals(listOf("SCAN.pdf"), find("kabel router"))
+        assertTrue(run())
+        assertEquals(emptyList<Any>(), pdfs.read)
+    }
+
+    @Test
+    fun ifTheStorageKnowsNeitherSizeNorDate_aDocumentIsReadOnce() = runBlocking {
+        archive.storage.hidesVersions = true
+        pdfs.put("Scan", "Kabel")
+        saveScan("Scan")
+        run()
+        documents()
+        assertTrue(run())
+        assertEquals(1, pdfs.read.size)
+        assertEquals(listOf("Scan.pdf"), find("kabel"))
+
+        // Nor when it says so after all.
+        archive.storage.hidesVersions = false
+        documents()
+        assertTrue(run())
+        assertEquals(1, pdfs.read.size)
+    }
+
+    @Test
+    fun aFailedOrShortenedListing_changesNoText() = runBlocking {
+        pdfs.put("Scan", "Kabel")
+        saveScan("Scan")
+        run()
+        val before = documents()
+        listOf<() -> Unit>(
+            { archive.makeUnlistable("Insurance") },
+            { archive.makeListedInPart("Insurance") },
+            { archive.makeStillLoading("Insurance") }
+        ).forEach { disturb ->
+            disturb()
+            val listing = runCatching { repository.listDocuments(archive.uri, ArchiveFolder("Insurance")) }.getOrNull()
+            assertTrue(listing?.isComplete != true)
+            archive.makeReadable()
+        }
+
+        assertTrue(run())
+        assertEquals(1, pdfs.read.size)
+        assertEquals(
+            listOf("Scan.pdf"),
+            search.find(archive.uri, before, DocumentSearchFilter("kabel")).first().map { it.name }
+        )
+    }
+
+    @Test
+    fun withoutAFreeNetwork_onlyAnArchiveOnThePhoneIsRead() = runBlocking {
+        pdfs.put("Scan", "Kabel")
+        saveScan("Scan")
+        assertTrue(run(isOnFreeNetwork = false))
+        assertEquals(emptyList<Any>(), pdfs.read)
+
+        val onPhone = File(temporaryFolder.root, "Phone").apply { File(this, "Letters").mkdirs() }
+        File(onPhone, "Letters/Letter.pdf").writeBytes(samplePdf("Letter"))
+        pdfs.put("Letter", "Router")
+        val authority = "com.android.externalstorage.documents"
+        SampleArchiveProvider.start(authority, SampleStorage(onPhone))
+        val phone = DocumentsContract.buildTreeDocumentUri(authority, SampleArchiveProvider.ROOT_ID)
+        app.contentResolver.takePersistableUriPermission(phone, ACCESS)
+        repository.selectArchiveRoot(phone)
+        repository.listDocuments(phone, ArchiveFolder("Letters"))
+        // While that is read, the user goes back to the other archive.
+        pdfs.beforeReading = { _, _ -> repository.selectArchiveRoot(archive.uri) }
+
+        assertTrue(run(isOnFreeNetwork = false))
+        assertEquals(listOf("Letter" to 1), pdfs.read)
+    }
+
+    @Test
+    fun ifTheArchiveIsGone_notEveryDocumentIsTried() = runBlocking {
+        var accesses = 0
+        archive.storage.fails = { ++accesses > 0 }
+
+        assertFalse(run())
+        assertEquals("The first document and the archive", 2, accesses)
+    }
+
+    @Test
+    fun workForAnArchiveThatIsNoLongerChosen_isNotPlanned() = runBlocking {
+        repository.selectArchiveRoot(Uri.parse("content://other/tree/root"))
+        repository.readUnreadDocuments(archive.uri)
+        assertEquals(0, timesScheduled)
+    }
+
+    @Test
+    fun readingAndBackup_doNotWaitForEachOther() = runBlocking {
+        val location = SampleBackupLocation(temporaryFolder.root)
+        ArchiveBackup(app, NoBackupScheduler, 1_000L) { now }.chooseLocation(location.uri)
+        pdfs.put("Scan", "Kabel")
+        saveScan("Scan")
+        var isBackedUp = false
+        pdfs.beforeReading = { _, number ->
+            if (number == 1) isBackedUp = withTimeout(20_000) { BackupRunner(app, 1_000L) { now }.run() }
+        }
+        assertTrue(run())
+        assertTrue(isBackedUp)
+        assertTrue("Insurance/Scan.pdf" in location.files())
+
+        pdfs.beforeReading = { _, _ -> }
+        pdfs.put("Second", "Kabel")
+        saveScan("Second")
+        var isRead = false
+        archive.storage.onRead = {
+            archive.storage.onRead = {}
+            isRead = runBlocking { withTimeout(20_000) { run() } }
+        }
+        assertTrue(BackupRunner(app, 1_000L) { now }.run())
+        assertTrue(isRead)
+        assertEquals(setOf("Scan.pdf", "Second.pdf"), find("kabel").toSet())
+        assertTrue("Insurance/Second.pdf" in location.files())
+    }
+
+    @Test
     fun anOpenSearch_followsTheReading() = runBlocking {
         pdfs.put("Scan", "Kabel")
         saveScan("Scan")
@@ -368,7 +646,7 @@ class DocumentReaderTest {
         }
     }
 
-    private suspend fun run() = DocumentReader(app, pdfs).run()
+    private suspend fun run(isOnFreeNetwork: Boolean = true) = DocumentReader(app, pdfs).run(isOnFreeNetwork)
 
     /** Runs until the page with this [number] is about to be read, and is stopped by Android there. */
     private suspend fun stopAt(title: String, number: Int) = coroutineScope {
@@ -394,6 +672,9 @@ class DocumentReaderTest {
         return repository.savePdf(Uri.fromFile(scan), archive.uri, ArchiveFolder("Insurance"), name, details)
     }
 
+    private suspend fun rename(from: String, to: String) =
+        repository.renameDocument(archive.uri, ArchiveFolder("Insurance"), document(from), to)
+
     private suspend fun documents(): List<ArchiveDocument> =
         repository.listDocuments(archive.uri, ArchiveFolder("Insurance")).entries
 
@@ -416,6 +697,14 @@ class DocumentReaderTest {
     }
 
     private companion object {
+        /** The titles in the PDFs of the sample archive, the newest first. */
+        val OLDER = listOf(
+            "Car policypdf",
+            "Home contentspdf",
+            "Assessment with a deliberately long name to check wrappingpdf",
+            "Tax return 2024pdf",
+            "Vaccination recordpdf"
+        )
         const val ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }
 }
