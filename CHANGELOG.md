@@ -8,6 +8,8 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 - Die App hat eigene Farben. In den Einstellungen wählst du unter „Farben“ zwischen „Papier und Tinte“, „Pflaume“ und „Wie das Handy“, jeweils hell und dunkel. Nach dem Update gilt „Papier und Tinte“, die bisherigen Farben bekommst du mit „Wie das Handy“ zurück. Die Farben deiner Ordner bleiben gleich
 - Die Farbe eines neuen Ordners wählst du jetzt gleich beim Erstellen
+- Die erste Seite sagt jetzt, was die App macht und wo deine Dokumente liegen
+- Hat dein Archiv noch keine Ordner, kannst du den ersten gleich auf der Seite mit den Dokumenten erstellen
 
 ### Geändert
 
