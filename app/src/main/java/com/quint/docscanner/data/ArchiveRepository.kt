@@ -72,32 +72,62 @@ class ArchiveRepository(
         Listing(folders, listing.isComplete)
     }
 
-    override suspend fun createFolder(rootUri: Uri, requestedName: String): ArchiveFolder =
-        withContext(Dispatchers.IO) {
-            val name = requestedName.trim()
-            if (name.isEmpty()) throw ArchiveException(R.string.cause_folder_name_empty)
-            if ('/' in name || '\\' in name) throw ArchiveException(R.string.cause_folder_name_slash)
+    override suspend fun createFolder(
+        rootUri: Uri,
+        requestedName: String,
+        color: FolderColor,
+        earlierAttempt: FolderAttempt?
+    ): ArchiveFolder = withContext(Dispatchers.IO) {
+        val name = requestedName.trim()
+        if (name.isEmpty()) throw ArchiveException(R.string.cause_folder_name_empty)
+        if ('/' in name || '\\' in name) throw ArchiveException(R.string.cause_folder_name_slash)
 
-            val listing = listRoot(rootUri)
-            val existing = listing.entries.firstOrNull { it.name == name }
-            if (existing != null) {
-                if (!existing.isDirectory) throw ArchiveException(R.string.cause_folder_name_is_document)
-                return@withContext ArchiveFolder(name)
-            }
+        suspend fun storeColor(folderName: String) =
+            folderMetadataDao.upsert(FolderMetadataEntity(rootUri.toString(), folderName, color.name))
 
-            val created = root(rootUri).createDirectory(name)
-                ?: throw ArchiveException(R.string.cause_folder_not_created)
+        val listing = listRoot(rootUri)
+        earlierAttempt?.takeIf { it.name == name }?.findFolder(listing)?.let { folderName ->
+            storeColor(folderName)
+            return@withContext ArchiveFolder(folderName, color)
+        }
+        // Phones and network drives do not tell upper and lower case apart.
+        val namesakes = listing.entries.filter { it.name.equals(name, ignoreCase = true) }
+        namesakes.find(ListedEntry::isDirectory)?.let { throw FolderExistsException(it.name) }
+        if (namesakes.isNotEmpty()) throw ArchiveException(R.string.cause_folder_name_is_document)
+
+        val root = root(rootUri)
+        val attempt = FolderAttempt(name, listing.entries.map { it.name }.toSet())
+        // Once the folder is there, its colour follows even if the app is just being closed.
+        withContext(NonCancellable) {
             // The storage provider may have replaced characters it does not allow.
-            val folder = ArchiveFolder(created.name ?: name)
+            val folderName = try {
+                root.createDirectory(name)?.name ?: confirmedName(rootUri, attempt)
+            } catch (error: FolderUnconfirmedException) {
+                // The folder may appear later, even if the user does not try again.
+                if (listing.isComplete) storeColor(name)
+                throw error
+            }
             // A folder deleted outside the app may have left its colour under this name. But if one
             // called so was listed, or may be missing from the listing, the colour belongs to it.
-            if (listing.isComplete && listing.entries.none { it.name == folder.name }) {
-                folderMetadataDao.upsert(
-                    FolderMetadataEntity(rootUri.toString(), folder.name, folder.color.name)
-                )
-            }
-            folder
+            // Not stored before the folder is there: it starts a backup, which would miss the folder.
+            if (listing.isComplete && listing.entries.none { it.name == folderName }) storeColor(folderName)
+            ArchiveFolder(folderName, color)
         }
+    }
+
+    /** Looks for the folder when the storage has not answered with its name. */
+    private fun confirmedName(rootUri: Uri, attempt: FolderAttempt): String {
+        val listing = try {
+            listRoot(rootUri)
+        } catch (_: ArchiveException) {
+            throw FolderUnconfirmedException(R.string.cause_folder_unconfirmed, attempt)
+        }
+        return attempt.findFolder(listing)
+            ?: throw FolderUnconfirmedException(R.string.cause_folder_not_created, attempt)
+    }
+
+    private fun FolderAttempt.findFolder(listing: Listing<ListedEntry>): String? =
+        listing.entries.find { it.isDirectory && hasCreated(it.name) }?.name
 
     override suspend fun updateFolderColor(
         rootUri: Uri,

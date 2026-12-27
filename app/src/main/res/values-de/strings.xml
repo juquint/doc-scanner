@@ -184,7 +184,8 @@
     <string name="document_count_one">%1$s Dokument</string>
     <string name="document_count_other">%1$s Dokumente</string>
     <string name="new_folder">Neuer Ordner</string>
-    <string name="create_folder">Ordner erstellen</string>
+    <string name="folder_name">Name des Ordners</string>
+    <string name="create">Erstellen</string>
     <string name="folder_options">Weitere Optionen für den Ordner %1$s</string>
     <string name="change_color">Farbe ändern</string>
     <string name="folder_color">Ordnerfarbe</string>
@@ -239,6 +240,8 @@
     <string name="cause_folder_name_empty">Der Ordnername darf nicht leer sein</string>
     <string name="cause_folder_name_slash">Der Ordnername darf weder / noch \\ enthalten</string>
     <string name="cause_folder_name_is_document">Es gibt bereits ein Dokument mit diesem Namen</string>
+    <string name="cause_folder_exists">Es gibt bereits einen Ordner „%1$s“</string>
+    <string name="cause_folder_unconfirmed">Die Verbindung wurde unterbrochen. Ob der Ordner erstellt wurde, ist nicht sicher. Versuche es noch einmal</string>
     <string name="cause_folder_not_created">Der Speicheranbieter konnte den Ordner nicht erstellen</string>
     <string name="cause_folder_gone">Den Ordner „%1$s“ gibt es nicht mehr</string>
     <string name="cause_not_a_folder">„%1$s“ ist kein Ordner</string>
