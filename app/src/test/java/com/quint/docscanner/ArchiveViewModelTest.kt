@@ -2,6 +2,7 @@ package com.quint.docscanner
 
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.lifecycle.SavedStateHandle
 import com.quint.docscanner.data.ArchiveDataSource
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveException
@@ -13,6 +14,7 @@ import com.quint.docscanner.data.FolderExistsException
 import com.quint.docscanner.data.FolderAttempt
 import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.data.ReadingProgress
+import com.quint.docscanner.data.ScanAfterRestart
 import com.quint.docscanner.data.UnreadableDocument
 import com.quint.docscanner.data.LearnedSenders
 import com.quint.docscanner.data.Listing
@@ -158,6 +160,22 @@ class ArchiveViewModelTest {
         assertFalse(viewModel.uiState.isRecognizing)
         assertEquals(LocalDate.of(2026, 8, 20), viewModel.uiState.recognizedDocument.date)
     }
+
+    /** Android has ended the app while the scanner was open, and then the settings cannot be read. */
+    @Test
+    fun `a scan that returns before any archive is known waits for one`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.folders = listOf(insurance)
+            val viewModel = viewModel()
+            viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.scanToName)
+
+            repository.root.value = rootUri
+            advanceUntilIdle()
+            assertSame(scanUri, viewModel.uiState.scanToName)
+            assertEquals(insurance, viewModel.uiState.scanFolder)
+        }
 
     @Test
     fun `kind and sender of an earlier scan never reach a later one`() =
@@ -1881,6 +1899,7 @@ class ArchiveViewModelTest {
         ),
         learnedSenders = learnedSenders,
         textSearch = textSearch,
+        savedState = SavedStateHandle(),
         currentTime = { LocalDateTime.of(2026, 8, 30, 12, 34, 56) }
     )
 
@@ -1945,6 +1964,8 @@ class ArchiveViewModelTest {
         override suspend fun rootName(rootUri: Uri) = "My archive"
 
         override suspend fun lastScanFolder(rootUri: Uri) = lastScanFolders[rootUri]
+
+        override suspend fun scanAfterRestart(sourceUri: Uri) = ScanAfterRestart.UNSAVED
 
         override suspend fun listFolders(rootUri: Uri): Listing<ArchiveFolder> {
             if (archiveUnreadable) throw ArchiveException(R.string.cause_archive_not_read)

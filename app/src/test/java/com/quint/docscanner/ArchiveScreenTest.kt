@@ -104,6 +104,7 @@ class ArchiveScreenTest {
     fun pendingScan_showsSuggestedNameAndSubmitsEditedName() {
         var submittedName: String? = null
         val state = populatedState().copy(
+            hasLoadedArchive = true,
             pendingScanUri = Uri.parse("content://scanner/new-document"),
             scannedAt = scanTime
         )
@@ -608,6 +609,7 @@ class ArchiveScreenTest {
     }
 
     private fun scan(name: String, recognized: RecognizedDocument = RecognizedDocument()) = populatedState().copy(
+        hasLoadedArchive = true,
         pendingScanUri = Uri.parse("content://scanner/$name"),
         scannedAt = scanTime,
         recognizedDocument = recognized
@@ -792,6 +794,7 @@ class ArchiveScreenTest {
         val dialog = ScanDialog(
             populatedState().copy(
                 documents = documents.toList(),
+                hasLoadedArchive = true,
                 pendingScanUri = Uri.parse("content://scanner/new-document"),
                 scannedAt = scanTime,
                 isRecognizing = true
@@ -815,6 +818,7 @@ class ArchiveScreenTest {
     @Test
     fun blankDocumentName_disablesSave() {
         val state = populatedState().copy(
+            hasLoadedArchive = true,
             pendingScanUri = Uri.parse("content://scanner/new-document"),
             scannedAt = scanTime
         )

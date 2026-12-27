@@ -3,6 +3,16 @@ package com.quint.docscanner.data
 import android.net.Uri
 import kotlinx.coroutines.flow.Flow
 
+enum class ScanAfterRestart {
+    UNSAVED,
+
+    /** Saving it was still going on when the user left the app. */
+    SAVED,
+
+    /** Its file cannot be read any more, for example because Android has cleared the cache. */
+    GONE
+}
+
 interface ArchiveDataSource {
     val archiveRootUri: Flow<Uri?>
 
@@ -26,6 +36,9 @@ interface ArchiveDataSource {
 
     /** The name of the folder that [savePdf] last saved to in this archive. It may be gone since. Never fails. */
     suspend fun lastScanFolder(rootUri: Uri): String?
+
+    /** What has become of a scan that was not saved yet when Android ended the app. Never fails. */
+    suspend fun scanAfterRestart(sourceUri: Uri): ScanAfterRestart
     suspend fun listDocuments(rootUri: Uri, folder: ArchiveFolder): Listing<ArchiveDocument>
     suspend fun savePdf(
         sourceUri: Uri,
