@@ -9,5 +9,5 @@ Acceptance checks have to run the same way in cloud and local sessions, and clou
 
 ## Consequences
 
-- The storage behind the archive, the folder picker and the scanner result are stand-ins, so a pass shows that our code is right, not that Android plays along.
+- The storage behind the archive, the folder picker, the scanner result, and drawing and recognising the pages of a PDF are stand-ins, so a pass shows that our code is right, not that Android plays along.
 - Issues touching those parts cannot be fully accepted in a cloud session.

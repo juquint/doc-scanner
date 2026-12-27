@@ -38,6 +38,18 @@ _Avoid_: Default name, generated title
 The text the app has read from the pages of a document, used to search it. It can contain recognition errors and is never shown as a whole.
 _Avoid_: Content, full text, OCR result
 
+**Unread document**:
+A document whose **Document text** is missing, incomplete or older than its PDF, so that the search can miss it. The app reads it later by itself.
+_Avoid_: Waiting document, pending document, unindexed document
+
+**Unreadable document**:
+A document whose PDF itself cannot be read, because of a password or damage, until the file changes. The search finds it only by its name and details, and it does not count as an **Unread document**.
+_Avoid_: Failed document, broken document, locked document
+
+**Passage**:
+The short piece of the **Document text** around a match, which the search shows with its page.
+_Avoid_: Snippet, excerpt, hit
+
 ### Backing up
 
 **Backup**:
