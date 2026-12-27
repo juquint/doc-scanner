@@ -70,13 +70,8 @@ fun findInTexts(
     filter: DocumentSearchFilter,
     texts: Map<Long, DocumentText>,
     zoneId: ZoneId = ZoneId.systemDefault()
-): List<TextMatch> {
-    val words = SearchWord.wordsOf(filter.query)
-    return documents.filter { it.metadataId in texts && it.passes(filter, zoneId) }
-        .sortedBy(filter.sortOrder)
-        .mapNotNull { document ->
-            texts[document.metadataId]?.find(document.wordsMissing(words))?.let { TextMatch(document, it) }
-        }
+): List<TextMatch> = matchesWithText(documents, filter, zoneId) { document, words ->
+    texts[document.metadataId]?.find(document.wordsMissing(words))
 }
 
 /**
@@ -90,15 +85,25 @@ fun matchesStillIn(
     matches: List<TextMatch>,
     zoneId: ZoneId = ZoneId.systemDefault()
 ): List<TextMatch> {
-    val words = SearchWord.wordsOf(filter.query)
     val matchesById = matches.filter { it.document.metadataId != null }.associateBy { it.document.metadataId }
-    return documents.filter { it.metadataId in matchesById && it.passes(filter, zoneId) }
+    return matchesWithText(documents, filter, zoneId) { document, words ->
+        matchesById[document.metadataId]
+            ?.takeIf { it.document.wordsMissing(words) == document.wordsMissing(words) }
+            ?.passage
+    }
+}
+
+/** The documents for which [passageIn] finds the words of the search, in the order of [filter]. */
+private fun matchesWithText(
+    documents: List<ArchiveDocument>,
+    filter: DocumentSearchFilter,
+    zoneId: ZoneId,
+    passageIn: (ArchiveDocument, List<SearchWord>) -> Passage?
+): List<TextMatch> {
+    val words = SearchWord.wordsOf(filter.query)
+    return documents.filter { it.passes(filter, zoneId) }
         .sortedBy(filter.sortOrder)
-        .mapNotNull { document ->
-            matchesById[document.metadataId]
-                ?.takeIf { it.document.wordsMissing(words) == document.wordsMissing(words) }
-                ?.copy(document = document)
-        }
+        .mapNotNull { document -> passageIn(document, words)?.let { TextMatch(document, it) } }
 }
 
 /** Whether all filters let the document through, whatever the search says. */

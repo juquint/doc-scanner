@@ -80,7 +80,7 @@ class DocumentReader(
     private suspend fun readAll(isOnFreeNetwork: Boolean, endsAt: Long): ReadingResult {
         // With its address, because a document that is renamed meanwhile deserves another try.
         val tried = mutableSetOf<Pair<Long, String>>()
-        var failedCopies = 0
+        var copyFailuresInARow = 0
         var hasRead = false
         while (true) {
             // Asked anew each time: the user may have saved a scan or chosen another archive.
@@ -105,7 +105,7 @@ class DocumentReader(
             val next = when {
                 // Another one each time, or a few bad ones could keep all others waiting.
                 isPaused -> candidates.minByOrNull { it.triedAt ?: 0 }
-                failedCopies > 0 -> candidates.minByOrNull { it.failedCopies }
+                copyFailuresInARow > 0 -> candidates.minByOrNull { it.failedCopies }
                 else -> candidates.firstOrNull()
             }
             if (next == null) {
@@ -116,22 +116,22 @@ class DocumentReader(
             when (read(next, endsAt)) {
                 Ending.SETTLED -> {
                     hasRead = true
-                    failedCopies = 0
+                    copyFailuresInARow = 0
                     continue
                 }
                 Ending.OUT_OF_TIME -> return ReadingResult.OutOfTime
                 Ending.FAILED -> Unit
-                Ending.NOT_COPIED -> failedCopies++
+                Ending.NOT_COPIED -> copyFailuresInARow++
             }
             // Without the archive, each of thousands of documents would have to time out.
             val isArchiveGone = !isReachable(archiveUri)
             // Or it was not found under its address because the app has renamed it.
             val hasMoved = texts.inReading(next.documentId)?.documentUri != next.documentUri
-            if (isArchiveGone || hasMoved) texts.takeBackTry(next.documentId)
+            if (isArchiveGone || hasMoved) texts.endTryUncounted(next.documentId)
             else texts.noteFailure(next.documentId, currentTimeMillis())
             if (isArchiveGone) return ReadingResult.Failed(hasRead)
             // The connection is too bad, though it answers. Copying takes most of the time and data.
-            if (failedCopies >= FAILURES_IN_A_ROW) return ReadingResult.Failed(hasRead)
+            if (copyFailuresInARow >= FAILURES_IN_A_ROW) return ReadingResult.Failed(hasRead)
         }
     }
 
@@ -166,13 +166,13 @@ class DocumentReader(
         lastProgressAt = currentTimeMillis()
         try {
             if (!texts.beginTry(id, lastProgressAt) || readPages(document, endsAt)) return Ending.SETTLED
-            texts.takeBackTry(id)
+            texts.endTryUncounted(id)
             return Ending.OUT_OF_TIME
         } catch (error: CancellationException) {
             // The connection, the battery or the user has stopped it, unless it got nowhere for too long.
             val now = currentTimeMillis()
             val gotNowhere = wasOutOfTime() && now - lastProgressAt >= PATIENCE_MILLIS
-            withContext(NonCancellable) { if (gotNowhere) texts.noteFailure(id, now) else texts.takeBackTry(id) }
+            withContext(NonCancellable) { if (gotNowhere) texts.noteFailure(id, now) else texts.endTryUncounted(id) }
             throw error
         } catch (error: UnreadablePdfException) {
             Log.w(TAG, "A PDF cannot be read: ${error.cause?.javaClass?.simpleName}")

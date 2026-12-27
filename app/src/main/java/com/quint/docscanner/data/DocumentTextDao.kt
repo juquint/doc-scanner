@@ -67,7 +67,7 @@ abstract class DocumentTextDao {
 
     /** The try ended for a reason outside the document, and does not count. */
     @Query("UPDATE document_reading SET begunAt = NULL WHERE documentId = :documentId")
-    abstract suspend fun takeBackTry(documentId: Long)
+    abstract suspend fun endTryUncounted(documentId: Long)
 
     @Transaction
     open suspend fun noteFailure(documentId: Long, now: Long) {
@@ -101,8 +101,9 @@ abstract class DocumentTextDao {
     }
 
     /**
-     * When the PDFs were tried that were opened but not read, since the last one that was read. If
-     * these are several different ones, the reason is probably none of them.
+     * When the PDFs were last tried whose latest try failed after they were opened, since the last one
+     * that was read. If these are several different ones, the reason is probably none of them. A PDF
+     * that was rejected as unreadable is not one of them, nor is one that could not be copied last.
      */
     @Query(
         "SELECT triedAt FROM document_reading " +
