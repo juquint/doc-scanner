@@ -30,7 +30,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Description
@@ -121,6 +120,7 @@ import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.MlKitPageTextReader
 import com.quint.docscanner.recognition.kindShownIn
 import com.quint.docscanner.ui.theme.DocScannerTheme
+import com.quint.docscanner.ui.theme.DocumentSymbol
 import com.quint.docscanner.ui.theme.FolderSymbol
 import com.quint.docscanner.ui.theme.floatingButtonColor
 import com.quint.docscanner.ui.theme.folderAccentColor
@@ -620,7 +620,9 @@ private fun DocumentsContent(
     val visibleDocuments = remember(state.documents, filter) { filterAndSortDocuments(state.documents, filter) }
     // From the same documents and filter, so that no document is in both.
     val foundInText = state.documentsFoundInText
-    var openFilter by rememberSaveable { mutableStateOf<OpenFilter?>(null) }
+    val folderColors = remember(state.folders) { state.folders.associate { it.name to it.color } }
+    var filterSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var openFilter by rememberSaveable { mutableStateOf<DocumentFilterField?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -648,10 +650,13 @@ private fun DocumentsContent(
                 placeholder = { Text(stringResource(R.string.search_placeholder)) },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = {
-                    if (filter.query.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Default.Clear, stringResource(R.string.search_clear))
+                    Row {
+                        if (filter.query.isNotEmpty()) {
+                            IconButton(onClick = { onQueryChange("") }) {
+                                Icon(Icons.Default.Clear, stringResource(R.string.search_clear))
+                            }
                         }
+                        FilterButton(filter.activeFilters, onClick = { filterSheetOpen = true })
                     }
                 },
                 singleLine = true,
@@ -698,78 +703,30 @@ private fun DocumentsContent(
                 }
             }
         }
-        item {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = filter.dateFilter != null,
-                    onClick = { openFilter = OpenFilter.DATE },
-                    leadingIcon = { Icon(Icons.Default.CalendarMonth, null) },
-                    label = { Text(filter.dateFilter?.displayLabel() ?: stringResource(R.string.filter_date)) }
-                )
-                DetailFilterChip(
-                    filter.kinds, kinds, R.string.kind, R.string.without_kind,
-                    onClick = { openFilter = OpenFilter.KIND }
-                )
-                DetailFilterChip(
-                    filter.senders, state.senderSelection, R.string.sender, R.string.without_sender,
-                    onClick = { openFilter = OpenFilter.SENDER }
-                )
-            }
-            // Below the row, where it is in view however long the chips are.
-            if (filter.hasActiveChip) ResetFiltersButton(onResetFilters)
-        }
-        item {
-            var sortMenuExpanded by remember { mutableStateOf(false) }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    filter.folderName ?: stringResource(R.string.documents),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(top = 4.dp)
-                )
-                Box {
-                    TextButton(onClick = { sortMenuExpanded = true }) {
-                        Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null)
-                        Text(stringResource(filter.sortOrder.label), modifier = Modifier.padding(start = 6.dp))
-                    }
-                    DropdownMenu(
-                        expanded = sortMenuExpanded,
-                        onDismissRequest = { sortMenuExpanded = false }
-                    ) {
-                        DocumentSortOrder.entries.forEach { order ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        stringResource(order.label),
-                                        fontWeight = if (order == filter.sortOrder) {
-                                            FontWeight.SemiBold
-                                        } else {
-                                            FontWeight.Normal
-                                        }
-                                    )
-                                },
-                                onClick = {
-                                    onSortOrderChange(order)
-                                    sortMenuExpanded = false
-                                }
-                            )
+        if (filter.activeFilters > 0) {
+            item {
+                ActiveFilters(
+                    filter,
+                    kinds,
+                    state.senderSelection,
+                    onOpenFilter = { openFilter = it },
+                    onRemoveFilter = {
+                        when (it) {
+                            DocumentFilterField.DATE -> onDateFilterChange(null)
+                            DocumentFilterField.KIND -> onKindFilterChange(DetailFilter())
+                            DocumentFilterField.SENDER -> onSenderFilterChange(DetailFilter())
                         }
-                    }
-                }
+                    },
+                    onReset = onResetFilters
+                )
             }
         }
         val documentCards = { documents: List<Pair<ArchiveDocument, Passage?>> ->
             items(documents, key = { (document) -> document.uri.toString() }) { (document, passage) ->
                 DocumentCard(
                     document,
+                    // Every document comes from a listed folder.
+                    folderColors[document.folderName] ?: FolderColor.BLUE,
                     passage,
                     onOpenDocument,
                     onBeginRename,
@@ -794,7 +751,7 @@ private fun DocumentsContent(
         // Nothing yet while the texts are being searched.
         if (visibleDocuments.isEmpty() && foundInText?.isEmpty() == true) {
             item {
-                val isNarrowed = filter.query.isNotBlank() || filter.hasActiveChip
+                val isNarrowed = filter.query.isNotBlank() || filter.activeFilters > 0
                 Column(modifier = Modifier.padding(vertical = 32.dp)) {
                     Text(
                         stringResource(if (isNarrowed) R.string.no_matches else R.string.no_documents),
@@ -811,9 +768,20 @@ private fun DocumentsContent(
         }
     }
 
+    // Before the choice of a filter, which is in front of it.
+    if (filterSheetOpen) {
+        FilterSheet(
+            filter,
+            kinds,
+            state.senderSelection,
+            onOpenFilter = { openFilter = it },
+            onSortOrderChange = onSortOrderChange,
+            onDismiss = { filterSheetOpen = false }
+        )
+    }
     val close = { openFilter = null }
     when (openFilter) {
-        OpenFilter.DATE -> DateFilterDialog(
+        DocumentFilterField.DATE -> DateFilterDialog(
             currentFilter = filter.dateFilter,
             onApply = {
                 onDateFilterChange(it)
@@ -821,7 +789,7 @@ private fun DocumentsContent(
             },
             onDismiss = close
         )
-        OpenFilter.KIND -> DetailFilterDialog(
+        DocumentFilterField.KIND -> DetailFilterDialog(
             title = R.string.kind_filter_title,
             without = R.string.without_kind,
             current = filter.kinds,
@@ -832,7 +800,7 @@ private fun DocumentsContent(
             },
             onDismiss = close
         )
-        OpenFilter.SENDER -> DetailFilterDialog(
+        DocumentFilterField.SENDER -> DetailFilterDialog(
             title = R.string.sender_filter_title,
             without = R.string.without_sender,
             current = filter.senders,
@@ -846,13 +814,6 @@ private fun DocumentsContent(
         )
         null -> Unit
     }
-}
-
-private enum class OpenFilter { DATE, KIND, SENDER }
-
-@Composable
-private fun ResetFiltersButton(onClick: () -> Unit) {
-    TextButton(onClick = onClick) { Text(stringResource(R.string.filters_reset)) }
 }
 
 private enum class DateFilterMode { MONTH, CUSTOM_RANGE }
@@ -1012,23 +973,9 @@ private fun DateFilterDialog(
 }
 
 @Composable
-private fun DocumentDateFilter.displayLabel(): String {
-    val dates = dateFormats()
-    val period = if (from.dayOfMonth == 1 && untilExclusive == from.plusMonths(1)) {
-        dates.format(YearMonth.from(from))
-    } else {
-        stringResource(
-            R.string.date_range,
-            dates.format(from),
-            dates.format(untilExclusive.minusDays(1))
-        )
-    }
-    return stringResource(R.string.filter_label, stringResource(field.label), period)
-}
-
-@Composable
 private fun DocumentCard(
     document: ArchiveDocument,
+    folderColor: FolderColor,
     /** Where the search found the document, if only its text shows why. */
     passage: Passage?,
     onOpenDocument: (ArchiveDocument) -> Unit,
@@ -1048,12 +995,7 @@ private fun DocumentCard(
             modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                Icons.Default.Description,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(end = 14.dp)
-            )
+            DocumentSymbol(folderColor, Modifier.padding(end = 14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     document.name.removeSuffix(".pdf"),
@@ -1074,9 +1016,8 @@ private fun DocumentCard(
                 Text(
                     listOfNotNull(
                         document.folderName,
-                        document.documentDate?.let {
-                            stringResource(R.string.document_date_line, dates.format(it))
-                        } ?: document.lastModified.takeIf { it > 0L }?.let {
+                        document.documentDate?.let { dates.format(it) }
+                            ?: document.lastModified.takeIf { it > 0L }?.let {
                             stringResource(R.string.file_date_line, dates.format(it))
                         }
                     )

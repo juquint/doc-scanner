@@ -95,6 +95,7 @@ class KindLanguageWalkthroughTest {
         assertShown("Medical letter", times = 1)
         app.screenshot("kind-en-list")
 
+        app.openFilterSheet()
         click(R.string.kind)
         app.screenshot("kind-en-filter")
         option("Invoice", "2").performClick()
@@ -102,6 +103,7 @@ class KindLanguageWalkthroughTest {
         option("Rechnung", "2").assertIsOn()
         app.screenshot("kind-de-filter")
         click(R.string.apply)
+        app.closeFilterSheet()
         app.compose.onNodeWithText("Car policy").assertExists()
         app.compose.onNodeWithText("Home contents").assertExists()
         app.compose.onNodeWithText("Vaccination record").assertDoesNotExist()

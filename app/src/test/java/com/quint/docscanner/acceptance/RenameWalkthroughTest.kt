@@ -1,7 +1,6 @@
 package com.quint.docscanner.acceptance
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -437,7 +436,7 @@ class RenameWalkthroughTest {
     }
 
     private fun enterSender(document: String, sender: String) {
-        app.compose.onNodeWithContentDescription("More options for $document.pdf").performClick()
+        app.openDocumentMenu(document)
         app.compose.onNodeWithText("Edit details").performClick()
         app.compose.onNode(field("Sender")).performTextReplacement(sender)
         app.compose.onNodeWithText("Save").performClick()

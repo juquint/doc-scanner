@@ -45,8 +45,8 @@ data class DocumentSearchFilter(
     val kinds: DetailFilter = DetailFilter(),
     val senders: DetailFilter = DetailFilter()
 ) {
-    /** Whether a filter is active that the row of chips below the folders shows. */
-    val hasActiveChip: Boolean get() = dateFilter != null || kinds.isActive || senders.isActive
+    /** How many filters are active, apart from the folder. Each of them is a chip below the folders. */
+    val activeFilters: Int get() = listOf(dateFilter != null, kinds.isActive, senders.isActive).count { it }
 
     /** Without the search and all filters, but in the same order. */
     fun reset() = DocumentSearchFilter(sortOrder = sortOrder)

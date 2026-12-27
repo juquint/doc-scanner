@@ -122,6 +122,11 @@
     <string name="filter_all">All</string>
     <string name="filter_date">Date</string>
     <string name="filter_clear">Clear selection</string>
+    <string name="filter_and_sort">Filter and sort</string>
+    <!-- For screen readers. The number comes last, so that one text fits every number. -->
+    <string name="filter_and_sort_active">Filter and sort, active filters: %1$s</string>
+    <string name="filter_remove">Remove filter \'%1$s\'</string>
+    <string name="sort_order">Sort order</string>
     <string name="filters_reset">Reset filters</string>
     <string name="filter_label">%1$s: %2$s</string>
     <string name="date_range">%1$s–%2$s</string>
@@ -167,7 +172,6 @@
     <string name="date_range_invalid">The end date must not be before the start date.</string>
 
     <!-- Documents -->
-    <string name="document_date_line">Document: %1$s</string>
     <string name="file_date_line">File: %1$s</string>
     <string name="document_options">More options for %1$s</string>
     <string name="open">Open</string>
