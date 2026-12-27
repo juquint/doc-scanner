@@ -1053,10 +1053,13 @@ class ArchiveScreenTest {
             DocScannerTheme { TestArchiveScreen(state = ArchiveUiState(isLoading = false)) }
         }
         composeRule.onNodeWithContentDescription("Settings").performClick()
-        composeRule.onNode(option("System", R.string.language)).assertIsSelected()
-        composeRule.onNodeWithText("Deutsch").performClick()
-        composeRule.onNodeWithText("Deutsch").assertIsSelected()
-        composeRule.onNodeWithText("English").assertIsNotSelected()
+        composeRule.onNodeWithText("Language").performClick()
+        composeRule.onNode(option("System")).assertIsSelected()
+        composeRule.onNode(option("Deutsch")).performClick()
+        composeRule.onNodeWithText("Language").assertTextEquals("Language", "Deutsch").performClick()
+        composeRule.onNode(option("Deutsch")).assertIsSelected()
+        composeRule.onNode(option("English")).assertIsNotSelected()
+        composeRule.onNodeWithText("Cancel").performClick()
 
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.onNodeWithText("Set up your archive").assertIsDisplayed()
@@ -1297,6 +1300,8 @@ private fun TestArchiveScreen(
         onLanguageChange = { language = it },
         appearance = Appearance.SYSTEM,
         onAppearanceChange = {},
+        colorTheme = ColorTheme.PAPER,
+        onColorThemeChange = {},
         onDeleteLearnedSender = {},
         installedVersion = "1.0.0",
         isUpdateUnseen = isUpdateUnseen,

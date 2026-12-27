@@ -6,6 +6,8 @@
     <string name="my_documents">Meine Dokumente</string>
     <string name="archive">Archiv</string>
     <string name="change_archive_location">Speicherort des Archivs ändern</string>
+    <string name="archive_loading">Wird geladen…</string>
+    <string name="archive_unnamed">Name unbekannt</string>
     <string name="documents">Dokumente</string>
     <string name="folders">Ordner</string>
     <string name="scan">Scannen</string>
@@ -34,6 +36,10 @@
     <string name="appearance_light">Hell</string>
     <string name="appearance_dark">Dunkel</string>
     <string name="follow_system">System</string>
+    <string name="color_theme">Farben</string>
+    <string name="color_theme_paper">Papier und Tinte</string>
+    <string name="color_theme_plum">Pflaume</string>
+    <string name="color_theme_phone">Wie das Handy</string>
     <string name="reading">Suche im Text</string>
     <string name="reading_empty">Noch keine Dokumente</string>
     <string name="reading_progress_one">%1$s von %2$s Dokument gelesen</string>

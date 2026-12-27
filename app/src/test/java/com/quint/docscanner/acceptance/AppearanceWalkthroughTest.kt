@@ -29,16 +29,19 @@ class AppearanceWalkthroughTest {
     fun choosingDark_appliesAtOnceAndIsKept() {
         app.openSampleArchive()
         clickIcon(R.string.settings)
-        app.compose.onNode(option("System", R.string.appearance)).assertIsSelected()
+        app.assertSetting(R.string.appearance, "System")
         assertLight()
         app.screenshot("light-settings")
 
-        app.compose.onNodeWithText("Dark").performClick()
+        app.openSetting(R.string.appearance)
+        app.compose.onNode(option("System")).assertIsSelected()
+        app.screenshot("light-appearance-options")
+        app.compose.onNode(option("Dark")).performClick()
         app.deliverAppearanceChange()
 
         // The settings stay open. The new activity has only what was stored to go by.
-        app.compose.onNodeWithText("Appearance").assertIsDisplayed()
-        app.compose.onNodeWithText("Dark").assertIsSelected()
+        app.compose.onNodeWithText("Settings").assertIsDisplayed()
+        app.assertSetting(R.string.appearance, "Dark")
         assertDark()
         app.screenshot("dark-settings")
 
@@ -48,7 +51,7 @@ class AppearanceWalkthroughTest {
         app.screenshot("dark-folders")
 
         clickIcon(R.string.settings)
-        app.compose.onNode(option("System", R.string.appearance)).performClick()
+        app.chooseSetting(R.string.appearance, "System")
         app.deliverAppearanceChange()
         assertLight()
     }
@@ -59,13 +62,12 @@ class AppearanceWalkthroughTest {
         app.waitForText("Richte dein Archiv ein")
         assertDark()
         clickIcon(R.string.settings)
-        app.compose.onNodeWithText("Darstellung").assertIsDisplayed()
-        app.compose.onNodeWithText("Dunkel").assertIsDisplayed()
+        app.assertSetting(R.string.appearance, "System")
         app.screenshot("de-dark-settings")
 
-        app.compose.onNodeWithText("Hell").performClick()
+        app.chooseSetting(R.string.appearance, "Hell")
         app.deliverAppearanceChange(phoneIsDark = true)
-        app.compose.onNodeWithText("Hell").assertIsSelected()
+        app.assertSetting(R.string.appearance, "Hell")
         assertLight()
         app.screenshot("de-light-settings")
     }
@@ -74,14 +76,14 @@ class AppearanceWalkthroughTest {
     fun onANewPhone_theTransferredChoiceIsHandedToAndroid() {
         app.waitForText("Set up your archive")
         clickIcon(R.string.settings)
-        app.compose.onNodeWithText("Dark").performClick()
+        app.chooseSetting(R.string.appearance, "Dark")
         // The transfer brings the app's data, but not what Android stored about the app.
         app.compose.activity.getSystemService(UiModeManager::class.java)
             .setApplicationNightMode(UiModeManager.MODE_NIGHT_AUTO)
         app.compose.activityRule.scenario.recreate()
 
         app.deliverAppearanceChange()
-        app.compose.onNodeWithText("Dark").assertIsSelected()
+        app.assertSetting(R.string.appearance, "Dark")
         assertDark()
     }
 

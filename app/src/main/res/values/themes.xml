@@ -1,5 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.DocScanner" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- The backgrounds of the colour themes, as in ColorSchemes.kt. -->
+    <color name="background_paper">#FBF7EF</color>
+    <color name="background_plum">#FCF8FA</color>
+    <!-- Android 13 has no colour of its own for the background. This one comes closest. -->
+    <color name="background_phone">@android:color/system_neutral2_10</color>
+
+    <style name="Base.Theme.DocScanner" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!-- Paper and ink. In the manifest too, so the app starts with it until another one is chosen. -->
+    <style name="Theme.DocScanner" parent="Base.Theme.DocScanner">
+        <item name="android:windowBackground">@color/background_paper</item>
+        <item name="android:windowSplashScreenBackground">@color/background_paper</item>
+    </style>
+
+    <style name="Theme.DocScanner.Plum">
+        <item name="android:windowBackground">@color/background_plum</item>
+        <item name="android:windowSplashScreenBackground">@color/background_plum</item>
+    </style>
+
+    <style name="Theme.DocScanner.Phone">
+        <item name="android:windowBackground">@color/background_phone</item>
+        <item name="android:windowSplashScreenBackground">@color/background_phone</item>
+    </style>
 </resources>

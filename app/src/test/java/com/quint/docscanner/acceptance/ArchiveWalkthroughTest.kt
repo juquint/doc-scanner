@@ -91,7 +91,7 @@ class ArchiveWalkthroughTest {
 
         app.archive.deleteDuplicate("Medical")
         app.archive.makeReadable()
-        app.pickSampleArchive(R.string.change_archive_location)
+        app.chooseOtherLocation()
         app.waitForText("Medical")
         assertEquals(FolderColor.GREEN, app.folderColor("Medical"))
     }
@@ -129,7 +129,7 @@ class ArchiveWalkthroughTest {
     fun searchingWhileTheArchiveLoads_keepsTheSearch() {
         app.openSampleArchive()
         app.archive.makeSlow()
-        app.pickSampleArchive(R.string.change_archive_location)
+        app.chooseOtherLocation()
         app.waitForSlowListing()
         app.compose.onNodeWithText("Search documents").performTextInput("r")
         app.compose.onAllNodes(hasText("Taxes") and hasClickAction()).onFirst().performScrollTo().performClick()
