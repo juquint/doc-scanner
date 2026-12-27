@@ -841,16 +841,85 @@ class ArchiveViewModelTest {
         }
 
     @Test
-    fun `the search works without the texts if they cannot be read`() = runTest(mainDispatcherRule.dispatcher) {
-        textResults["cable"] = flow { throw IOException("cable in a private letter") }
-        val viewModel = viewModelWithDocument()
+    fun `a reload keeps the matches in the text to which it makes no difference`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val uris = List(5) { mock(Uri::class.java) }
+            fun document(id: Int, name: String, sender: String? = "Muster") = ArchiveDocument(
+                name, uris[id], lastModified = 10L - id, folderName = "Insurance", metadataId = id.toLong(), sender = sender
+            )
+            val results = Channel<List<ArchiveDocument>>()
+            textResults["cable muster"] = flow { emit(results.receive()) }
+            val viewModel = viewModelWithDocument()
+            suspend fun reload(vararg documents: ArchiveDocument) {
+                repository.documents["Insurance"] = documents.toList()
+                viewModel.reloadQuietly()
+                advanceUntilIdle()
+            }
+            val before = listOf(document(0, "A.pdf"), document(1, "B.pdf"), document(2, "C.pdf"), document(3, "D.pdf"))
+            reload(*before.toTypedArray())
+            viewModel.updateSearchQuery("cable muster")
+            results.send(before)
+            advanceUntilIdle()
+            assertEquals(before, viewModel.foundInText)
 
-        viewModel.updateSearchQuery("cable")
-        advanceUntilIdle()
+            // One is renamed, one is deleted, one is found by its name now, one needs its text for another
+            // word too, and one is new.
+            val renamed = document(0, "Renamed.pdf")
+            val named = document(2, "Cable.pdf")
+            val needsMore = document(3, "D.pdf", sender = null)
+            val new = document(4, "New.pdf")
+            reload(renamed, named, needsMore, new)
+            assertEquals(listOf(renamed), viewModel.foundInText)
+            results.send(listOf(renamed, needsMore, new))
+            advanceUntilIdle()
+            assertEquals(listOf(renamed, needsMore, new), viewModel.foundInText)
 
-        assertEquals(emptyList<ArchiveDocument>(), viewModel.foundInText)
-        assertTrue(ShadowLog.getLogs().none { "private letter" in "${it.msg} ${it.throwable}" })
-    }
+            // Whether there are others is not known yet.
+            reload(named)
+            assertNull(viewModel.foundInText)
+        }
+
+    @Test
+    fun `the search works without the texts if they cannot be read, and does not say that they lack a match`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            textResults["cable"] = flow { throw IOException("cable in a private letter") }
+            val viewModel = viewModelWithDocument()
+
+            viewModel.updateSearchQuery("cable")
+            advanceUntilIdle()
+
+            assertNull(viewModel.foundInText)
+            assertTrue(ShadowLog.getLogs().none { "private letter" in "${it.msg} ${it.throwable}" })
+        }
+
+    @Test
+    fun `after a passing failure, the texts and the numbers come by themselves`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            var failures = 0
+            fun failTwice() {
+                if (failures++ < 2) throw IOException()
+            }
+            val viewModel = viewModelWithDocument()
+            val policy = viewModel.uiState.documents
+            textResults["cable"] = flow {
+                failTwice()
+                emit(policy)
+            }
+            viewModel.updateSearchQuery("cable")
+            advanceUntilIdle()
+            assertEquals(policy, viewModel.foundInText)
+
+            failures = 0
+            repository.progressOf = {
+                flow {
+                    failTwice()
+                    emit(ReadingProgress(read = 1, unread = 3))
+                }
+            }
+            repository.root.value = mock(Uri::class.java)
+            advanceUntilIdle()
+            assertEquals(3, viewModel.uiState.unreadInSearch)
+        }
 
     @Test
     fun `the search says how many documents are unread, until all are read`() =

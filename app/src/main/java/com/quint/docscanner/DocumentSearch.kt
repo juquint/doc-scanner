@@ -79,6 +79,28 @@ fun findInTexts(
         }
 }
 
+/**
+ * Those of [matches] that [findInTexts] would still find in [documents], which were listed again since.
+ * A document whose fields lack other words now is left out, because its text has to be searched for
+ * them. So is one that needs no text any more.
+ */
+fun matchesStillIn(
+    documents: List<ArchiveDocument>,
+    filter: DocumentSearchFilter,
+    matches: List<TextMatch>,
+    zoneId: ZoneId = ZoneId.systemDefault()
+): List<TextMatch> {
+    val words = SearchWord.wordsOf(filter.query)
+    val matchesById = matches.filter { it.document.metadataId != null }.associateBy { it.document.metadataId }
+    return documents.filter { it.metadataId in matchesById && it.passes(filter, zoneId) }
+        .sortedBy(filter.sortOrder)
+        .mapNotNull { document ->
+            matchesById[document.metadataId]
+                ?.takeIf { it.document.wordsMissing(words) == document.wordsMissing(words) }
+                ?.copy(document = document)
+        }
+}
+
 /** Whether all filters let the document through, whatever the search says. */
 private fun ArchiveDocument.passes(filter: DocumentSearchFilter, zoneId: ZoneId): Boolean =
     (filter.folderName == null || folderName == filter.folderName) &&

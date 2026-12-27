@@ -27,9 +27,12 @@ import com.quint.docscanner.recognition.RecognizedDocument
 import com.quint.docscanner.recognition.SenderMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -80,13 +83,22 @@ data class ArchiveUiState(
     val senderSelection: DetailSelection by lazy { DetailSelection.ofSenders(documents, learnedSenders) }
 
     /**
-     * The documents that the search finds only with their text. Null while they are being looked up:
-     * those of an earlier search, filter or list could be in the upper group now.
+     * The documents that the search finds only with their text. Null while they are being looked up: those
+     * of an earlier search or filter could be in the upper group now. If only the list of documents has
+     * changed, those stay to which that makes no difference, so that the user does not lose their place.
      */
-    val documentsFoundInText: List<TextMatch>?
-        get() = textSearchRequest.let { request ->
-            if (request == null) emptyList() else textMatches?.takeIf { it.request == request }?.matches
+    val documentsFoundInText: List<TextMatch>? by lazy {
+        val request = textSearchRequest
+        val found = textMatches
+        when {
+            request == null -> emptyList()
+            found == null -> null
+            found.request == request -> found.matches
+            found.request.copy(documents = request.documents) == request ->
+                matchesStillIn(request.documents, request.filter, found.matches).ifEmpty { null }
+            else -> null
         }
+    }
 
     /** What to look up in the texts, or null if nothing. */
     val textSearchRequest: TextSearchRequest?
@@ -450,11 +462,9 @@ class ArchiveViewModel(
 
     private suspend fun searchTexts(request: TextSearchRequest) {
         textSearch.find(request.rootUri, request.documents, request.filter)
-            .catch { error ->
-                // The matches by name are there. Only the type is logged, never what was read or searched for.
-                Log.w(TAG, "Could not search the texts: ${error.javaClass.simpleName}")
-                emit(emptyList())
-            }
+            .retrying("Could not search the texts")
+            // The matches by name are there. No match in the texts would be a claim that nobody has checked.
+            .catch { }
             .collect { uiState = uiState.copy(textMatches = TextMatches(request, it)) }
     }
 
@@ -464,11 +474,15 @@ class ArchiveViewModel(
             if (rootUri == uiState.rootUri) uiState = uiState.copy(readingProgress = progress)
         }
         repository.readingProgress(rootUri)
-            .catch { error ->
-                Log.w(TAG, "Could not read how far the reading is: ${error.javaClass.simpleName}")
-                show(null)
-            }
+            .retrying("Could not read how far the reading is")
+            .catch { show(null) }
             .collect { show(it) }
+    }
+
+    /** Tries again a few times, a little later each time. Only the type is logged, never what was read or searched for. */
+    private fun <T> Flow<T>.retrying(whatFailed: String): Flow<T> = retryWhen { error, attempt ->
+        Log.w(TAG, "$whatFailed: ${error.javaClass.simpleName}")
+        (attempt < MAX_RETRIES).also { if (it) delay(FIRST_RETRY_MILLIS shl attempt.toInt()) }
     }
 
     fun updateFolderFilter(folderName: String?) {
@@ -670,6 +684,8 @@ class ArchiveViewModel(
 
     private companion object {
         const val TAG = "ArchiveViewModel"
+        const val MAX_RETRIES = 4
+        const val FIRST_RETRY_MILLIS = 1_000L
         val FILE_NAME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss")
     }
 
