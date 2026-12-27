@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -110,18 +111,22 @@ fun FolderColorChoice(selected: FolderColor, onSelect: (FolderColor) -> Unit, en
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 colors.forEach { color ->
                     val label = stringResource(color.label)
+                    // The gap between ring and colour makes the ring stand out from every colour.
                     Box(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(folderAccentColor(color))
-                            .then(
-                                if (selected == color) {
-                                    Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                } else Modifier.border(1.dp, folderEdgeColor(color), CircleShape)
-                            )
                             .semantics { contentDescription = label }
                             .selectable(selected == color, enabled, Role.RadioButton) { onSelect(color) }
+                            .then(
+                                if (selected == color) {
+                                    Modifier
+                                        .border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                        .padding(7.dp)
+                                } else Modifier
+                            )
+                            .background(folderAccentColor(color), CircleShape)
+                            .border(1.dp, folderEdgeColor(color), CircleShape)
                     )
                 }
             }
