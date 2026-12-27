@@ -252,19 +252,19 @@ class ArchiveWalkthroughTest {
         app.waitForText("Recognizing name…")
         app.screenshot("recognizing-name")
         page.complete(invoice)
-        app.waitForText("2026-03-02 Rechnung Stadtwerke Musterstadt")
+        app.waitForText("2026-03-02 Invoice Stadtwerke Musterstadt")
         app.screenshot("suggested-name")
         app.compose.onNodeWithText("Save").performClick()
-        app.waitForText("Document saved as 2026-03-02 Rechnung Stadtwerke Musterstadt.pdf")
+        app.waitForText("Document saved as 2026-03-02 Invoice Stadtwerke Musterstadt.pdf")
         app.screenshot("saved-with-suggested-name")
 
         app.finishScan { invoice }
-        app.waitForText("2026-03-02 Rechnung Stadtwerke Musterstadt (2)")
+        app.waitForText("2026-03-02 Invoice Stadtwerke Musterstadt (2)")
         app.screenshot("suggested-name-taken")
 
         // A taken name the user typed is still refused.
         app.compose.onNodeWithText("PDF name")
-            .performTextReplacement("2026-03-02 Rechnung Stadtwerke Musterstadt")
+            .performTextReplacement("2026-03-02 Invoice Stadtwerke Musterstadt")
         app.compose.onNodeWithText("Save").performClick()
         app.waitForTextPart("already exists")
         app.screenshot("typed-name-taken")
@@ -272,7 +272,7 @@ class ArchiveWalkthroughTest {
         assertEquals(
             setOf(
                 "Car policy.pdf", "Home contents.pdf",
-                "2026-03-02 Rechnung Stadtwerke Musterstadt.pdf"
+                "2026-03-02 Invoice Stadtwerke Musterstadt.pdf"
             ),
             app.archive.fileNames("Insurance")
         )
@@ -287,7 +287,7 @@ class ArchiveWalkthroughTest {
         page.complete(
             listOf("Stadtwerke Musterstadt GmbH", "Rechnung Nr. 4711", "Rechnungsdatum: 02.03.2026")
         )
-        app.waitForText("2026-03-02 Rechnung Stadtwerke Musterstadt")
+        app.waitForText("2026-03-02 Invoice Stadtwerke Musterstadt")
         app.screenshot("fields-recognized")
 
         app.compose.onNode(field("Kind")).performTextReplacement("Brief/Info")
@@ -310,9 +310,9 @@ class ArchiveWalkthroughTest {
 
         // The next scan starts from its own page, not from what was typed for this one.
         app.finishScan { listOf("Quittung") }
-        app.waitForText("Quittung")
+        app.waitForText("Receipt")
         app.compose.onNode(field("Sender")).assertTextEquals("Sender", "")
-        app.compose.onNodeWithText("PDF name").assertTextContains("Quittung")
+        app.compose.onNodeWithText("PDF name").assertTextContains("Receipt")
         app.screenshot("fields-next-scan")
     }
 
@@ -472,12 +472,12 @@ class ArchiveWalkthroughTest {
         app.finishScan { listOf("Spendenbrief") }
         app.waitForField("Kind")
         app.compose.onNode(field("Kind")).assertTextEquals("Kind", "").performClick()
-        app.compose.onNodeWithText("Abrechnung").assertIsDisplayed()
+        app.compose.onNodeWithText("Account statement").assertIsDisplayed()
         app.compose.onNodeWithText("Spendenbrief").assertDoesNotExist()
         app.screenshot("selection-kinds")
-        app.compose.onNode(field("Kind")).performTextReplacement("rechn")
-        app.compose.onNodeWithText("Beitragsrechnung").assertIsDisplayed()
-        app.compose.onNodeWithText("Quittung").assertDoesNotExist()
+        app.compose.onNode(field("Kind")).performTextReplacement("invoi")
+        app.compose.onNodeWithText("Premium invoice").assertIsDisplayed()
+        app.compose.onNodeWithText("Receipt").assertDoesNotExist()
         app.screenshot("selection-kinds-narrowed")
         app.compose.onNode(field("Kind")).performTextReplacement("Spendenbrief")
         app.compose.onNode(field("Sender")).performTextReplacement("Musterhilfe")
@@ -502,9 +502,9 @@ class ArchiveWalkthroughTest {
         assertEquals("Musterhilfe", app.document("Second letter.pdf").sender)
 
         openDetails("Car policy.pdf")
-        app.compose.onNode(field("Kind")).performTextReplacement("versicherung")
+        app.compose.onNode(field("Kind")).performTextReplacement("insurance")
         app.screenshot("selection-in-details")
-        app.compose.onNodeWithText("Versicherungsschein").performClick()
+        app.compose.onNodeWithText("Insurance policy").performClick()
         app.compose.onNode(field("Sender")).performClick()
         app.compose.onNodeWithText("Musterhilfe").performClick()
         saveDetails()
@@ -529,14 +529,14 @@ class ArchiveWalkthroughTest {
         // The next one looks different, and only the web address says who it is from.
         app.finishScan { listOf("Mahnung", "Datum: 02.04.2026", "www.musterfunk.example/hilfe") }
         app.waitForText("Learned, recognized by musterfunk.example")
-        app.compose.onNodeWithText("PDF name").assertTextContains("2026-04-02 Mahnung Musterfunk")
+        app.compose.onNodeWithText("PDF name").assertTextContains("2026-04-02 Payment reminder Musterfunk")
         app.screenshot("learn-suggested")
         app.compose.onNodeWithText("Save").performClick()
-        app.waitForText("Document saved as 2026-04-02 Mahnung Musterfunk.pdf")
-        assertEquals("Musterfunk", app.document("2026-04-02 Mahnung Musterfunk.pdf").sender)
+        app.waitForText("Document saved as 2026-04-02 Payment reminder Musterfunk.pdf")
+        assertEquals("Musterfunk", app.document("2026-04-02 Payment reminder Musterfunk.pdf").sender)
 
         // It is offered even without a document that has it.
-        listOf("Phone bill.pdf", "2026-04-02 Mahnung Musterfunk.pdf").forEach {
+        listOf("Phone bill.pdf", "2026-04-02 Payment reminder Musterfunk.pdf").forEach {
             openDetails(it)
             app.compose.onNode(field("Sender")).performTextReplacement("Someone else")
             saveDetails()
@@ -644,8 +644,8 @@ class ArchiveWalkthroughTest {
         app.finishScan { ibanOnly }
         app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
         app.compose.onNodeWithText("Save").performClick()
-        app.waitForText("Document saved as Rechnung vodafone.pdf")
-        assertEquals("vodafone", app.document("Rechnung vodafone.pdf").sender)
+        app.waitForText("Document saved as Invoice vodafone.pdf")
+        assertEquals("vodafone", app.document("Invoice vodafone.pdf").sender)
 
         app.finishScan { shopBill }
         app.waitForText("Learned, recognized by DE89 3704 0044 0532 0130 00")
@@ -657,7 +657,7 @@ class ArchiveWalkthroughTest {
         app.compose.onNode(field("Sender")).performTextReplacement("Vodafone")
         app.compose.activityRule.scenario.recreate()
         app.waitForField("Sender")
-        app.compose.onNodeWithText("PDF name").assertTextContains("Rechnung Vodafone (2)")
+        app.compose.onNodeWithText("PDF name").assertTextContains("Invoice Vodafone (2)")
         app.screenshot("corrected-case-1-typed")
         saveScanAs("Vodafone", "Third bill")
 
@@ -685,7 +685,7 @@ class ArchiveWalkthroughTest {
         app.compose.onNode(field("Sender")).performTextReplacement("VODAFONE")
         saveDetails()
         assertEquals("VODAFONE", app.document("First bill.pdf").sender)
-        assertEquals("vodafone", app.document("Rechnung vodafone.pdf").sender)
+        assertEquals("vodafone", app.document("Invoice vodafone.pdf").sender)
         app.compose.onNodeWithContentDescription("Settings").performClick()
         app.compose.onNodeWithText("Vodafone").performScrollTo().assertIsDisplayed()
         app.screenshot("corrected-case-3-learned-once")
@@ -701,8 +701,8 @@ class ArchiveWalkthroughTest {
         app.compose.onNode(field("Sender")).assertTextContains("Vodafone")
         app.screenshot("corrected-case-4-suggested-after-deletion")
         app.compose.onNodeWithText("Save").performClick()
-        app.waitForText("Document saved as Rechnung Vodafone.pdf")
-        assertEquals("Vodafone", app.document("Rechnung Vodafone.pdf").sender)
+        app.waitForText("Document saved as Invoice Vodafone.pdf")
+        assertEquals("Vodafone", app.document("Invoice Vodafone.pdf").sender)
         assertEquals("vodafone", app.document("First bill.pdf").sender)
     }
 

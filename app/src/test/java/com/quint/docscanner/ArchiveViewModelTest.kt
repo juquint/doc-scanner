@@ -107,12 +107,12 @@ class ArchiveViewModelTest {
         viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
 
         assertSame(scanUri, viewModel.uiState.pendingScanUri)
-        assertEquals("2026-08-30_123456_document.pdf", viewModel.uiState.suggestedDocumentName)
+        assertEquals(LocalDateTime.of(2026, 8, 30, 12, 34, 56), viewModel.uiState.scannedAt)
 
         viewModel.cancelPendingScan()
 
         assertNull(viewModel.uiState.pendingScanUri)
-        assertNull(viewModel.uiState.suggestedDocumentName)
+        assertNull(viewModel.uiState.scannedAt)
     }
 
     @Test

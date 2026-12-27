@@ -3,6 +3,8 @@ package com.quint.docscanner
 import android.app.LocaleManager
 import android.content.Context
 import android.os.LocaleList
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 
 /**
  * The app's language setting. Android stores it and shows the same setting in its own settings; without
@@ -27,3 +29,10 @@ enum class AppLanguage(private val tag: String?) {
         }
     }
 }
+
+/** The language the texts of the app are in, whether it was chosen or follows from the phone's languages. */
+enum class TextLanguage { GERMAN, ENGLISH }
+
+@Composable
+fun textLanguage(): TextLanguage =
+    if (stringResource(R.string.language_tag) == "de") TextLanguage.GERMAN else TextLanguage.ENGLISH

@@ -1,20 +1,38 @@
 package com.quint.docscanner.data
 
+import com.quint.docscanner.TextLanguage
+import com.quint.docscanner.recognition.kindShownIn
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+/** The word for a document of no known kind, in the names that the app suggests. */
+fun documentTermIn(language: TextLanguage): String = when (language) {
+    TextLanguage.GERMAN -> "Dokument"
+    TextLanguage.ENGLISH -> "Document"
+}
+
+/** The name for a scan about which nothing else is known. */
+fun scanTimeName(scannedAt: LocalDateTime, language: TextLanguage): String =
+    "${SCAN_TIME_FORMAT.format(scannedAt)}_${documentTermIn(language).lowercase()}.pdf"
+
+private val SCAN_TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss")
+
 /**
- * The name for a new scan, made of the [details] that are known. Without any, it is [fallback]. Gets
- * a number if one of [takenNames] is already called that.
+ * The name for a new scan in [language], made of the [details] that are known. Without any, it is
+ * [fallback]. Gets a number if one of [takenNames] is already called that.
  */
 fun suggestName(
     details: DocumentDetails,
     fallback: String,
-    takenNames: Collection<String>
+    takenNames: Collection<String>,
+    language: TextLanguage
 ): String {
-    val content = listOfNotNull(details.kind, details.sender)
+    val content = listOfNotNull(details.kind?.let { kindShownIn(language, it) }, details.sender)
         .map { it.withoutForbiddenCharacters() }
         .filter { it.isNotEmpty() }
     if (details.date == null && content.isEmpty()) return fallback
     // LocalDate prints as yyyy-MM-dd.
-    val name = (listOfNotNull(details.date?.toString()) + content.ifEmpty { listOf("Dokument") })
+    val name = (listOfNotNull(details.date?.toString()) + content.ifEmpty { listOf(documentTermIn(language)) })
         .joinToString(" ")
     return firstFreeName(name, takenNames)
 }

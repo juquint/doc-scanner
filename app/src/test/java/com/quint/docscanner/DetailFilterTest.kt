@@ -21,9 +21,53 @@ class DetailFilterTest {
 
         assertEquals(
             listOf(DetailOption(null, 1), DetailOption("Übergabeprotokoll", 1), DetailOption("Vertrag", 2)),
-            state.kindOptions(chosen = DetailFilter())
+            state.kindOptions(chosen = DetailFilter(), TextLanguage.GERMAN)
         )
         assertEquals(listOf(DetailOption(null, 4)), state.senderOptions(chosen = DetailFilter()))
+    }
+
+    @Test
+    fun `a kind stored in either language and any case is one entry, shown and sorted in the language of the app`() {
+        val state = ArchiveUiState(
+            documents = listOf("RECHNUNG", "Invoice", "Rechnung", "Vertrag", "Kündigung").map { document("A.pdf", kind = it) }
+        )
+
+        assertEquals(
+            listOf(
+                DetailOption("Kündigung", 1, shown = "Kündigung"),
+                DetailOption("Rechnung", 3, shown = "Rechnung"),
+                DetailOption("Vertrag", 1, shown = "Vertrag")
+            ),
+            state.kindOptions(DetailFilter(), TextLanguage.GERMAN)
+        )
+        assertEquals(
+            listOf(
+                DetailOption("Vertrag", 1, shown = "Contract"),
+                DetailOption("Rechnung", 3, shown = "Invoice"),
+                DetailOption("Kündigung", 1, shown = "Termination notice")
+            ),
+            state.kindOptions(DetailFilter("Rechnung"), TextLanguage.ENGLISH)
+        )
+        val filter = DocumentSearchFilter(kinds = DetailFilter("Rechnung"))
+        assertEquals(state.documents.take(3), filterAndSortDocuments(state.documents, filter))
+    }
+
+    @Test
+    fun `a sender called like a kind stays a sender`() {
+        val state = ArchiveUiState(documents = listOf("Invoice", "Rechnung").map { document("A.pdf", sender = it) })
+
+        assertEquals(listOf(DetailOption("Invoice", 1), DetailOption("Rechnung", 1)), state.senderOptions(DetailFilter()))
+    }
+
+    @Test
+    fun `the kind is listed in the language of the app unless the name has either term`() {
+        fun missing(name: String, kind: String) = TextLanguage.entries.map { document(name, kind = kind).detailsMissingInName(it) }
+
+        assertEquals(listOf(listOf("Rechnung"), listOf("Invoice")), missing("Scan.pdf", "Rechnung"))
+        assertEquals(listOf(listOf("Rechnung"), listOf("Invoice")), missing("Stromrechnung.pdf", "INVOICE"))
+        assertEquals(listOf(emptyList<String>(), emptyList()), missing("2026-12-03 Rechnung Vodafone.pdf", "Rechnung"))
+        assertEquals(listOf(emptyList<String>(), emptyList()), missing("2026-12-03 invoice Vodafone.pdf", "Rechnung"))
+        assertEquals(listOf(listOf("Dokument"), listOf("Dokument")), missing("Document.pdf", "Dokument"))
     }
 
     @Test
@@ -45,7 +89,7 @@ class DetailFilterTest {
     @Test
     fun `only details that the name lacks are listed`() {
         fun missing(name: String, kind: String?, sender: String?) =
-            document(name, kind = kind, sender = sender).detailsMissingInName()
+            document(name, kind = kind, sender = sender).detailsMissingInName(TextLanguage.GERMAN)
 
         assertEquals(emptyList<String>(), missing("2026-12-03 Rechnung Vodafone.pdf", "Rechnung", "Vodafone"))
         assertEquals(listOf("Vodafone"), missing("rechnung 5.pdf", "Rechnung", "Vodafone"))
@@ -63,7 +107,7 @@ class DetailFilterTest {
     fun `without is offered only if there are such documents`() {
         val state = ArchiveUiState(documents = listOf(document("A.pdf", kind = "Rechnung")))
 
-        assertEquals(listOf(DetailOption("Rechnung", 1)), state.kindOptions(chosen = DetailFilter()))
+        assertEquals(listOf(DetailOption("Rechnung", 1)), state.kindOptions(chosen = DetailFilter(), TextLanguage.GERMAN))
     }
 
     @Test

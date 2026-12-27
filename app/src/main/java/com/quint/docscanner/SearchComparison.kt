@@ -1,5 +1,7 @@
 package com.quint.docscanner
 
+import com.quint.docscanner.data.documentTermIn
+import com.quint.docscanner.recognition.RECOGNIZED_KINDS
 import java.text.Normalizer
 
 /** Unlike `\s` alone, also spaces that forbid a line break. */
@@ -12,6 +14,16 @@ private const val HYPHENS = "-\u2010\u00AD"
 
 private const val APOSTROPHES = "'\u2019"
 
+/** Fewer letters occur in too many terms. */
+private const val MIN_LETTERS_TO_TRANSLATE = 3
+
+/** The German and the English term of each kind in the list, and of "document". */
+private val FOLDED_TERMS: List<Pair<String, String>> by lazy {
+    val documentTerms = documentTermIn(TextLanguage.GERMAN) to documentTermIn(TextLanguage.ENGLISH)
+    (RECOGNIZED_KINDS.map { it.german to it.english } + documentTerms)
+        .map { (german, english) -> folded(german) to folded(english) }
+}
+
 /** One word that a search asks for. */
 class SearchWord private constructor(
     internal val folded: String,
@@ -22,7 +34,9 @@ class SearchWord private constructor(
     internal val isSingle: Boolean,
     internal val joined: List<String>,
     /** The whole number if this is a part of one typed with spaces. The text need not contain it. */
-    internal val number: String?
+    internal val number: String?,
+    /** What a name or detail may contain instead: the terms of the other language for what this is a part of. */
+    internal val translations: List<String>
 ) {
     companion object {
         /** The words of what the user typed. All of them have to occur, in any order. */
@@ -31,12 +45,20 @@ class SearchWord private constructor(
             return typed.mapIndexed { index, word ->
                 val isSingle = isSingle(word)
                 val joined = if (isSingle) withNeighbours(typed, index) else emptyList()
-                SearchWord(folded(word), isSingle, joined, numberAround(typed, index)?.let(::folded))
+                SearchWord(folded(word), isSingle, joined, numberAround(typed, index)?.let(::folded), translationsOf(word))
             }
         }
 
         /** Also "ß", which is folded to two characters, and a letter with its accent as a character of its own. */
         private fun isSingle(word: String) = word.length == 1 || folded(word).length == 1
+
+        private fun translationsOf(word: String): List<String> {
+            if (word.withWholeUmlauts().count(Char::isLetter) < MIN_LETTERS_TO_TRANSLATE) return emptyList()
+            val folded = folded(word)
+            return FOLDED_TERMS.flatMap { (german, english) ->
+                listOfNotNull(english.takeIf { folded in german }, german.takeIf { folded in english })
+            }.distinct()
+        }
 
         /** The word at [index] joined with the number before it, and with the one after it. */
         private fun withNeighbours(words: List<String>, index: Int): List<String> =
@@ -68,6 +90,9 @@ class SearchableText(val text: String) {
 
     /** Whether [word] occurs, also as part of a longer one. */
     operator fun contains(word: SearchWord): Boolean = find(word.folded) != null
+
+    /** The same, or whether the term of the other language occurs. Not for the text of a document. */
+    fun containsInAnyLanguage(word: SearchWord): Boolean = word in this || word.translations.any { find(it) != null }
 
     /** Where [foldedWord] occurs first in [text]. Null if it does not. */
     internal fun find(foldedWord: String): IntRange? {

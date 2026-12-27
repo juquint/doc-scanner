@@ -19,12 +19,15 @@ import com.quint.docscanner.data.LearnedSenders
 import com.quint.docscanner.data.Listing
 import com.quint.docscanner.data.ReadingProgress
 import com.quint.docscanner.data.SenderSuggestion
+import com.quint.docscanner.data.scanTimeName
 import com.quint.docscanner.data.suggestName
 import com.quint.docscanner.data.suggestSender
 import com.quint.docscanner.reading.TextSearch
 import com.quint.docscanner.recognition.DocumentRecognizer
+import com.quint.docscanner.recognition.Kind
 import com.quint.docscanner.recognition.RecognizedDocument
 import com.quint.docscanner.recognition.SenderMark
+import com.quint.docscanner.recognition.kindToStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -37,7 +40,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 
 /** Everything that decides which documents the search finds in the texts. */
 data class TextSearchRequest(
@@ -58,7 +60,8 @@ data class ArchiveUiState(
     val documentBeingRenamed: ArchiveDocument? = null,
     val documentBeingEdited: ArchiveDocument? = null,
     val documentPendingDeletion: ArchiveDocument? = null,
-    /** The current name when renaming, the time of the scan when naming a new one. */
+    val scannedAt: LocalDateTime? = null,
+    /** The current name when renaming. */
     val suggestedDocumentName: String? = null,
     /** What was recognised on the pending scan. Empty while recognising. */
     val recognizedDocument: RecognizedDocument = RecognizedDocument(),
@@ -79,7 +82,6 @@ data class ArchiveUiState(
     /** The pending scan, unless there is no folder for it until the archive can be read again. */
     val scanToName: Uri? get() = pendingScanUri?.takeUnless { archiveLoadFailed && selectedFolder == null }
 
-    val kindSelection: DetailSelection by lazy { DetailSelection.ofKinds(documents) }
     val senderSelection: DetailSelection by lazy { DetailSelection.ofSenders(documents, learnedSenders) }
 
     /**
@@ -116,8 +118,12 @@ data class ArchiveUiState(
     val shownReadingProgress: ReadingProgress?
         get() = readingProgress?.takeIf { hasLoadedArchive || it.total > 0 }
 
-    /** What the filter for the kind offers while [chosen] is selected in it. */
-    fun kindOptions(chosen: DetailFilter) = detailOptions(documents.map { it.kind }, chosen, kindSelection)
+    /** Not kept, because this state outlives a change of the language. */
+    fun kindSelection(language: TextLanguage) = DetailSelection.ofKinds(documents, language)
+
+    /** What the filter for the kind offers in [language] while [chosen] is selected in it. */
+    fun kindOptions(chosen: DetailFilter, language: TextLanguage) =
+        detailOptions(documents.map { it.kind?.let(::kindToStore) }, chosen, kindSelection(language))
 
     /** The same for the sender. */
     fun senderOptions(chosen: DetailFilter) = detailOptions(documents.map { it.sender }, chosen, senderSelection)
@@ -129,19 +135,24 @@ data class ArchiveUiState(
     }
 
     /**
-     * What to store when the user has edited [document] and its fields now say [entered]. What they
-     * left alone stays as it is.
+     * What to store when the user has edited [document] and its fields, shown in [language], now say
+     * [entered]. What they left alone stays as it is, also a kind that is stored in English or another case.
      */
-    fun editedDetails(document: ArchiveDocument, entered: DocumentDetails) = entered.copy(
-        kind = entered.kind?.let { kindSelection.spellingAfterChange(from = document.kind.orEmpty(), to = it) },
-        sender = entered.sender?.let { senderSelection.spellingAfterChange(from = document.sender.orEmpty(), to = it) }
+    fun editedDetails(document: ArchiveDocument, entered: DocumentDetails, language: TextLanguage) = entered.copy(
+        kind = entered.kind?.let {
+            val storedKind = document.kind.orEmpty()
+            if (Kind.of(it) != null && Kind.of(it) == Kind.of(storedKind)) storedKind
+            else kindSelection(language).toStoreAfterChange(from = storedKind, to = it)
+        },
+        sender = entered.sender?.let { senderSelection.toStoreAfterChange(from = document.sender.orEmpty(), to = it) }
     )
 
-    /** The name for the pending scan, made from the [details] that are now in the dialog. */
-    fun suggestedScanName(details: DocumentDetails): String = suggestName(
+    /** The name for the pending scan in [language], made from the [details] that are now in the dialog. */
+    fun suggestedScanName(details: DocumentDetails, language: TextLanguage): String = suggestName(
         details = details,
-        fallback = suggestedDocumentName.orEmpty(),
-        takenNames = documents.filter { it.folderName == selectedFolder?.name }.map { it.name }
+        fallback = scannedAt?.let { scanTimeName(it, language) }.orEmpty(),
+        takenNames = documents.filter { it.folderName == selectedFolder?.name }.map { it.name },
+        language = language
     )
 }
 
@@ -286,7 +297,8 @@ class ArchiveViewModel(
             pendingScanUri = sourceUri,
             documentBeingRenamed = null,
             documentBeingEdited = null,
-            suggestedDocumentName = "${FILE_NAME_FORMAT.format(currentTime())}_document.pdf",
+            scannedAt = currentTime(),
+            suggestedDocumentName = null,
             recognizedDocument = RecognizedDocument(),
             isRecognizing = true,
             message = null
@@ -338,7 +350,7 @@ class ArchiveViewModel(
                     recognition?.cancel()
                     it.copy(
                         pendingScanUri = null,
-                        suggestedDocumentName = null,
+                        scannedAt = null,
                         recognizedDocument = RecognizedDocument(),
                         isRecognizing = false,
                         message = UiText(R.string.document_saved, savedName)
@@ -376,7 +388,7 @@ class ArchiveViewModel(
         recognition?.cancel()
         uiState = uiState.copy(
             pendingScanUri = null,
-            suggestedDocumentName = null,
+            scannedAt = null,
             recognizedDocument = RecognizedDocument(),
             isRecognizing = false,
             message = null
@@ -686,7 +698,6 @@ class ArchiveViewModel(
         const val TAG = "ArchiveViewModel"
         const val MAX_RETRIES = 4
         const val FIRST_RETRY_MILLIS = 1_000L
-        val FILE_NAME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss")
     }
 
     class Factory(

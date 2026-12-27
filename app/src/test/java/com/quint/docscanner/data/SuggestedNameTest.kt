@@ -1,8 +1,10 @@
 package com.quint.docscanner.data
 
+import com.quint.docscanner.TextLanguage
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 class SuggestedNameTest {
     private val date = LocalDate.of(2026, 12, 3)
@@ -15,6 +17,27 @@ class SuggestedNameTest {
         assertEquals("2026-12-03 Rechnung", suggest(date, "Rechnung", null))
         assertEquals("2026-12-03 Dokument", suggest(date, null, null))
         assertEquals("scan.pdf", suggest(null, null, null))
+    }
+
+    @Test
+    fun `the name is in the language of the app`() {
+        fun suggest(kind: String?, sender: String? = null, taken: List<String> = emptyList()) =
+            suggestName(DocumentDetails(date, kind, sender), "scan.pdf", taken, TextLanguage.ENGLISH)
+
+        assertEquals("2026-12-03 Invoice Stadtwerke Berlin", suggest("Rechnung", "Stadtwerke Berlin"))
+        assertEquals("2026-12-03 Spendenbrief", suggest("Spendenbrief"))
+        assertEquals("2026-12-03 Document", suggest(null))
+        // A name taken in the other language is another name.
+        assertEquals("2026-12-03 Invoice Vodafone", suggest("Rechnung", "Vodafone", listOf("2026-12-03 Rechnung Vodafone.pdf")))
+        assertEquals("2026-12-03 Invoice Vodafone (2)", suggest("Rechnung", "Vodafone", listOf("2026-12-03 Invoice Vodafone.pdf")))
+    }
+
+    @Test
+    fun `the name made of the time of the scan is in the language of the app too`() {
+        val scannedAt = LocalDateTime.of(2026, 12, 3, 9, 5, 7)
+
+        assertEquals("2026-12-03_090507_dokument.pdf", scanTimeName(scannedAt, TextLanguage.GERMAN))
+        assertEquals("2026-12-03_090507_document.pdf", scanTimeName(scannedAt, TextLanguage.ENGLISH))
     }
 
     @Test
@@ -38,5 +61,5 @@ class SuggestedNameTest {
     }
 
     private fun suggest(date: LocalDate?, kind: String?, sender: String?, vararg taken: String) =
-        suggestName(DocumentDetails(date, kind, sender), "scan.pdf", taken.toList())
+        suggestName(DocumentDetails(date, kind, sender), "scan.pdf", taken.toList(), TextLanguage.GERMAN)
 }

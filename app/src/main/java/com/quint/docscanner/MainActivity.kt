@@ -127,6 +127,7 @@ import com.quint.docscanner.data.RoomLearnedSenders
 import com.quint.docscanner.reading.RoomTextSearch
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.MlKitPageTextReader
+import com.quint.docscanner.recognition.kindShownIn
 import com.quint.docscanner.ui.theme.DocScannerTheme
 import java.time.Instant
 import java.time.LocalDate
@@ -690,6 +691,8 @@ private fun DocumentsContent(
     onOpenWhatsNew: () -> Unit,
     onDismissUpdate: () -> Unit
 ) {
+    val language = textLanguage()
+    val kinds = remember(state.documents, language) { state.kindSelection(language) }
     val visibleDocuments = remember(state.documents, filter) { filterAndSortDocuments(state.documents, filter) }
     // From the same documents and filter, so that no document is in both.
     val foundInText = state.documentsFoundInText
@@ -788,7 +791,7 @@ private fun DocumentsContent(
                     label = { Text(filter.dateFilter?.displayLabel() ?: stringResource(R.string.filter_date)) }
                 )
                 DetailFilterChip(
-                    filter.kinds, state.kindSelection, R.string.kind, R.string.without_kind,
+                    filter.kinds, kinds, R.string.kind, R.string.without_kind,
                     onClick = { openFilter = OpenFilter.KIND }
                 )
                 DetailFilterChip(
@@ -898,7 +901,7 @@ private fun DocumentsContent(
             title = R.string.kind_filter_title,
             without = R.string.without_kind,
             current = filter.kinds,
-            optionsFor = state::kindOptions,
+            optionsFor = { state.kindOptions(it, language) },
             onApply = {
                 onKindFilterChange(it)
                 close()
@@ -1134,7 +1137,8 @@ private fun DocumentCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                val details = remember(document) { document.detailsMissingInName() }
+                val language = textLanguage()
+                val details = remember(document, language) { document.detailsMissingInName(language) }
                 if (details.isNotEmpty()) {
                     Text(
                         details.joinToString(" · "),
@@ -1487,17 +1491,18 @@ private fun DocumentNameDialog(
     val kindInput = rememberSaveable(saver = DetailInput.Saver) { DetailInput() }
     val senderInput = rememberSaveable(saver = DetailInput.Saver) { DetailInput() }
     val suggestionSeen = senderInput.typed == null || senderInput.shownBefore.isNotEmpty()
-    val kinds = state.kindSelection
+    val language = textLanguage()
+    val kinds = remember(state.documents, language) { state.kindSelection(language) }
     val senders = state.senderSelection
-    val kind = kindInput.typed ?: kinds.spellingOf(state.recognizedDocument.kind.orEmpty())
+    val kind = kindInput.typedKindIn(language) ?: kinds.spellingOf(state.recognizedDocument.kind.orEmpty())
     val sender = senderInput.typed ?: state.senderSuggestion?.sender.orEmpty()
     val details = DocumentDetails.fromFields(
         documentDate,
-        kinds.spellingAfterChange(from = kindInput.shownBefore, to = kind),
-        senders.spellingAfterChange(from = senderInput.shownBefore, to = sender)
+        kinds.toStoreAfterChange(from = kindInput.shownBefore, to = kind),
+        senders.toStoreAfterChange(from = senderInput.shownBefore, to = sender)
     )
     val documentName = typedName
-        ?: if (isNamingScan) state.suggestedScanName(details) else state.suggestedDocumentName.orEmpty()
+        ?: if (isNamingScan) state.suggestedScanName(details, language) else state.suggestedDocumentName.orEmpty()
     val isRecognizingName = isNamingScan && state.isRecognizing && typedName == null
     var datePickerOpen by rememberSaveable { mutableStateOf(false) }
 
@@ -1539,7 +1544,7 @@ private fun DocumentNameDialog(
                         }
                         DetailField(
                             value = kind,
-                            onValueChange = { kindInput.change(from = kind, to = it) },
+                            onValueChange = { kindInput.change(from = kind, to = it, language) },
                             selection = kinds,
                             label = if (state.isRecognizing && kindInput.typed == null) R.string.recognizing_kind
                             else R.string.kind,
@@ -1547,7 +1552,7 @@ private fun DocumentNameDialog(
                         )
                         DetailField(
                             value = sender,
-                            onValueChange = { senderInput.change(from = sender, to = it) },
+                            onValueChange = { senderInput.change(from = sender, to = it, language) },
                             selection = senders,
                             label = if (state.isRecognizing && senderInput.typed == null) R.string.recognizing_sender
                             else R.string.sender,
@@ -1614,8 +1619,8 @@ private fun DocumentNameDialog(
     }
 }
 
-/** What the user has entered in the field for the kind or the sender of a scan. */
-private class DetailInput(typed: String? = null, shownBefore: String = "") {
+/** What the user has entered in the field for a kind or a sender. */
+private class DetailInput(typed: String? = null, shownBefore: String = "", private var typedIn: TextLanguage? = null) {
     /** Null until the user changes the field. */
     var typed by mutableStateOf(typed)
         private set
@@ -1624,15 +1629,22 @@ private class DetailInput(typed: String? = null, shownBefore: String = "") {
     var shownBefore by mutableStateOf(shownBefore)
         private set
 
-    fun change(from: String, to: String) {
+    fun change(from: String, to: String, language: TextLanguage) {
         if (typed == null) shownBefore = from
         typed = to
+        typedIn = language
     }
+
+    /** [typed] as a kind, which follows a change of the language since then. Before that, it stays as entered. */
+    fun typedKindIn(language: TextLanguage): String? =
+        typed?.let { if (typedIn == language) it else kindShownIn(language, it) }
 
     companion object {
         val Saver = listSaver<DetailInput, String?>(
-            save = { listOf(it.typed, it.shownBefore) },
-            restore = { (typed, shownBefore) -> DetailInput(typed, shownBefore.orEmpty()) }
+            save = { listOf(it.typed, it.shownBefore, it.typedIn?.name) },
+            restore = { (typed, shownBefore, typedIn) ->
+                DetailInput(typed, shownBefore.orEmpty(), typedIn?.let(TextLanguage::valueOf))
+            }
         )
     }
 }
@@ -1707,7 +1719,10 @@ private fun DocumentDetailsDialog(
     val document = state.documentBeingEdited ?: return
     val dates = dateFormats()
     var documentDate by rememberSaveable { mutableStateOf(document.documentDate) }
-    var kind by rememberSaveable { mutableStateOf(document.kind.orEmpty()) }
+    val language = textLanguage()
+    val kinds = remember(state.documents, language) { state.kindSelection(language) }
+    val kindInput = rememberSaveable(saver = DetailInput.Saver) { DetailInput() }
+    val kind = kindInput.typedKindIn(language) ?: kindShownIn(language, document.kind.orEmpty())
     var sender by rememberSaveable { mutableStateOf(document.sender.orEmpty()) }
     var datePickerOpen by rememberSaveable { mutableStateOf(false) }
 
@@ -1758,7 +1773,13 @@ private fun DocumentDetailsDialog(
                         )
                     }
                 }
-                DetailField(kind, { kind = it }, state.kindSelection, label = R.string.kind, enabled = !busy)
+                DetailField(
+                    value = kind,
+                    onValueChange = { kindInput.change(from = kind, to = it, language) },
+                    selection = kinds,
+                    label = R.string.kind,
+                    enabled = !busy
+                )
                 DetailField(sender, { sender = it }, state.senderSelection, label = R.string.sender, enabled = !busy)
             }
         },
@@ -1766,7 +1787,7 @@ private fun DocumentDetailsDialog(
             Button(
                 onClick = {
                     onSave(
-                        state.editedDetails(document, DocumentDetails.fromFields(documentDate, kind, sender))
+                        state.editedDetails(document, DocumentDetails.fromFields(documentDate, kind, sender), language)
                     )
                 },
                 enabled = !busy
