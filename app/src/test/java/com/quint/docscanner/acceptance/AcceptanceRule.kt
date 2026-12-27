@@ -283,7 +283,7 @@ class AcceptanceRule : TestRule {
 }
 
 /** Gives the worker that reads documents [pdfs] and leaves the others to Android. */
-private class ReaderForWorkers(private val pdfs: PdfTextReader) : WorkerFactory() {
+class ReaderForWorkers(private val pdfs: PdfTextReader) : WorkerFactory() {
     override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters) =
         if (workerClassName == DocumentReadingWorker::class.java.name) {
             DocumentReadingWorker(appContext, workerParameters, pdfs)

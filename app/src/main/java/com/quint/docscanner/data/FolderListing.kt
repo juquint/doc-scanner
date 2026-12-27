@@ -19,6 +19,7 @@ internal data class ListedEntry(
     val size: Long?
 ) {
     val isDirectory get() = mimeType == Document.MIME_TYPE_DIR
+    val version get() = FileVersion(size, lastModified)
 }
 
 /**

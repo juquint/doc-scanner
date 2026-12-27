@@ -179,6 +179,8 @@ abstract class ArchiveDatabase : RoomDatabase() {
                         "state TEXT NOT NULL, " +
                         "fileSize INTEGER, " +
                         "fileModifiedAt INTEGER, " +
+                        "isNewScan INTEGER NOT NULL, " +
+                        "replacesText INTEGER NOT NULL, " +
                         "PRIMARY KEY(documentId), " +
                         "FOREIGN KEY(documentId) REFERENCES document_metadata(id) " +
                         "ON UPDATE NO ACTION ON DELETE CASCADE)"
@@ -189,12 +191,13 @@ abstract class ArchiveDatabase : RoomDatabase() {
                         "documentId INTEGER NOT NULL, " +
                         "number INTEGER NOT NULL, " +
                         "text TEXT NOT NULL, " +
+                        "isCurrent INTEGER NOT NULL, " +
                         "FOREIGN KEY(documentId) REFERENCES document_metadata(id) " +
                         "ON UPDATE NO ACTION ON DELETE CASCADE)"
                 )
                 db.execSQL(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS index_document_page_documentId_number " +
-                        "ON document_page (documentId, number)"
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_document_page_documentId_isCurrent_number " +
+                        "ON document_page (documentId, isCurrent, number)"
                 )
             }
         }

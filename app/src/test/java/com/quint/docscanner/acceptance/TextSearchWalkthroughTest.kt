@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.work.NetworkType
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -172,6 +173,45 @@ class TextSearchWalkthroughTest {
     }
 
     @Test
+    fun documentsThatWereThereBefore_becomeSearchable_andStaySoWhenTheArchiveCannotBeRead() {
+        app.pdfs.put("Vaccination recordpdf", "Impfung", "Tetanus")
+        app.openSampleArchive()
+        assertEquals(NetworkType.UNMETERED, runs().single().constraints.requiredNetworkType)
+        search("tetanus")
+        app.waitForText(app.text(R.string.no_matches))
+        letReadingStart()
+        app.waitForText("Found in the text (1)")
+        app.screenshot("text-search-older-document")
+
+        app.archive.makeUnlistable("Medical")
+        app.reloadDisturbedArchive()
+        app.reloadArchive()
+        app.waitForText("Found in the text (1)")
+        assertEquals(2, app.pdfs.read.size)
+        assertTrue("Nothing is left to read", runs().all { it.state.isFinished })
+    }
+
+    @Test
+    fun anotherArchive_showsNoMatchesOfThePreviousOne_andIsReadToo() {
+        app.pdfs.put("Vaccination recordpdf", "Tetanus")
+        app.pdfs.put("Other letter", "Tetanus")
+        app.openSampleArchive()
+        letReadingStart()
+        search("tetanus")
+        app.waitForText("Found in the text (1)")
+        app.backupLocation.file("Letters").mkdir()
+        app.backupLocation.file("Letters/Letter.pdf").writeBytes(samplePdf("Other letter"))
+
+        app.pickDirectory(R.string.change_archive_location, app.backupLocation.uri)
+        waitUntil { app.documentNames() == listOf("Letter.pdf") }
+        app.waitForText(app.text(R.string.no_matches))
+        letReadingStart()
+        app.waitForText("Found in the text (1)")
+        app.compose.onNodeWithText("Letter").assertExists()
+        app.compose.onNodeWithText("Vaccination record").assertDoesNotExist()
+    }
+
+    @Test
     fun theSearchFieldKeepsTheFocus_whenMatchesInTheTextAppear() {
         app.pdfs.put("Scan", "Kabel")
         app.openSampleArchive()
@@ -228,7 +268,7 @@ class TextSearchWalkthroughTest {
     private fun runs(): List<WorkInfo> = WorkManager.getInstance(RuntimeEnvironment.getApplication())
         .getWorkInfosForUniqueWork(WorkManagerReadingScheduler.NAME).get()
 
-    /** Tells Android's scheduler that the battery is not low. */
+    /** Tells Android's scheduler that the battery is not low and the network has no data limit. */
     private fun letReadingStart() {
         waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED } }
         val run = runs().first { it.state == WorkInfo.State.ENQUEUED }
