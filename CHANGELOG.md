@@ -4,6 +4,8 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+## 1.7.0 - 2026-12-27
+
 ### Neu
 
 - Die Suche findet Dokumente auch über Wörter, die darin stehen. Dafür liest die App im Hintergrund alle Seiten, auch wenn sie geschlossen ist: zuerst neue Scans, dann alle Dokumente, die schon im Archiv liegen, vom neuesten zum ältesten. Bei vielen Dokumenten kann das eine Weile dauern. Bei schwachem Akku liest sie nicht, und ein Archiv auf einem Netzlaufwerk nur über WLAN ohne Datenlimit. Ändert sich ein PDF, liest sie es neu. Wird sie unterbrochen, macht sie später von selbst dort weiter. Ein beschädigtes PDF oder eins mit Passwort kann sie nicht lesen, du findest es aber weiter über Name, Ordner, Art und Absender. Was sie so findet, steht unter „Im Text gefunden“ unter den anderen Treffern, jeweils mit der Textstelle und ihrer Seite. Solange noch Dokumente fehlen, sagt die Suche, wie viele es sind. Den Fortschritt und die Dokumente, die sich nicht lesen lassen, zeigen die Einstellungen unter „Suche im Text“. Der gelesene Text bleibt auf dem Handy und kommt auch nicht ins Backup
