@@ -1046,7 +1046,7 @@ class DocumentReaderTest {
         search.find(archive.uri, documents(), DocumentSearchFilter(query)).first().map { it.document.name }
 
     private object NoBackupScheduler : BackupScheduler {
-        override suspend fun schedule(allowsMobileData: Boolean) = Unit
+        override suspend fun schedule(allowsMobileData: Boolean, keepsNextTry: Boolean) = Unit
         override suspend fun retry(allowsMobileData: Boolean) = Unit
         override suspend fun restart(allowsMobileData: Boolean) = Unit
         override fun cancel() = Unit

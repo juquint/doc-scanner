@@ -19,6 +19,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 ### Behoben
 
 - Die Suche findet auch Dokumente, deren Name Umlaute enthält und von einem anderen Computer stammt, zum Beispiel einem Mac
+- Lässt sich ein Backup nicht vollständig wiederherstellen, wartet die App jetzt immer bis zum angezeigten nächsten Versuch. Bisher fing sie manchmal sofort wieder von vorn an
 
 ## 1.6.0 - 2026-12-26
 

@@ -310,7 +310,9 @@ class ArchiveBackup(
     override suspend fun scheduleRun() = withContext(Dispatchers.IO) {
         val location = archiveRootUri.first()?.let { backupDao.ownLocation(it.toString(), identity) }
             ?: return@withContext
-        scheduler.schedule(location.allowsMobileData)
+        // What a restore brings is outstanding too, until its run saves the data file. The app may learn of
+        // it only after that run has failed, and would start the restore again at once.
+        scheduler.schedule(location.allowsMobileData, keepsNextTry = location.restoresFrom != null)
     }
 
     override suspend fun forgetMissingDocuments() = withContext(Dispatchers.IO) {

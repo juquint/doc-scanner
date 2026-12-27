@@ -879,7 +879,7 @@ class RestoreTest {
 
     private object IdleScheduler : BackupScheduler {
         override val activity: Flow<BackupActivity?> = flowOf(null)
-        override suspend fun schedule(allowsMobileData: Boolean) = Unit
+        override suspend fun schedule(allowsMobileData: Boolean, keepsNextTry: Boolean) = Unit
         override suspend fun retry(allowsMobileData: Boolean) = Unit
         override suspend fun restart(allowsMobileData: Boolean) = Unit
         override fun cancel() = Unit
