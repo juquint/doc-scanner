@@ -131,16 +131,7 @@ class ColorThemeWalkthroughTest {
         for (theme in ColorTheme.entries) {
             fun screenshot(name: String) = app.screenshot("theme-${theme.name.lowercase()}-$appearance-$name")
             clickIcon(R.string.settings)
-            app.chooseSetting(
-                R.string.color_theme,
-                app.text(
-                    when (theme) {
-                        ColorTheme.PAPER -> R.string.color_theme_paper
-                        ColorTheme.PLUM -> R.string.color_theme_plum
-                        ColorTheme.PHONE -> R.string.color_theme_phone
-                    }
-                )
-            )
+            app.chooseSetting(R.string.color_theme, app.text(theme.label))
             app.compose.onNodeWithText(app.text(R.string.language)).performScrollTo()
             screenshot("settings")
             app.openSetting(R.string.color_theme)

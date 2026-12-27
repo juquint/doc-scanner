@@ -80,7 +80,7 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText("Set up your archive").assertIsDisplayed()
         composeRule.onNodeWithText("Choose archive directory").assertIsDisplayed()
         composeRule.onNodeWithText(
-            "Choose a directory that will contain all archive folders and PDFs."
+            "DocScanner scans your papers, files them as PDFs in your folders and helps you find them again quickly."
         ).assertIsDisplayed()
     }
 

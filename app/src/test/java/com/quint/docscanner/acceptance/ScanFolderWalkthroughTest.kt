@@ -1,11 +1,15 @@
 package com.quint.docscanner.acceptance
 
 import android.net.Uri
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -117,6 +121,25 @@ class ScanFolderWalkthroughTest {
         assertEquals(setOf("Ticket.pdf"), app.archive.fileNames("Travel"))
         app.compose.onNode(hasText(app.text(R.string.folders)) and hasClickAction()).performClick()
         app.screenshot("$screenshots-page")
+    }
+
+    /** Both are blue, and the next scan goes to the first one. */
+    @Test
+    fun allFolders_lookEquallyStrong() {
+        app.openSampleArchive()
+        app.createFolder("Travel")
+        app.waitForText("Folder 'Travel' ready")
+        assertEquals(colorsOf("Insurance"), colorsOf("Travel"))
+    }
+
+    /** The colour of the card and that of its number of documents. */
+    private fun colorsOf(folder: String): Pair<Color, Color> {
+        val pixels = app.compose.onNode(hasText(folder) and hasClickAction()).captureToImage().toPixelMap()
+        val background = pixels[pixels.width / 2, pixels.height - 6]
+        val count = (pixels.height * 3 / 4 until pixels.height - 6)
+            .flatMap { y -> (30 until pixels.width - 30).map { x -> pixels[x, y] } }
+            .minBy { it.luminance() }
+        return background to count
     }
 
     /** The scanner can return while the dialog for a new folder is open. */

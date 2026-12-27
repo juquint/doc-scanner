@@ -85,6 +85,8 @@ data class ArchiveUiState(
     val readingProgress: ReadingProgress? = null,
     /** Whether [documents] has been loaded since the app was started or this archive was chosen. */
     val hasLoadedArchive: Boolean = false,
+    /** Whether [folders] are all there are. A storage provider that is still loading lists only a part. */
+    val areFoldersComplete: Boolean = false,
     val archiveLoadFailed: Boolean = false,
     val isLoading: Boolean = true,
     val message: UiText? = null
@@ -101,6 +103,9 @@ data class ArchiveUiState(
 
     /** The pending scan, unless there is no folder for it until the archive can be read again. */
     val scanToName: Uri? get() = pendingScanUri?.takeUnless { archiveLoadFailed && selectedFolder == null }
+
+    /** Whether the archive is known to have no folders. */
+    val hasNoFolders: Boolean get() = areFoldersComplete && !archiveLoadFailed && folders.isEmpty()
 
     val senderSelection: DetailSelection by lazy { DetailSelection.ofSenders(documents, learnedSenders) }
 
@@ -313,9 +318,14 @@ class ArchiveViewModel(
                     }
                     return@runOperation
                 }
-                // Before the reload, which can take long.
+                // Before the reload, which can take long or fail.
                 if (rootUri == uiState.rootUri) {
-                    uiState = uiState.copy(newFolder = null, chosenScanFolder = folder)
+                    uiState = uiState.copy(
+                        newFolder = null,
+                        folders = (uiState.folders.filterNot { it.name == folder.name } + folder)
+                            .sortedBy { it.name.lowercase() },
+                        chosenScanFolder = folder
+                    )
                 }
                 finishAndReload(rootUri) {
                     // The dialog after a scan shows the folder itself, and a message there as an error.
@@ -631,6 +641,7 @@ class ArchiveViewModel(
         documentPendingDeletion = null,
         readingProgress = null,
         hasLoadedArchive = false,
+        areFoldersComplete = false,
         searchFilter = searchFilter.copy(folderName = null, kinds = DetailFilter(), senders = DetailFilter())
     )
 
@@ -747,6 +758,7 @@ class ArchiveViewModel(
             }
         ),
         hasLoadedArchive = true,
+        areFoldersComplete = archive.folders.isComplete,
         archiveLoadFailed = false
     ).let { it.copy(chosenScanFolder = it.selectedFolder) }
 

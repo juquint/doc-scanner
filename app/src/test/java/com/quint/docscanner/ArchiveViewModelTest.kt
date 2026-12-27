@@ -424,6 +424,7 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
             assertNull(viewModel.uiState.newFolder)
             assertEquals(ArchiveFolder("Travel", FolderColor.PINK), viewModel.uiState.selectedFolder)
+            assertEquals(listOf("Insurance", "Travel"), viewModel.uiState.folders.map { it.name })
 
             listed.complete(Unit)
             advanceUntilIdle()
