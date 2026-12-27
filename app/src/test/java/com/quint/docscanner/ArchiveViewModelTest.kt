@@ -9,6 +9,8 @@ import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.LearnedSender
+import com.quint.docscanner.data.ReadingProgress
+import com.quint.docscanner.data.UnreadableDocument
 import com.quint.docscanner.data.LearnedSenders
 import com.quint.docscanner.data.Listing
 import com.quint.docscanner.data.SenderSuggestion
@@ -851,6 +853,114 @@ class ArchiveViewModelTest {
     }
 
     @Test
+    fun `the search says how many documents are unread, until all are read`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val progress = MutableStateFlow(ReadingProgress(read = 1, unread = 3))
+            repository.progressOf = { progress }
+            val viewModel = viewModelWithDocument()
+            assertEquals("No search", 0, viewModel.uiState.unreadInSearch)
+
+            viewModel.updateSearchQuery("cable")
+            assertEquals(3, viewModel.uiState.unreadInSearch)
+            viewModel.updateSearchQuery("  ")
+            assertEquals("No search", 0, viewModel.uiState.unreadInSearch)
+            viewModel.updateSearchQuery("cable")
+
+            progress.value = ReadingProgress(read = 3, unread = 0, unreadable = listOf(UnreadableDocument("A.pdf", "B")))
+            advanceUntilIdle()
+            assertEquals(0, viewModel.uiState.unreadInSearch)
+        }
+
+    @Test
+    fun `before the archive has loaded, the search has no notice and the settings show what is known`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val listed = CompletableDeferred<Unit>()
+            val progress = MutableStateFlow(ReadingProgress(read = 0, unread = 0))
+            repository.progressOf = { progress }
+            repository.folders = listOf(insurance)
+            repository.beforeListingDocuments = { listed.await() }
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            assertNull("No archive", viewModel.uiState.shownReadingProgress)
+
+            repository.root.value = rootUri
+            viewModel.updateSearchQuery("cable")
+            advanceUntilIdle()
+            assertNull("Not known to be empty yet", viewModel.uiState.shownReadingProgress)
+            progress.value = ReadingProgress(read = 1, unread = 3)
+            advanceUntilIdle()
+            assertEquals(progress.value, viewModel.uiState.shownReadingProgress)
+            assertEquals(0, viewModel.uiState.unreadInSearch)
+
+            listed.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(3, viewModel.uiState.unreadInSearch)
+            // It stays while the user changes something and the archive is loaded again.
+            repository.beforeListingDocuments = { awaitCancellation() }
+            viewModel.createFolder("New")
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.isLoading)
+            assertEquals(3, viewModel.uiState.unreadInSearch)
+        }
+
+    @Test
+    fun `an empty archive is shown as such once it has loaded`() = runTest(mainDispatcherRule.dispatcher) {
+        repository.root.value = rootUri
+        val viewModel = viewModel()
+        viewModel.updateSearchQuery("cable")
+        advanceUntilIdle()
+
+        assertEquals(ReadingProgress(read = 0, unread = 0), viewModel.uiState.shownReadingProgress)
+        assertEquals(0, viewModel.uiState.unreadInSearch)
+    }
+
+    @Test
+    fun `the numbers of the previous archive are never shown for another one`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val late = CompletableDeferred<Unit>()
+            val otherUri = mock(Uri::class.java)
+            repository.progressOf = { uri ->
+                flow {
+                    if (uri == rootUri) {
+                        emit(ReadingProgress(read = 1, unread = 3))
+                        // Does not even notice that nobody waits for it any more.
+                        withContext(NonCancellable) { late.await() }
+                        emit(ReadingProgress(read = 2, unread = 2))
+                    } else {
+                        awaitCancellation()
+                    }
+                }
+            }
+            val viewModel = viewModelWithDocument()
+            viewModel.updateSearchQuery("cable")
+            assertEquals(3, viewModel.uiState.unreadInSearch)
+
+            repository.root.value = otherUri
+            advanceUntilIdle()
+            assertEquals(otherUri, viewModel.uiState.rootUri)
+            assertNull(viewModel.uiState.shownReadingProgress)
+            late.complete(Unit)
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.shownReadingProgress)
+            assertEquals(0, viewModel.uiState.unreadInSearch)
+        }
+
+    @Test
+    fun `numbers that cannot be read are not shown, and the archive is`() = runTest(mainDispatcherRule.dispatcher) {
+        repository.progressOf = {
+            flow {
+                emit(ReadingProgress(read = 1, unread = 3))
+                throw IOException("private letter")
+            }
+        }
+        val viewModel = viewModelWithDocument()
+
+        assertNull(viewModel.uiState.shownReadingProgress)
+        assertEquals(1, viewModel.uiState.documents.size)
+        assertTrue(ShadowLog.getLogs().none { "private letter" in "${it.msg} ${it.throwable}" })
+    }
+
+    @Test
     fun `search and folder changes made while the archive is loading stay`() =
         runTest(mainDispatcherRule.dispatcher) {
             repository.folders = listOf(insurance, taxes)
@@ -1383,6 +1493,7 @@ class ArchiveViewModelTest {
         /** URIs of the documents that have stored details. */
         val storedDetails = mutableSetOf<String>()
         var beforeListingDocuments: suspend () -> Unit = {}
+        var progressOf: (Uri) -> Flow<ReadingProgress> = { flowOf(ReadingProgress(read = 0, unread = 0)) }
         var beforeReconciling: suspend () -> Unit = {}
         var beforeSaving: suspend () -> Unit = {}
         var saveFailure: Exception? = null
@@ -1456,6 +1567,8 @@ class ArchiveViewModelTest {
         }
 
         override suspend fun readUnreadDocuments(rootUri: Uri) = Unit
+
+        override fun readingProgress(rootUri: Uri): Flow<ReadingProgress> = progressOf(rootUri)
 
         override suspend fun renameDocument(
             rootUri: Uri,

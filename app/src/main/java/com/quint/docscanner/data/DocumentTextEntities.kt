@@ -130,3 +130,28 @@ data class FileVersion(val size: Long?, val modifiedAt: Long?) {
 
     private fun agree(one: Long?, another: Long?) = one == null || another == null || one == another
 }
+
+/** How many documents are in [state]. [name] and [folderName] are those of any of them. */
+data class ReadingCount(val state: ReadingState, val name: String, val folderName: String, val count: Int)
+
+/** How much of an archive the search in the texts covers. Each document is in one of the three. */
+data class ReadingProgress(
+    val read: Int,
+    /** Also those that have to be read again, and those that wait because they stopped the reading. */
+    val unread: Int,
+    /** By name. */
+    val unreadable: List<UnreadableDocument> = emptyList()
+) {
+    val total get() = read + unread + unreadable.size
+
+    companion object {
+        fun of(counts: List<ReadingCount>) = ReadingProgress(
+            read = counts.filter { it.state == ReadingState.READ }.sumOf { it.count },
+            unread = counts.filter { it.state == ReadingState.UNREAD }.sumOf { it.count },
+            unreadable = counts.filter { it.state == ReadingState.UNREADABLE }
+                .map { UnreadableDocument(it.name, it.folderName) }
+        )
+    }
+}
+
+data class UnreadableDocument(val name: String, val folderName: String)

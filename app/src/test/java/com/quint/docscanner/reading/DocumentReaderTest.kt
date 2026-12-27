@@ -24,6 +24,8 @@ import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.DocumentChangedException
 import com.quint.docscanner.data.DocumentDetails
+import com.quint.docscanner.data.ReadingProgress
+import com.quint.docscanner.data.UnreadableDocument
 import com.quint.docscanner.filterAndSortDocuments
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +35,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -966,6 +969,63 @@ class DocumentReaderTest {
             assertTrue(secret, logged.none { secret.lowercase() in it.lowercase() })
         }
     }
+
+    @Test
+    fun theProgress_followsTheReading_forTheDocumentsOfThisArchive() = runBlocking {
+        assertEquals(ReadingProgress(read = 0, unread = OLDER.size), progress())
+        pdfs.put("Kabel", "Kabel")
+        pdfs.put("Locked", "Geheim")
+        saveScan("Kabel")
+        saveScan("Locked")
+        assertEquals(ReadingProgress(read = 0, unread = 7), progress())
+
+        pdfs.beforeReading = { title, _ -> if (title == "Locked") throw UnreadablePdfException() }
+        assertTrue(run())
+        val locked = UnreadableDocument("Locked.pdf", "Insurance")
+        assertEquals(ReadingProgress(read = 6, unread = 0, unreadable = listOf(locked)), progress())
+
+        // Its old text still counts, but not what it says now.
+        now += MINUTE
+        archive.file("Insurance/Kabel.pdf").writeBytes(samplePdf("Router and more"))
+        documents()
+        assertEquals(ReadingProgress(read = 5, unread = 1, unreadable = listOf(locked)), progress())
+
+        rename("Locked", "Letter")
+        assertEquals(listOf("Letter.pdf"), progress().unreadable.map { it.name })
+        repository.deleteDocument(archive.uri, ArchiveFolder("Insurance"), document("Letter"))
+        assertEquals(ReadingProgress(read = 5, unread = 1), progress())
+
+        val otherArchive = SampleBackupLocation(temporaryFolder.root).uri
+        assertEquals(ReadingProgress(read = 0, unread = 0), repository.readingProgress(otherArchive).first())
+    }
+
+    @Test
+    fun aDocumentThatIsHeldBack_isStillUnread() = runBlocking {
+        pdfs.put("Scan", "Kabel")
+        saveScan("Scan")
+        repeat(2) { crashAt("Scan", 1) }
+
+        run()
+        assertEquals(ReadingProgress(read = OLDER.size, unread = 1), progress())
+    }
+
+    @Test
+    fun theProgress_isReportedOnlyWhenItChanges() = runBlocking {
+        pdfs.put("Scan", "One", "Two", "Three")
+        saveScan("Scan")
+        val reported = mutableListOf<ReadingProgress>()
+        val observing = launch(Dispatchers.IO) { repository.readingProgress(archive.uri).collect { reported += it } }
+        withTimeout(10_000) { while (reported.isEmpty()) delay(10) }
+        run()
+        withTimeout(10_000) { while (reported.last().unread > 0) delay(10) }
+        observing.cancelAndJoin()
+
+        assertEquals(ReadingProgress(read = 0, unread = 6), reported.first())
+        assertEquals(ReadingProgress(read = 6, unread = 0), reported.last())
+        assertTrue("Repeated: $reported", reported.zipWithNext().none { (one, next) -> one == next })
+    }
+
+    private suspend fun progress() = repository.readingProgress(archive.uri).first()
 
     /** Whether the run has left nothing to do. */
     private suspend fun run(isOnFreeNetwork: Boolean = true) = result(isOnFreeNetwork) == ReadingResult.Done

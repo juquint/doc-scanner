@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -198,6 +199,12 @@ class ArchiveRepository(
             Log.w(TAG, "Could not schedule the reading: ${error.javaClass.simpleName}")
         }
     }
+
+    override fun readingProgress(rootUri: Uri): Flow<ReadingProgress> =
+        textDao.observeCounts(rootUri.toString())
+            .map(ReadingProgress::of)
+            // Each try and each page of a document changes its row too.
+            .distinctUntilChanged()
 
     /** Cannot be cancelled in between, or the file would have its new name and the details the old URI. */
     override suspend fun renameDocument(

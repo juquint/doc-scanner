@@ -144,6 +144,16 @@ abstract class DocumentTextDao {
         update(reading.copy(state = ReadingState.UNREADABLE, isNewScan = false, replacesText = false, tries = 0))
     }
 
+    /** The unreadable documents one by one, the others counted by their state. */
+    @Query(
+        "SELECT COALESCE(state, 'UNREAD') AS state, name, folderName, COUNT(*) AS count FROM document_metadata " +
+            "LEFT JOIN document_reading ON documentId = document_metadata.id " +
+            "WHERE archiveUri = :archiveUri " +
+            "GROUP BY COALESCE(state, 'UNREAD'), CASE WHEN state = 'UNREADABLE' THEN document_metadata.id END " +
+            "ORDER BY name COLLATE NOCASE, folderName COLLATE NOCASE"
+    )
+    abstract fun observeCounts(archiveUri: String): Flow<List<ReadingCount>>
+
     /** The pages that count in the search. Emits again whenever that changes. */
     @Query(
         "SELECT document_page.id, documentId FROM document_page " +

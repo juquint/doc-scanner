@@ -34,6 +34,12 @@
     <string name="appearance_light">Hell</string>
     <string name="appearance_dark">Dunkel</string>
     <string name="follow_system">System</string>
+    <string name="reading">Suche im Text</string>
+    <string name="reading_empty">Noch keine Dokumente</string>
+    <string name="reading_progress_one">%1$s von %2$s Dokument gelesen</string>
+    <string name="reading_progress_other">%1$s von %2$s Dokumenten gelesen</string>
+    <string name="reading_goes_on">Den Rest liest die App im Hintergrund. Klappt das bei einem Dokument nicht, versucht sie es später noch einmal.</string>
+    <string name="reading_unreadable">Diese PDFs kann die App nicht lesen, zum Beispiel wegen eines Passworts oder weil sie beschädigt sind. Die Suche findet sie nur über Name und Details:</string>
     <string name="learned_senders">Gelernte Absender</string>
     <string name="no_learned_senders">Noch keine. Wenn du nach dem Scannen einen Absender einträgst oder korrigierst, lernt ihn die App.</string>
     <string name="learned_sender_delete">Gelernten Absender %1$s löschen</string>
@@ -107,6 +113,8 @@
     <string name="filter_label">%1$s: %2$s</string>
     <string name="date_range">%1$s – %2$s</string>
     <string name="no_documents">Hier sind noch keine Dokumente.</string>
+    <string name="unread_in_search_one">Der Text von %1$s Dokument ist noch nicht gelesen. Es können Treffer fehlen.</string>
+    <string name="unread_in_search_other">Der Text von %1$s Dokumenten ist noch nicht gelesen. Es können Treffer fehlen.</string>
     <string name="found_in_text">Im Text gefunden (%1$s)</string>
     <string name="passage_page">Seite %1$s</string>
     <string name="passage_description">Gefunden auf Seite %1$s: %2$s</string>

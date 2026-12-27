@@ -320,7 +320,7 @@ private fun RemoveLocationButton(enabled: Boolean, onRemove: () -> Unit) {
 }
 
 @Composable
-private fun SecondaryText(text: String) {
+fun SecondaryText(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,

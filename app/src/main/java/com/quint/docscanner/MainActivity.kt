@@ -412,6 +412,7 @@ fun ArchiveScreen(
             onDeleteLearnedSender = onDeleteLearnedSender,
             backup = backup.copy(canChoose = state.rootUri != null),
             backupActions = backupActions,
+            reading = state.shownReadingProgress,
             installedVersion = installedVersion,
             onWhatsNewOpened = onUpdateSeen,
             snackbarHostState = snackbarHostState,
@@ -705,7 +706,8 @@ private fun DocumentsContent(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            // In one item with the search field, which would lose the focus if its position changed.
+            // In one item with the search field, which would lose the focus if its position changed. The list
+            // does not move either when the notice below it goes while the user has scrolled down.
             if (stalledBackup != null) {
                 StalledBackupNotice(stalledBackup, onOpenSettings, Modifier.padding(bottom = 10.dp))
             }
@@ -728,6 +730,17 @@ private fun DocumentsContent(
                 singleLine = true,
                 shape = MaterialTheme.shapes.extraLarge
             )
+            if (state.unreadInSearch > 0) {
+                Text(
+                    stringResource(
+                        if (state.unreadInSearch == 1) R.string.unread_in_search_one else R.string.unread_in_search_other,
+                        state.unreadInSearch.toString()
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp)
+                )
+            }
         }
         item {
             Row(

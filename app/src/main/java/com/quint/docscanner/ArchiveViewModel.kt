@@ -17,6 +17,7 @@ import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.data.LearnedSenders
 import com.quint.docscanner.data.Listing
+import com.quint.docscanner.data.ReadingProgress
 import com.quint.docscanner.data.SenderSuggestion
 import com.quint.docscanner.data.suggestName
 import com.quint.docscanner.data.suggestSender
@@ -64,6 +65,10 @@ data class ArchiveUiState(
     val searchFilter: DocumentSearchFilter = DocumentSearchFilter(),
     /** What was found last in the texts. It can belong to an earlier search. */
     val textMatches: TextMatches? = null,
+    /** Null until it is known. */
+    val readingProgress: ReadingProgress? = null,
+    /** Whether [documents] has been loaded since the app was started or this archive was chosen. */
+    val hasLoadedArchive: Boolean = false,
     val archiveLoadFailed: Boolean = false,
     val isLoading: Boolean = true,
     val message: UiText? = null
@@ -87,6 +92,17 @@ data class ArchiveUiState(
     val textSearchRequest: TextSearchRequest?
         get() = rootUri?.takeIf { searchFilter.query.isNotBlank() }
             ?.let { TextSearchRequest(it, documents, searchFilter) }
+
+    /**
+     * How many documents the running search may miss because their text is not read. None before the
+     * archive has loaded, because until then no document is shown either.
+     */
+    val unreadInSearch: Int
+        get() = readingProgress?.takeIf { hasLoadedArchive && searchFilter.query.isNotBlank() }?.unread ?: 0
+
+    /** Null while an archive that is loaded for the first time could still turn out not to be empty. */
+    val shownReadingProgress: ReadingProgress?
+        get() = readingProgress?.takeIf { hasLoadedArchive || it.total > 0 }
 
     /** What the filter for the kind offers while [chosen] is selected in it. */
     fun kindOptions(chosen: DetailFilter) = detailOptions(documents.map { it.kind }, chosen, kindSelection)
@@ -131,9 +147,11 @@ class ArchiveViewModel(
         private set(value) {
             currentState.value = value
             textSearchRequest.value = value.textSearchRequest
+            shownRoot.value = value.rootUri
         }
 
     private val textSearchRequest = MutableStateFlow<TextSearchRequest?>(null)
+    private val shownRoot = MutableStateFlow<Uri?>(null)
 
     private var recognition: Job? = null
     private val selectionObserver: Job
@@ -161,6 +179,9 @@ class ArchiveViewModel(
         // Forgets the search for an earlier input as soon as there is a later one.
         viewModelScope.launch {
             textSearchRequest.collectLatest { request -> if (request != null) searchTexts(request) }
+        }
+        viewModelScope.launch {
+            shownRoot.collectLatest { rootUri -> if (rootUri != null) followReading(rootUri) }
         }
         selectionObserver = viewModelScope.launch {
             repository.archiveRootUri.collectLatest { rootUri ->
@@ -437,6 +458,19 @@ class ArchiveViewModel(
             .collect { uiState = uiState.copy(textMatches = TextMatches(request, it)) }
     }
 
+    private suspend fun followReading(rootUri: Uri) {
+        fun show(progress: ReadingProgress?) {
+            // The user may have chosen another archive just now.
+            if (rootUri == uiState.rootUri) uiState = uiState.copy(readingProgress = progress)
+        }
+        repository.readingProgress(rootUri)
+            .catch { error ->
+                Log.w(TAG, "Could not read how far the reading is: ${error.javaClass.simpleName}")
+                show(null)
+            }
+            .collect { show(it) }
+    }
+
     fun updateFolderFilter(folderName: String?) {
         uiState = uiState.copy(searchFilter = uiState.searchFilter.copy(folderName = folderName))
     }
@@ -508,6 +542,8 @@ class ArchiveViewModel(
         documentBeingRenamed = null,
         documentBeingEdited = null,
         documentPendingDeletion = null,
+        readingProgress = null,
+        hasLoadedArchive = false,
         searchFilter = searchFilter.copy(folderName = null, kinds = DetailFilter(), senders = DetailFilter())
     )
 
@@ -623,6 +659,7 @@ class ArchiveViewModel(
                 !archive.folders.isComplete || archive.folders.entries.any { it.name == name }
             }
         ),
+        hasLoadedArchive = true,
         archiveLoadFailed = false
     )
 

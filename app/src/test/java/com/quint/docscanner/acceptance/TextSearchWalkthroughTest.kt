@@ -1,16 +1,21 @@
 package com.quint.docscanner.acceptance
 
+import android.app.NotificationManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -22,12 +27,14 @@ import com.quint.docscanner.R
 import com.quint.docscanner.reading.UnreadablePdfException
 import com.quint.docscanner.reading.WorkManagerReadingScheduler
 import kotlinx.coroutines.CompletableDeferred
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.IOException
 
@@ -256,6 +263,180 @@ class TextSearchWalkthroughTest {
 
         app.waitForText("Found in the text (1)")
         app.compose.onNode(hasSetTextAction()).assertIsFocused()
+    }
+
+    @Test
+    fun theNoticeAndTheSettings_followTheReading() {
+        putALockedAndASlowPdf()
+        app.openSampleArchive()
+        app.compose.onNodeWithText("has not been read yet", substring = true).assertDoesNotExist()
+        openSettings()
+        showProgress("0 of 5 documents read")
+        app.screenshot("reading-settings-start")
+        app.compose.onNodeWithText(app.text(R.string.reading_unreadable)).assertDoesNotExist()
+        closeSettings()
+
+        app.compose.onNode(hasSetTextAction()).performClick()
+        search("a")
+        app.waitForText("The text of 5 documents has not been read yet. Matches may be missing.")
+        app.compose.onNode(hasSetTextAction()).assertIsFocused()
+        app.screenshot("reading-notice")
+
+        letReadingStart()
+        app.waitForText("The text of 1 document has not been read yet. Matches may be missing.")
+        app.compose.onNode(hasSetTextAction()).assertIsFocused()
+        app.screenshot("reading-notice-one")
+        openSettings()
+        showProgress("3 of 5 documents read")
+        app.compose.onNodeWithText(app.text(R.string.reading_goes_on)).assertExists()
+        app.compose.onNodeWithText("Car policy").assertExists()
+        app.screenshot("reading-settings-locked")
+
+        // The number follows while the settings are open.
+        lastPage.complete(Unit)
+        app.waitForText("4 of 5 documents read")
+        app.compose.onNodeWithText(app.text(R.string.reading_goes_on)).assertDoesNotExist()
+        app.compose.onNodeWithText(app.text(R.string.reading_unreadable)).assertExists()
+        app.screenshot("reading-settings-done")
+        closeSettings()
+        app.waitForText("Car policy")
+        // One PDF is unreadable, but nothing is unread any more.
+        app.compose.onNodeWithText("not been read yet", substring = true).assertDoesNotExist()
+
+        val notifications = RuntimeEnvironment.getApplication().getSystemService(NotificationManager::class.java)
+        assertEquals(0, shadowOf(notifications).size())
+    }
+
+    @Test
+    fun theNoticeGoes_withoutTheSearchFieldLosingTheFocus() {
+        putALockedAndASlowPdf()
+        app.openSampleArchive()
+        app.compose.onNode(hasSetTextAction()).performClick()
+        search("policy")
+        letReadingStart()
+        app.waitForTextPart("The text of 1 document has not been read yet")
+
+        lastPage.complete(Unit)
+        waitUntil { app.compose.onAllNodesWithText("not been read yet", substring = true).fetchSemanticsNodes().isEmpty() }
+        app.compose.onNode(hasSetTextAction()).assertIsFocused()
+        app.screenshot("reading-notice-gone")
+    }
+
+    @Test
+    fun theListStaysWhereItIs_whenTheNoticeGoesWhileTheUserHasScrolledDown() {
+        putALockedAndASlowPdf()
+        app.openSampleArchive()
+        repeat(12) { app.archive.addDocument("Insurance/Policy $it.pdf") }
+        app.reloadArchive()
+        search("policy")
+        letReadingStart()
+        app.waitForTextPart("The text of 1 document has not been read yet")
+        val list = app.compose.onNode(hasScrollToNodeAction())
+        // The field with the notice, three rows and four documents are further up.
+        list.performScrollToIndex(8)
+        app.compose.onNodeWithText("not been read yet", substring = true).assertIsNotDisplayed()
+        fun shown() = app.compose.onAllNodesWithText("Policy ", substring = true).fetchSemanticsNodes()
+            .associate { it.config[SemanticsProperties.Text] to it.boundsInRoot.top }
+        val before = shown()
+        assertTrue(before.size > 2)
+
+        lastPage.complete(Unit)
+        waitUntil { runs().all { it.state.isFinished } }
+        assertEquals(before, shown())
+        list.performScrollToNode(hasSetTextAction())
+        app.compose.onNodeWithText("not been read yet", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun withoutAnArchive_andWithAnEmptyOne_thereIsNothingToRead() {
+        openSettings()
+        app.compose.onNodeWithText(app.text(R.string.reading)).assertDoesNotExist()
+        closeSettings()
+
+        app.pickDirectory(R.string.setup_choose, app.backupLocation.uri)
+        app.waitForText(app.text(R.string.no_documents))
+        search("a")
+        app.waitForText(app.text(R.string.no_matches))
+        app.compose.onNodeWithText("not been read yet", substring = true).assertDoesNotExist()
+        openSettings()
+        showProgress(app.text(R.string.reading_empty))
+        app.screenshot("reading-settings-empty")
+    }
+
+    @Test
+    fun theSettingsStillShowTheNumbers_whenTheArchiveCannotBeRead_andThoseOfAnotherAfterwards() {
+        app.openSampleArchive()
+        letReadingStart()
+        waitUntil { runs().all { it.state.isFinished } }
+        app.archive.makeUnlistable()
+        app.reloadDisturbedArchive()
+        openSettings()
+        showProgress("5 of 5 documents read")
+        closeSettings()
+
+        app.backupLocation.file("Letters").mkdir()
+        app.backupLocation.file("Letters/Letter.pdf").writeBytes(samplePdf("Other letter"))
+        app.pickDirectory(R.string.change_archive_location, app.backupLocation.uri)
+        waitUntil { app.documentNames() == listOf("Letter.pdf") }
+        openSettings()
+        showProgress("0 of 1 document read")
+    }
+
+    @Test
+    @Config(qualifiers = "+de-rDE")
+    fun theNoticeAndTheSettings_inGerman() {
+        showStateInAllSizes("de", "Der Text von 1 Dokument ist noch nicht gelesen. Es können Treffer fehlen.", "3 von 5 Dokumenten gelesen")
+    }
+
+    @Test
+    fun theNoticeAndTheSettings_inEnglish() {
+        showStateInAllSizes("en", "The text of 1 document has not been read yet. Matches may be missing.", "3 of 5 documents read")
+    }
+
+    private fun showStateInAllSizes(language: String, notice: String, progress: String) {
+        putALockedAndASlowPdf()
+        app.openSampleArchive()
+        letReadingStart()
+        for ((scale, size) in listOf(1f to "", 2f to "-large-font")) {
+            RuntimeEnvironment.setFontScale(scale)
+            app.compose.activityRule.scenario.recreate()
+            search("a")
+            app.waitForText(notice)
+            app.screenshot("reading-notice-$language$size")
+            openSettings()
+            showProgress(progress)
+            app.screenshot("reading-settings-$language$size")
+            app.compose.onNodeWithText("Insurance").performScrollTo()
+            app.screenshot("reading-settings-$language$size-end")
+            closeSettings()
+        }
+    }
+
+    /** One PDF is locked, and the oldest one is not read before [lastPage]. */
+    private fun putALockedAndASlowPdf() {
+        app.pdfs.put("Car policypdf", "Never read")
+        app.pdfs.put("Vaccination recordpdf", "Tetanus")
+        app.pdfs.beforeReading = { title, _ ->
+            if (title == "Car policypdf") throw UnreadablePdfException() else lastPage.await()
+        }
+    }
+
+    private val lastPage = CompletableDeferred<Unit>()
+
+    /** Only one run reads at a time in the whole process, so one that waits would block the next test. */
+    @After
+    fun endTheReading() {
+        lastPage.complete(Unit)
+    }
+
+    private fun openSettings() =
+        app.compose.onNodeWithContentDescription(app.text(R.string.settings)).performClick()
+
+    private fun closeSettings() = app.compose.onNodeWithContentDescription(app.text(R.string.back)).performClick()
+
+    private fun showProgress(text: String) {
+        app.waitForText(text)
+        app.compose.onNodeWithText(text).performScrollTo()
     }
 
     @Test
