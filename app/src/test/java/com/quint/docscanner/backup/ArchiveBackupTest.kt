@@ -18,6 +18,7 @@ import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.data.FolderUnconfirmedException
 import com.quint.docscanner.data.hasLastingAccess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -851,6 +852,34 @@ class ArchiveBackupTest {
 
         assertEquals(archivedFiles(), location.files())
         assertEquals(1, location.directory.list().orEmpty().count { it.startsWith("New") })
+    }
+
+    /** A run in between must not leave out an empty folder for good. */
+    @Test
+    fun aFolderThatIsOnlyConfirmedLater_isBackedUp() = runBlocking {
+        backUpEverything()
+        archive.storage.beforeCreatingFolder = {
+            archive.makeUnlistable()
+            throw IllegalStateException("Connection lost")
+        }
+        val attempt = try {
+            repository.createFolder(archive.uri, "Travel", FolderColor.PINK)
+            throw AssertionError("Should not be confirmed")
+        } catch (error: FolderUnconfirmedException) {
+            error.attempt
+        }
+        archive.makeReadable()
+        assertUpToDate()
+        assertTrue(run())
+
+        // The network drive only now shows what it was asked to create.
+        archive.file("Travel").mkdir()
+        repository.createFolder(archive.uri, "Travel", FolderColor.PINK, attempt)
+        assertEquals(1, status().outstanding.size)
+        assertTrue(run())
+
+        assertEquals(FolderColor.PINK, location.data().folders.single { it.name == "Travel" }.color)
+        assertUpToDate()
     }
 
     private fun SampleBackupLocation.pdfs() = files().filterNot { it.endsWith(BackupStorage.UNFINISHED) }.toSet()

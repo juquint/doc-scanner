@@ -170,7 +170,7 @@ class NewFolderWalkthroughTest {
     }
 
     @Test
-    fun aLostConnectionAndCancel_leaveTheFolderInItsColour() {
+    fun aLostConnectionAndCancel_leaveTheFolderInTheDefaultColour() {
         app.openSampleArchive()
         app.archive.loseNextFolderAnswer(isGone = true)
         app.createFolder("Travel", R.string.color_pink)
@@ -180,7 +180,27 @@ class NewFolderWalkthroughTest {
         app.compose.onNodeWithText("Cancel").performClick()
 
         app.waitForText("Travel")
-        assertEquals(FolderColor.PINK, app.folderColor("Travel"))
+        assertEquals(FolderColor.BLUE, app.folderColor("Travel"))
+    }
+
+    /** It must not get the colour of an attempt that never created it. */
+    @Test
+    fun aFolderCreatedOnThePcAfterAFailedAttempt_hasTheDefaultColour() {
+        app.openSampleArchive()
+        app.archive.storage.beforeCreatingFolder = {
+            app.archive.makeUnlistable()
+            throw IllegalStateException("Connection lost")
+        }
+        app.createFolder("Travel", R.string.color_pink)
+        app.waitForText(app.text(R.string.cause_folder_unconfirmed))
+        app.archive.makeReadable()
+        app.compose.onNodeWithText("Cancel").performClick()
+
+        app.archive.file("Travel").mkdir()
+        app.reloadArchive()
+
+        app.waitForText("Travel")
+        assertEquals(FolderColor.BLUE, app.folderColor("Travel"))
     }
 
     /** One that is there now but was created by someone else is not taken for the app's own. */
@@ -202,7 +222,7 @@ class NewFolderWalkthroughTest {
             repository.createFolder(app.archive.uri, "Phone", FolderColor.RED, attempt)
         )
         val colors = repository.listFolders(app.archive.uri).entries.associate { it.name to it.color }
-        assertEquals(FolderColor.PINK, colors["Travel"])
+        assertEquals(FolderColor.BLUE, colors["Travel"])
         assertEquals(FolderColor.RED, colors["Phone"])
     }
 }

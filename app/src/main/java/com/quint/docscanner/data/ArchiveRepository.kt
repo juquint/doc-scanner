@@ -102,16 +102,11 @@ class ArchiveRepository(
         // Once the folder is there, its colour follows even if the app is just being closed.
         withContext(NonCancellable) {
             // The storage provider may have replaced characters it does not allow.
-            val folderName = try {
-                root.createDirectory(name)?.name ?: confirmedName(rootUri, attempt)
-            } catch (error: FolderUnconfirmedException) {
-                // The folder may appear later, even if the user does not try again.
-                if (listing.isComplete) storeColor(name)
-                throw error
-            }
+            val folderName = root.createDirectory(name)?.name ?: confirmedName(rootUri, attempt)
             // A folder deleted outside the app may have left its colour under this name. But if one
             // called so was listed, or may be missing from the listing, the colour belongs to it.
-            // Not stored before the folder is there: it starts a backup, which would miss the folder.
+            // Not stored before the folder is known to be there: that starts a backup, which would miss it,
+            // and another folder of that name could get the colour later.
             if (listing.isComplete && listing.entries.none { it.name == folderName }) storeColor(folderName)
             ArchiveFolder(folderName, color)
         }
