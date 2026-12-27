@@ -33,7 +33,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 - Ein Scan landet nicht mehr in einem anderen Ordner als dem, nach dem du die Dokumentenliste gerade filterst
 - Beim Start der App blitzt nicht mehr kurz die Seite zum Einrichten des Archivs auf
-- „Filter zurücksetzen“ steht nicht mehr doppelt da, wenn kein Dokument zu deinen Filtern passt. Dafür gibt es den Knopf jetzt auch in einem leeren Ordner
+- „Filter zurücksetzen“ steht nicht mehr doppelt da, wenn kein Dokument zu deinen Filtern passt
 
 ## 1.7.0 - 2026-12-27
 

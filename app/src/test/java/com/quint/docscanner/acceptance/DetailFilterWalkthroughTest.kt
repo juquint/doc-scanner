@@ -103,18 +103,6 @@ class DetailFilterWalkthroughTest {
     }
 
     @Test
-    fun anEmptyFolder_leadsBackToAllDocuments() {
-        app.archive.file("Travel").mkdir()
-        app.openSampleArchive()
-        app.compose.onNode(hasText("Travel") and hasClickAction()).performScrollTo().performClick()
-        app.compose.onNodeWithText("No documents here yet.").assertIsDisplayed()
-        app.screenshot("filter-empty-folder")
-        app.compose.onNodeWithText("Reset filters").performClick()
-        assertShown("Car policy", "Home contents")
-        app.compose.onNodeWithText("Reset filters").assertDoesNotExist()
-    }
-
-    @Test
     fun searching_forgivesOtherSpellings() {
         app.archive.addDocument("Taxes/Account DE02 1203 0000 0000 2020 51.pdf")
         app.openSampleArchive()

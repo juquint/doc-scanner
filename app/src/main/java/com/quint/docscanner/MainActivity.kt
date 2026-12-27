@@ -769,9 +769,7 @@ private fun DocumentsContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     // With active filters, the button is next to their chips.
-                    if (filter.activeFilters == 0 && (isNarrowed || filter.folderName != null)) {
-                        ResetFiltersButton(onResetFilters)
-                    }
+                    if (isNarrowed && filter.activeFilters == 0) ResetFiltersButton(onResetFilters)
                     if (state.hasNoFolders) {
                         Button(onClick = onCreateFirstFolder, modifier = Modifier.padding(top = 16.dp)) {
                             Text(stringResource(R.string.create_first_folder))
