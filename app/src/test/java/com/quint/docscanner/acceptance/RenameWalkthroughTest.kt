@@ -437,7 +437,7 @@ class RenameWalkthroughTest {
     }
 
     private fun enterSender(document: String, sender: String) {
-        app.compose.onNodeWithContentDescription("More options for $document.pdf").performClick()
+        app.openDocumentMenu(document)
         app.compose.onNodeWithText("Edit details").performClick()
         app.compose.onNode(field("Sender")).performTextReplacement(sender)
         app.compose.onNodeWithText("Save").performClick()

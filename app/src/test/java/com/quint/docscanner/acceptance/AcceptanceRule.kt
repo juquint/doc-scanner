@@ -11,6 +11,7 @@ import android.os.LocaleList
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -26,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.espresso.Espresso
@@ -230,9 +232,15 @@ class AcceptanceRule : TestRule {
         compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
     }
 
+    /** Not by touch, because a message or the button for scanning may lie above the button of the menu. */
+    fun openDocumentMenu(document: String) {
+        compose.onNodeWithContentDescription("More options for $document.pdf")
+            .performSemanticsAction(SemanticsActions.OnClick)
+    }
+
     /** Renames through the menu of the document; both names are without ".pdf". */
     fun renameDocument(from: String, to: String) {
-        compose.onNodeWithContentDescription("More options for $from.pdf").performClick()
+        openDocumentMenu(from)
         compose.onNodeWithText("Rename").performClick()
         compose.onNodeWithText("PDF name").performTextReplacement(to)
         compose.onNode(hasText("Rename") and hasClickAction()).performClick()
