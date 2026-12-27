@@ -14,6 +14,7 @@ import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.DocumentChangedException
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.data.FolderExistsException
 import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.data.LearnedSenders
 import com.quint.docscanner.data.Listing
@@ -57,6 +58,8 @@ data class ArchiveUiState(
     val selectedFolder: ArchiveFolder? = null,
     val documents: List<ArchiveDocument> = emptyList(),
     val pendingScanUri: Uri? = null,
+    /** What is in the dialog for a new folder, or null if it is closed. */
+    val newFolder: NewFolder? = null,
     val documentBeingRenamed: ArchiveDocument? = null,
     val documentBeingEdited: ArchiveDocument? = null,
     val documentPendingDeletion: ArchiveDocument? = null,
@@ -257,15 +260,52 @@ class ArchiveViewModel(
         }
     }
 
-    fun createFolder(name: String) {
+    /** Opens the dialog for a new folder. Once that is created, the dialog closes and it is the selected folder. */
+    fun beginNewFolder() {
+        if (uiState.rootUri == null || uiState.newFolder != null) return
+        uiState = uiState.copy(newFolder = NewFolder(), message = null)
+    }
+
+    fun changeNewFolder(name: String, color: FolderColor) {
+        val newFolder = uiState.newFolder?.takeUnless { it.isCreating } ?: return
+        uiState = uiState.copy(newFolder = newFolder.copy(name = name, color = color))
+    }
+
+    fun cancelNewFolder() {
+        val newFolder = uiState.newFolder?.takeUnless { it.isCreating } ?: return
+        uiState = uiState.copy(newFolder = null)
+        // The folder may be there after all.
+        if (newFolder.unconfirmedAttempt != null) reloadQuietly()
+    }
+
+    fun createNewFolder() {
         val rootUri = uiState.rootUri ?: return
+        // The second of two quick taps finds it creating already.
+        val newFolder = uiState.newFolder?.takeUnless { it.isCreating } ?: return
         val choicesBefore = folderChoices
+        uiState = uiState.copy(newFolder = newFolder.copy(isCreating = true, error = null))
         viewModelScope.launch {
             runOperation(R.string.failed_create_folder) {
-                val folder = repository.createFolder(rootUri, name)
-                // Before the reload and only if the user has not chosen another folder meanwhile.
-                if (rootUri == uiState.rootUri && folderChoices == choicesBefore) {
-                    uiState = uiState.copy(selectedFolder = folder)
+                val folder = try {
+                    repository.createFolder(rootUri, newFolder.name, newFolder.color, newFolder.unconfirmedAttempt)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    // If the user has chosen another archive meanwhile, the dialog is gone.
+                    if (rootUri != uiState.rootUri) throw error
+                    uiState = uiState.copy(newFolder = newFolder.withFailure(error))
+                    // It was created outside the app, so the user does not see it yet.
+                    if (error is FolderExistsException && uiState.folders.none { it.name == error.existingName }) {
+                        reloadQuietly()
+                    }
+                    return@runOperation
+                }
+                // Before the reload, which can take long, and only if the user has not chosen another folder meanwhile.
+                if (rootUri == uiState.rootUri) {
+                    uiState = uiState.copy(
+                        newFolder = null,
+                        selectedFolder = if (folderChoices == choicesBefore) folder else uiState.selectedFolder
+                    )
                 }
                 finishAndReload(rootUri) { it.copy(message = UiText(R.string.folder_ready, folder.name)) }
             }
@@ -565,6 +605,7 @@ class ArchiveViewModel(
         folders = emptyList(),
         selectedFolder = null,
         documents = emptyList(),
+        newFolder = null,
         documentBeingRenamed = null,
         documentBeingEdited = null,
         documentPendingDeletion = null,

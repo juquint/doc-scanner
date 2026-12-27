@@ -47,7 +47,7 @@ class ArchiveWalkthroughTest {
     fun aFolderTheStorageNamesDifferently_getsTheNextScan() {
         app.openSampleArchive()
         openFolders()
-        createFolder("Travel: 2026")
+        app.createFolder("Travel: 2026")
 
         app.waitForText("Folder 'Travel_ 2026' ready")
         saveScanAs("Musterfunk", "Ticket", listOf("Notiz"))
@@ -61,22 +61,11 @@ class ArchiveWalkthroughTest {
         app.screenshot("folder-before-deletion")
         app.archive.file("Medical").deleteRecursively()
 
-        createFolder("Medical")
+        app.createFolder("Medical")
 
         app.waitForText("Folder 'Medical' ready")
         app.screenshot("folder-created-again")
         assertEquals(FolderColor.BLUE, app.folderColor("Medical"))
-    }
-
-    @Test
-    fun creatingAFolderThatExists_keepsItsColour() {
-        app.openSampleArchive()
-        openFolders()
-        createFolder("Medical")
-
-        app.waitForText("Folder 'Medical' ready")
-        app.screenshot("folder-exists")
-        assertEquals(FolderColor.GREEN, app.folderColor("Medical"))
     }
 
     /** The app cannot tell that the folder exists, and the storage adds a second one. */
@@ -86,7 +75,7 @@ class ArchiveWalkthroughTest {
         openFolders()
         app.archive.makeStillLoading()
         app.archive.allowDuplicateNames()
-        createFolder("Medical")
+        app.createFolder("Medical")
         app.waitForText("Folder 'Medical' ready")
 
         app.archive.deleteDuplicate("Medical")
@@ -109,7 +98,10 @@ class ArchiveWalkthroughTest {
         val existing = ArchiveFolder("Travel_ 2026")
         repository.updateFolderColor(app.archive.uri, existing, FolderColor.GREEN)
 
-        assertEquals(existing.name, repository.createFolder(app.archive.uri, "Travel: 2026").name)
+        assertEquals(
+            existing.name,
+            repository.createFolder(app.archive.uri, "Travel: 2026", FolderColor.PINK).name
+        )
 
         app.archive.deleteDuplicate(existing.name)
         val folders = repository.listFolders(app.archive.uri).entries
@@ -118,11 +110,6 @@ class ArchiveWalkthroughTest {
 
     private fun openFolders() {
         app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
-    }
-
-    private fun createFolder(name: String) {
-        app.compose.onNodeWithText("New folder").performTextInput(name)
-        app.compose.onNodeWithContentDescription("Create folder").performClick()
     }
 
     @Test
@@ -158,21 +145,12 @@ class ArchiveWalkthroughTest {
         app.compose.onNodeWithText("Assessment", substring = true).assertDoesNotExist()
     }
 
-    /** Creating a folder begins with listing the archive. */
-    @Test
-    fun choosingAFolderWhileANewOneIsCreated_filesTheNextScanThere() =
-        chooseTaxesWhileTravelIsCreated { app.archive.makeSlow() }
-
     /** After creating a folder, the app lists the others again. */
     @Test
-    fun choosingAFolderWhileANewOneLoads_filesTheNextScanThere() =
-        chooseTaxesWhileTravelIsCreated { app.archive.makeSlow("Insurance") }
-
-    private fun chooseTaxesWhileTravelIsCreated(makeSlow: () -> Unit) {
+    fun choosingAFolderWhileANewOneLoads_filesTheNextScanThere() {
         app.openSampleArchive()
-        openFolders()
-        makeSlow()
-        createFolder("Travel")
+        app.archive.makeSlow("Insurance")
+        app.createFolder("Travel")
         app.waitForSlowListing()
         app.compose.onNode(hasText("Taxes") and hasClickAction()).performClick()
 

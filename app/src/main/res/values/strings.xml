@@ -191,7 +191,8 @@
     <string name="document_count_one">%1$s document</string>
     <string name="document_count_other">%1$s documents</string>
     <string name="new_folder">New folder</string>
-    <string name="create_folder">Create folder</string>
+    <string name="folder_name">Folder name</string>
+    <string name="create">Create</string>
     <string name="folder_options">More options for folder %1$s</string>
     <string name="change_color">Change color</string>
     <string name="folder_color">Folder color</string>
@@ -246,6 +247,8 @@
     <string name="cause_folder_name_empty">Folder name cannot be empty</string>
     <string name="cause_folder_name_slash">Folder name cannot contain / or \\</string>
     <string name="cause_folder_name_is_document">A document with that name already exists</string>
+    <string name="cause_folder_exists">There is already a folder \'%1$s\'</string>
+    <string name="cause_folder_unconfirmed">The connection was lost, so it is not certain whether the folder was created. Try again</string>
     <string name="cause_folder_not_created">The storage provider could not create the folder</string>
     <string name="cause_folder_gone">Folder \'%1$s\' no longer exists</string>
     <string name="cause_not_a_folder">\'%1$s\' is not a folder</string>
