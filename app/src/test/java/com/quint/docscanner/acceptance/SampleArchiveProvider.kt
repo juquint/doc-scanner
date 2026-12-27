@@ -132,6 +132,10 @@ class SampleStorage(val directory: File) {
     /** How often the answer gets lost after a folder was created. */
     var lostFolderAnswers = 0
 
+    /** What happens when a folder is about to be created. */
+    @Volatile
+    var beforeCreatingFolder: () -> Unit = {}
+
     /** How often naming a PDF still fails, because the file is in use. */
     @Volatile
     var refusedNamings = 0
@@ -302,6 +306,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
     ): String {
         val fails = storage.fails()
         failIf(fails && !storage.losesOnlyAnswers)
+        if (mimeType == Document.MIME_TYPE_DIR) storage.beforeCreatingFolder()
         val parent = existing(parentDocumentId)
         val requested = File(parent, allowedName(displayName))
         val created =

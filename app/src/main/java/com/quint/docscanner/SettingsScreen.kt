@@ -1,17 +1,13 @@
 package com.quint.docscanner
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -23,7 +19,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -36,12 +31,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.data.ReadingProgress
@@ -49,10 +40,15 @@ import com.quint.docscanner.data.ReadingProgress
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
+    /** Null while no archive is set up. */
+    archive: ArchiveSetting?,
+    onChangeArchive: () -> Unit,
     language: AppLanguage,
     onLanguageChange: (AppLanguage) -> Unit,
     appearance: Appearance,
     onAppearanceChange: (Appearance) -> Unit,
+    colorTheme: ColorTheme,
+    onColorThemeChange: (ColorTheme) -> Unit,
     learnedSenders: List<LearnedSender>,
     onDeleteLearnedSender: (Long) -> Unit,
     backup: BackupUiState,
@@ -93,6 +89,9 @@ fun SettingsScreen(
                 .padding(innerPadding)
                 .verticalScroll(scrollState)
         ) {
+            if (archive != null) ArchiveRow(archive, onChangeArchive)
+            SectionTitle(stringResource(R.string.backup))
+            BackupSection(backup, backupActions)
             SettingsChoice(
                 title = stringResource(R.string.language),
                 options = AppLanguage.entries,
@@ -107,57 +106,23 @@ fun SettingsScreen(
                 optionName = { it.displayName() },
                 onSelect = onAppearanceChange
             )
-            SectionTitle(stringResource(R.string.backup))
-            BackupSection(backup, backupActions)
+            SettingsChoice(
+                title = stringResource(R.string.color_theme),
+                options = ColorTheme.entries,
+                selected = colorTheme,
+                optionName = { it.displayName() },
+                onSelect = onColorThemeChange
+            )
             if (reading != null) ReadingSection(reading)
             LearnedSendersSection(learnedSenders, onDelete = onDeleteLearnedSender)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(role = Role.Button) {
-                        whatsNewOpen = true
-                        onWhatsNewOpened()
-                    }
-                    .padding(horizontal = 20.dp, vertical = 16.dp)
-            ) {
-                Text(stringResource(R.string.whats_new))
-                Text(
-                    stringResource(R.string.version, installedVersion),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun <T> SettingsChoice(
-    title: String,
-    options: List<T>,
-    selected: T,
-    optionName: @Composable (T) -> String,
-    onSelect: (T) -> Unit
-) {
-    SectionTitle(title)
-    // Named for screen readers, because several settings have an option "System".
-    Column(modifier = Modifier.selectableGroup().semantics { contentDescription = title }) {
-        options.forEach { option ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .selectable(
-                        selected = option == selected,
-                        role = Role.RadioButton,
-                        onClick = { onSelect(option) }
-                    )
-                    .heightIn(min = 56.dp)
-                    .padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RadioButton(selected = option == selected, onClick = null)
-                Text(optionName(option), modifier = Modifier.padding(start = 16.dp))
-            }
+            SettingsRow(
+                title = stringResource(R.string.whats_new),
+                value = stringResource(R.string.version, installedVersion),
+                onClick = {
+                    whatsNewOpen = true
+                    onWhatsNewOpened()
+                }
+            )
         }
     }
 }
@@ -273,6 +238,13 @@ private fun Appearance.displayName(): String = when (this) {
     Appearance.SYSTEM -> stringResource(R.string.follow_system)
     Appearance.LIGHT -> stringResource(R.string.appearance_light)
     Appearance.DARK -> stringResource(R.string.appearance_dark)
+}
+
+@Composable
+private fun ColorTheme.displayName(): String = when (this) {
+    ColorTheme.PAPER -> stringResource(R.string.color_theme_paper)
+    ColorTheme.PLUM -> stringResource(R.string.color_theme_plum)
+    ColorTheme.PHONE -> stringResource(R.string.color_theme_phone)
 }
 
 @Composable

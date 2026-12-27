@@ -864,7 +864,7 @@ class RestoreTest {
 
     private suspend fun saveScan(name: String) {
         val scan = temporaryFolder.newFile().apply { writeText("%PDF $name") }
-        repository.createFolder(newArchive, "Insurance")
+        if (!newFile("Insurance").exists()) repository.createFolder(newArchive, "Insurance")
         repository.savePdf(Uri.fromFile(scan), newArchive, ArchiveFolder("Insurance"), name, DocumentDetails())
     }
 

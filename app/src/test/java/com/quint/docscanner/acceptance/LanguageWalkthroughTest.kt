@@ -5,7 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -31,14 +31,17 @@ class LanguageWalkthroughTest {
     fun choosingGermanBeforeAnArchive_translatesTheApp() {
         app.waitForText("Set up your archive")
         clickIcon("Settings")
-        app.compose.onNode(option("System", R.string.language)).assertIsSelected()
-        app.compose.onNodeWithText("Deutsch").performClick()
+        app.assertSetting(R.string.language, "System")
+        app.openSetting(R.string.language)
+        app.compose.onNode(option("System")).assertIsSelected()
+        app.compose.onNode(option("Deutsch")).performClick()
         assertEquals("de", localeManager.applicationLocales.toLanguageTags())
         app.deliverLanguageChange()
 
         // The settings stay open.
         app.compose.onNodeWithText("Einstellungen").assertIsDisplayed()
-        app.compose.onNodeWithText("Deutsch").assertIsSelected()
+        app.assertSetting(R.string.language, "Deutsch")
+        app.compose.onNode(isDialog()).assertDoesNotExist()
         clickIcon("Zurück")
         app.compose.onNodeWithText("Richte dein Archiv ein").assertIsDisplayed()
 
@@ -46,7 +49,7 @@ class LanguageWalkthroughTest {
         app.compose.onNodeWithText("Meine Dokumente").assertIsDisplayed()
 
         clickIcon("Einstellungen")
-        app.compose.onNode(option("System", R.string.language)).performClick()
+        app.chooseSetting(R.string.language, "System")
         assertTrue(localeManager.applicationLocales.isEmpty)
         app.deliverLanguageChange()
         clickIcon("Back")
@@ -59,7 +62,7 @@ class LanguageWalkthroughTest {
         app.switchLanguage("de")
 
         clickIcon("Einstellungen")
-        app.compose.onNodeWithText("Deutsch").assertIsSelected()
+        app.assertSetting(R.string.language, "Deutsch")
     }
 
     @Test
@@ -108,10 +111,6 @@ class LanguageWalkthroughTest {
         fun screenshot(name: String) = app.screenshot("$language-$name")
         fun click(id: Int) = app.compose.onNode(hasText(app.text(id)) and hasClickAction()).performClick()
 
-        // Offered twice if nothing matches: below the filters and in the empty list.
-        fun resetFilters() =
-            app.compose.onAllNodes(hasText(app.text(R.string.filters_reset)) and hasClickAction()).onFirst().performClick()
-
         app.waitForText(app.text(R.string.setup_choose))
         screenshot("setup")
         app.openSampleArchive()
@@ -120,6 +119,8 @@ class LanguageWalkthroughTest {
         screenshot("settings")
         clickIcon(app.text(R.string.back))
 
+        app.openFilterSheet()
+        screenshot("filter-sheet")
         click(R.string.sort_file_newest)
         screenshot("sort-menu")
         click(R.string.sort_name_ascending)
@@ -127,14 +128,18 @@ class LanguageWalkthroughTest {
         click(R.string.filter_date)
         screenshot("date-filter-range")
         click(R.string.apply)
+        app.closeFilterSheet()
         screenshot("date-range-active")
-        resetFilters()
+        click(R.string.filters_reset)
+        app.openFilterSheet()
         click(R.string.filter_date)
         click(R.string.date_filter_month)
         screenshot("date-filter-month")
         click(R.string.apply)
+        app.closeFilterSheet()
         screenshot("date-filter-active")
-        resetFilters()
+        click(R.string.filters_reset)
+        app.openFilterSheet()
 
         click(R.string.kind)
         screenshot("kind-filter")
@@ -143,6 +148,7 @@ class LanguageWalkthroughTest {
         screenshot("sender-filter")
         click(R.string.without_sender)
         click(R.string.apply)
+        app.closeFilterSheet()
         screenshot("sender-filter-active")
         click(R.string.without_sender)
         screenshot("sender-filter-clear")

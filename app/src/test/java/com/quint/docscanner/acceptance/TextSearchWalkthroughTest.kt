@@ -246,7 +246,7 @@ class TextSearchWalkthroughTest {
         app.backupLocation.file("Letters").mkdir()
         app.backupLocation.file("Letters/Letter.pdf").writeBytes(samplePdf("Other letter"))
 
-        app.pickDirectory(R.string.change_archive_location, app.backupLocation.uri)
+        app.chooseLocation(app.backupLocation.uri)
         waitUntil { app.documentNames() == listOf("Letter.pdf") }
         app.waitForText(app.text(R.string.no_matches))
         letReadingStart()
@@ -335,8 +335,8 @@ class TextSearchWalkthroughTest {
         letReadingReachTheLastPage()
         app.waitForTextPart("The text of 1 document has not been read yet")
         val list = app.compose.onNode(hasScrollToNodeAction())
-        // The field with the notice, three rows and four documents are further up.
-        list.performScrollToIndex(8)
+        // The field with the notice, the folders and four documents are further up.
+        list.performScrollToIndex(6)
         app.compose.onNodeWithText("not been read yet", substring = true).assertIsNotDisplayed()
         fun shown() = app.compose.onAllNodesWithText("Policy ", substring = true).fetchSemanticsNodes()
             .associate { it.config[SemanticsProperties.Text] to it.boundsInRoot.top }
@@ -379,7 +379,7 @@ class TextSearchWalkthroughTest {
 
         app.backupLocation.file("Letters").mkdir()
         app.backupLocation.file("Letters/Letter.pdf").writeBytes(samplePdf("Other letter"))
-        app.pickDirectory(R.string.change_archive_location, app.backupLocation.uri)
+        app.chooseLocation(app.backupLocation.uri)
         waitUntil { app.documentNames() == listOf("Letter.pdf") }
         openSettings()
         showProgress("0 of 1 document read")

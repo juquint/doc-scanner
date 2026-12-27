@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.performScrollToNode
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnySibling
@@ -28,9 +30,9 @@ import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextReplacement
@@ -54,6 +56,7 @@ import com.quint.docscanner.recognition.RecognizedDocument
 import com.quint.docscanner.recognition.SenderMark
 import com.quint.docscanner.recognition.SenderMarkType
 import com.quint.docscanner.ui.theme.DocScannerTheme
+import com.quint.docscanner.ui.theme.PaperLight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -80,8 +83,21 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText("Set up your archive").assertIsDisplayed()
         composeRule.onNodeWithText("Choose archive directory").assertIsDisplayed()
         composeRule.onNodeWithText(
-            "Choose a directory that will contain all archive folders and PDFs."
+            "DocScanner scans your papers, files them as PDFs in your folders and helps you find them again quickly."
         ).assertIsDisplayed()
+    }
+
+    @Test
+    fun untilItIsKnownWhetherThereIsAnArchive_thePageIsEmpty() {
+        var state by mutableStateOf(ArchiveUiState(isFindingArchive = true))
+        composeRule.setContent { DocScannerTheme { TestArchiveScreen(state = state) } }
+        composeRule.onAllNodes(hasText("", substring = true)).assertCountEquals(0)
+        composeRule.onAllNodes(hasClickAction()).assertCountEquals(0)
+        val pixels = composeRule.onRoot().captureToImage().toPixelMap()
+        assertEquals(PaperLight.background, pixels[pixels.width / 2, pixels.height / 2])
+
+        state = ArchiveUiState(isLoading = false)
+        composeRule.onNodeWithText("Set up your archive").assertIsDisplayed()
     }
 
     @Test
@@ -927,6 +943,7 @@ class ArchiveScreenTest {
             }
         }
 
+        openFilterSheet()
         composeRule.onNodeWithText("File: newest").performClick()
         composeRule.onNodeWithText("Name A–Z").performClick()
 
@@ -955,13 +972,17 @@ class ArchiveScreenTest {
             .assertIsDisplayed()
             .performClick()
         composeRule.onNodeWithText("Clear selection").performClick()
+        openFilterSheet()
         composeRule.onNodeWithText("Date").assertIsDisplayed().performClick()
         // Nothing to clear without a filter.
         composeRule.onNodeWithText("Clear selection").assertDoesNotExist()
         composeRule.onNodeWithText("Month").performClick()
         composeRule.onNodeWithText("Apply").performClick()
-        composeRule.onAllNodesWithText("Reset filters").onFirst().performClick()
-        composeRule.onNodeWithText("Date").assertIsDisplayed()
+        composeRule.waitForIdle()
+        Espresso.pressBack()
+        composeRule.onNodeWithText("Document date:", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Reset filters").performClick()
+        composeRule.onNodeWithText("Document date:", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("Reset filters").assertDoesNotExist()
     }
 
@@ -1001,6 +1022,7 @@ class ArchiveScreenTest {
         val senders = (10..60).map { "Muster $it" }
         val state = populatedState().copy(documents = senders.map { filed(it, sender = it) })
         composeRule.setContent { DocScannerTheme { TestArchiveScreen(state = state) } }
+        openFilterSheet()
         composeRule.onNodeWithText("Sender").performClick()
         composeRule.onNode(hasScrollToNodeAction() and hasAnyAncestor(isDialog()))
             .performScrollToNode(hasText("Muster 60"))
@@ -1016,12 +1038,14 @@ class ArchiveScreenTest {
     fun switchingTheArchive_closesAnOpenFilter() {
         var state by mutableStateOf(populatedState().copy(documents = listOf(filed("a", sender = "Vodafone"))))
         composeRule.setContent { DocScannerTheme { TestArchiveScreen(state = state) } }
+        openFilterSheet()
         composeRule.onNodeWithText("Sender").performClick()
         composeRule.onNode(hasText("Vodafone") and isToggleable()).performClick()
 
         state = state.copy(rootUri = Uri.parse("content://archive/other"), documents = emptyList())
 
         composeRule.onNodeWithText("Filter by sender").assertDoesNotExist()
+        composeRule.onNodeWithText("Filter and sort").assertDoesNotExist()
     }
 
     @Test
@@ -1053,10 +1077,13 @@ class ArchiveScreenTest {
             DocScannerTheme { TestArchiveScreen(state = ArchiveUiState(isLoading = false)) }
         }
         composeRule.onNodeWithContentDescription("Settings").performClick()
-        composeRule.onNode(option("System", R.string.language)).assertIsSelected()
-        composeRule.onNodeWithText("Deutsch").performClick()
-        composeRule.onNodeWithText("Deutsch").assertIsSelected()
-        composeRule.onNodeWithText("English").assertIsNotSelected()
+        composeRule.onNodeWithText("Language").performClick()
+        composeRule.onNode(option("System")).assertIsSelected()
+        composeRule.onNode(option("Deutsch")).performClick()
+        composeRule.onNodeWithText("Language").assertTextEquals("Language", "Deutsch").performClick()
+        composeRule.onNode(option("Deutsch")).assertIsSelected()
+        composeRule.onNode(option("English")).assertIsNotSelected()
+        composeRule.onNodeWithText("Cancel").performClick()
 
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.onNodeWithText("Set up your archive").assertIsDisplayed()
@@ -1118,9 +1145,11 @@ class ArchiveScreenTest {
             DocScannerTheme { TestArchiveScreen(state = stateWithDates()) }
         }
         composeRule.onNodeWithText("Meine Dokumente").assertIsDisplayed()
-        composeRule.onNodeWithText("Dokument: 3. Dez. 2026", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Insurance · 3. Dez. 2026", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Dokumentdatum: Dez. 2026").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Filtern und sortieren, aktive Filter: 1").performClick()
         composeRule.onNodeWithText("Datei: neueste").assertIsDisplayed()
+        Espresso.pressBack()
 
         composeRule.onNodeWithText("Ordner").performClick()
         composeRule.onNodeWithText("1 Dokument").assertIsDisplayed()
@@ -1133,6 +1162,7 @@ class ArchiveScreenTest {
         composeRule.setContent {
             DocScannerTheme { TestArchiveScreen(state = populatedState()) }
         }
+        composeRule.onNodeWithContentDescription("Filtern und sortieren").performClick()
         composeRule.onNodeWithText("Datum").performClick()
         composeRule.onNodeWithText("Monat").performClick()
         listOf("Jan", "Mär", "Mai", "Okt", "Dez").forEach {
@@ -1151,7 +1181,7 @@ class ArchiveScreenTest {
             }
         }
         composeRule.onNodeWithText("My documents").assertIsDisplayed()
-        composeRule.onNodeWithText("Document: 3 Dec 2026", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Insurance · 3 Dec 2026", substring = true).assertIsDisplayed()
 
         composeRule.onNodeWithText("3 Dec 2026").performClick()
         composeRule.onNodeWithText("December 2026").assertIsDisplayed()
@@ -1180,6 +1210,8 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText("Folders").performClick()
         composeRule.onNodeWithText("1 document").assertIsDisplayed()
     }
+
+    private fun openFilterSheet() = composeRule.onNodeWithContentDescription("Filter and sort").performClick()
 
     private fun stateWithDates() = populatedState().copy(
         folders = listOf(ArchiveFolder("Insurance"), ArchiveFolder("Taxes")),
@@ -1221,7 +1253,6 @@ class ArchiveScreenTest {
         rootUri = Uri.parse("content://archive/root"),
         rootName = "My archive",
         folders = listOf(ArchiveFolder("Insurance")),
-        selectedFolder = ArchiveFolder("Insurance"),
         isLoading = false
     )
 }
@@ -1250,7 +1281,7 @@ private fun TestArchiveScreen(
         state = screenState,
         isScannerOpening = false,
         onChooseRoot = {},
-        onCreateFolder = {},
+        newFolderActions = NewFolderActions({}, { _, _ -> }, {}, {}),
         onSelectFolder = {},
         onUpdateFolderColor = onUpdateFolderColor,
         onScan = {},
@@ -1258,6 +1289,7 @@ private fun TestArchiveScreen(
         onBeginRename = onBeginRename,
         onBeginEditDetails = onBeginEditDetails,
         onRequestDelete = onRequestDelete,
+        onChooseScanFolder = {},
         onSavePendingScan = onSavePendingScan,
         onCancelPendingScan = onCancelPendingScan,
         onRenameDocument = {},
@@ -1297,6 +1329,8 @@ private fun TestArchiveScreen(
         onLanguageChange = { language = it },
         appearance = Appearance.SYSTEM,
         onAppearanceChange = {},
+        colorTheme = ColorTheme.PAPER,
+        onColorThemeChange = {},
         onDeleteLearnedSender = {},
         installedVersion = "1.0.0",
         isUpdateUnseen = isUpdateUnseen,

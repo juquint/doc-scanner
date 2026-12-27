@@ -43,13 +43,15 @@ class ArchiveRepository(
     /** Renames whose outcome is unknown, until the next complete listing of the folder shows it. */
     private val unconfirmedRenames = mutableListOf<Rename>()
 
-    override val archiveRootUri: Flow<Uri?> = appContext.archiveDataStore.data
+    private val settings = appContext.archiveDataStore.data
         .catch { error ->
             if (error is IOException) emit(emptyPreferences()) else throw error
         }
-        .map { preferences ->
-            preferences[ARCHIVE_ROOT_URI]?.let(Uri::parse)
-        }
+
+    /** Only says something when the archive changes, not when something else is stored. */
+    override val archiveRootUri: Flow<Uri?> = settings
+        .map { preferences -> preferences[ARCHIVE_ROOT_URI]?.let(Uri::parse) }
+        .distinctUntilChanged()
 
     override suspend fun selectArchiveRoot(uri: Uri) {
         appContext.archiveDataStore.edit { preferences ->
@@ -72,32 +74,57 @@ class ArchiveRepository(
         Listing(folders, listing.isComplete)
     }
 
-    override suspend fun createFolder(rootUri: Uri, requestedName: String): ArchiveFolder =
-        withContext(Dispatchers.IO) {
-            val name = requestedName.trim()
-            if (name.isEmpty()) throw ArchiveException(R.string.cause_folder_name_empty)
-            if ('/' in name || '\\' in name) throw ArchiveException(R.string.cause_folder_name_slash)
+    override suspend fun createFolder(
+        rootUri: Uri,
+        requestedName: String,
+        color: FolderColor,
+        earlierAttempt: FolderAttempt?
+    ): ArchiveFolder = withContext(Dispatchers.IO) {
+        val name = requestedName.trim()
+        if (name.isEmpty()) throw ArchiveException(R.string.cause_folder_name_empty)
+        if ('/' in name || '\\' in name) throw ArchiveException(R.string.cause_folder_name_slash)
 
-            val listing = listRoot(rootUri)
-            val existing = listing.entries.firstOrNull { it.name == name }
-            if (existing != null) {
-                if (!existing.isDirectory) throw ArchiveException(R.string.cause_folder_name_is_document)
-                return@withContext ArchiveFolder(name)
-            }
+        suspend fun storeColor(folderName: String) =
+            folderMetadataDao.upsert(FolderMetadataEntity(rootUri.toString(), folderName, color.name))
 
-            val created = root(rootUri).createDirectory(name)
-                ?: throw ArchiveException(R.string.cause_folder_not_created)
+        val listing = listRoot(rootUri)
+        earlierAttempt?.takeIf { it.name == name }?.findFolder(listing)?.let { folderName ->
+            storeColor(folderName)
+            return@withContext ArchiveFolder(folderName, color)
+        }
+        // Phones and network drives do not tell upper and lower case apart.
+        val namesakes = listing.entries.filter { it.name.equals(name, ignoreCase = true) }
+        namesakes.find(ListedEntry::isDirectory)?.let { throw FolderExistsException(it.name) }
+        if (namesakes.isNotEmpty()) throw ArchiveException(R.string.cause_folder_name_is_document)
+
+        val root = root(rootUri)
+        val attempt = FolderAttempt(name, listing.entries.map { it.name }.toSet())
+        // Once the folder is there, its colour follows even if the app is just being closed.
+        withContext(NonCancellable) {
             // The storage provider may have replaced characters it does not allow.
-            val folder = ArchiveFolder(created.name ?: name)
+            val folderName = root.createDirectory(name)?.name ?: confirmedName(rootUri, attempt)
             // A folder deleted outside the app may have left its colour under this name. But if one
             // called so was listed, or may be missing from the listing, the colour belongs to it.
-            if (listing.isComplete && listing.entries.none { it.name == folder.name }) {
-                folderMetadataDao.upsert(
-                    FolderMetadataEntity(rootUri.toString(), folder.name, folder.color.name)
-                )
-            }
-            folder
+            // Not stored before the folder is known to be there: that starts a backup, which would miss it,
+            // and another folder of that name could get the colour later.
+            if (listing.isComplete && listing.entries.none { it.name == folderName }) storeColor(folderName)
+            ArchiveFolder(folderName, color)
         }
+    }
+
+    /** Looks for the folder when the storage has not answered with its name. */
+    private fun confirmedName(rootUri: Uri, attempt: FolderAttempt): String {
+        val listing = try {
+            listRoot(rootUri)
+        } catch (_: ArchiveException) {
+            throw FolderUnconfirmedException(R.string.cause_folder_unconfirmed, attempt)
+        }
+        return attempt.findFolder(listing)
+            ?: throw FolderUnconfirmedException(R.string.cause_folder_not_created, attempt)
+    }
+
+    private fun FolderAttempt.findFolder(listing: Listing<ListedEntry>): String? =
+        listing.entries.find { it.isDirectory && hasCreated(it.name) }?.name
 
     override suspend fun updateFolderColor(
         rootUri: Uri,
@@ -138,6 +165,20 @@ class ArchiveRepository(
         textDao.noteVersions(archiveUri, folder.name, versions)
         Listing(documents, listing.isComplete)
     }
+
+    override suspend fun lastScanFolder(rootUri: Uri): String? = settings.first()[lastScanFolderKey(rootUri)]
+
+    /** The document is saved by then, so a failure only means that the next start suggests another folder. */
+    private suspend fun rememberScanFolder(rootUri: Uri, folderName: String) {
+        try {
+            appContext.archiveDataStore.edit { it[lastScanFolderKey(rootUri)] = folderName }
+        } catch (error: IOException) {
+            Log.w(TAG, "Could not remember the folder of the scan: ${error.javaClass.simpleName}")
+        }
+    }
+
+    /** One for each archive, because a folder of the same name in another one has nothing to do with it. */
+    private fun lastScanFolderKey(rootUri: Uri) = stringPreferencesKey("last_scan_folder:$rootUri")
 
     override suspend fun savePdf(
         sourceUri: Uri,
@@ -183,6 +224,7 @@ class ArchiveRepository(
                     sender = details.sender
                 )
             )
+            rememberScanFolder(rootUri, folder.name)
             readUnreadDocuments(rootUri)
         }
         savedName

@@ -6,11 +6,14 @@
     <string name="my_documents">Meine Dokumente</string>
     <string name="archive">Archiv</string>
     <string name="change_archive_location">Speicherort des Archivs ändern</string>
+    <string name="archive_loading">Wird geladen …</string>
+    <string name="archive_unnamed">Name unbekannt</string>
     <string name="documents">Dokumente</string>
     <string name="folders">Ordner</string>
     <string name="scan">Scannen</string>
     <string name="setup_title">Richte dein Archiv ein</string>
-    <string name="setup_text">Wähle ein Verzeichnis, das alle Ordner und PDFs des Archivs enthalten soll.</string>
+    <string name="setup_purpose">DocScanner scannt deine Papiere, legt sie als PDF in deinen Ordnern ab und hilft dir, sie schnell wiederzufinden.</string>
+    <string name="setup_storage">Deine Dokumente liegen nur in dem Verzeichnis, das du hier auswählst, und in deinem Backup, falls du eines einrichtest.</string>
     <string name="setup_restore">Hast du schon ein Backup, wähle hier ein leeres Verzeichnis. Danach kannst du das Backup in den Einstellungen wiederherstellen.</string>
     <string name="setup_choose">Archivverzeichnis auswählen</string>
     <string name="reconnect_title">Verbinde dein Archiv neu</string>
@@ -34,6 +37,10 @@
     <string name="appearance_light">Hell</string>
     <string name="appearance_dark">Dunkel</string>
     <string name="follow_system">System</string>
+    <string name="color_theme">Farben</string>
+    <string name="color_theme_paper">Papier und Tinte</string>
+    <string name="color_theme_plum">Pflaume</string>
+    <string name="color_theme_phone">Wie das Handy</string>
     <string name="reading">Suche im Text</string>
     <string name="reading_empty">Noch keine Dokumente</string>
     <string name="reading_progress_one">%1$s von %2$s Dokument gelesen</string>
@@ -109,10 +116,16 @@
     <string name="filter_all">Alle</string>
     <string name="filter_date">Datum</string>
     <string name="filter_clear">Auswahl leeren</string>
+    <string name="filter_and_sort">Filtern und sortieren</string>
+    <!-- For screen readers. The number comes last, so that one text fits every number. -->
+    <string name="filter_and_sort_active">Filtern und sortieren, aktive Filter: %1$s</string>
+    <string name="filter_remove">Filter „%1$s“ entfernen</string>
+    <string name="sort_order">Sortierung</string>
     <string name="filters_reset">Filter zurücksetzen</string>
     <string name="filter_label">%1$s: %2$s</string>
     <string name="date_range">%1$s – %2$s</string>
     <string name="no_documents">Hier sind noch keine Dokumente.</string>
+    <string name="create_first_folder">Ersten Ordner erstellen</string>
     <string name="unread_in_search_one">Der Text von %1$s Dokument ist noch nicht gelesen. Es können Treffer fehlen.</string>
     <string name="unread_in_search_other">Der Text von %1$s Dokumenten ist noch nicht gelesen. Es können Treffer fehlen.</string>
     <string name="found_in_text">Im Text gefunden (%1$s)</string>
@@ -153,7 +166,6 @@
     <string name="date_range_invalid">Das Enddatum darf nicht vor dem Startdatum liegen.</string>
 
     <!-- Documents -->
-    <string name="document_date_line">Dokument: %1$s</string>
     <string name="file_date_line">Datei: %1$s</string>
     <string name="document_options">Weitere Optionen für %1$s</string>
     <string name="open">Öffnen</string>
@@ -183,8 +195,10 @@
     <!-- Folders -->
     <string name="document_count_one">%1$s Dokument</string>
     <string name="document_count_other">%1$s Dokumente</string>
+    <string name="folder">Ordner</string>
     <string name="new_folder">Neuer Ordner</string>
-    <string name="create_folder">Ordner erstellen</string>
+    <string name="folder_name">Name des Ordners</string>
+    <string name="create">Erstellen</string>
     <string name="folder_options">Weitere Optionen für den Ordner %1$s</string>
     <string name="change_color">Farbe ändern</string>
     <string name="folder_color">Ordnerfarbe</string>
@@ -211,7 +225,7 @@
     <string name="scan_cancelled">Scan abgebrochen</string>
     <string name="scanner_opening">Scanner wird geöffnet …</string>
     <string name="scan_needs_folder">Erstelle oder wähle vor dem Scannen einen Ordner</string>
-    <string name="save_needs_folder">Wähle vor dem Scannen einen Ordner</string>
+    <string name="save_needs_folder">Wähle einen Ordner für das Dokument</string>
     <string name="no_pdf_viewer">Es ist keine App zum Anzeigen von PDFs installiert</string>
     <string name="scanner_no_pdf">Der Scanner hat kein PDF geliefert</string>
 
@@ -239,6 +253,8 @@
     <string name="cause_folder_name_empty">Der Ordnername darf nicht leer sein</string>
     <string name="cause_folder_name_slash">Der Ordnername darf weder / noch \\ enthalten</string>
     <string name="cause_folder_name_is_document">Es gibt bereits ein Dokument mit diesem Namen</string>
+    <string name="cause_folder_exists">Es gibt bereits einen Ordner „%1$s“</string>
+    <string name="cause_folder_unconfirmed">Die Verbindung wurde unterbrochen. Ob der Ordner erstellt wurde, ist nicht sicher. Versuche es noch einmal</string>
     <string name="cause_folder_not_created">Der Speicheranbieter konnte den Ordner nicht erstellen</string>
     <string name="cause_folder_gone">Den Ordner „%1$s“ gibt es nicht mehr</string>
     <string name="cause_not_a_folder">„%1$s“ ist kein Ordner</string>

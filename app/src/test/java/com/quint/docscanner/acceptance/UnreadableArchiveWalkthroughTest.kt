@@ -76,7 +76,7 @@ class UnreadableArchiveWalkthroughTest {
 
     private fun loadAgainInFull() {
         app.archive.makeReadable()
-        app.pickSampleArchive(R.string.change_archive_location)
+        app.chooseSameLocation()
         app.compose.waitUntil(10_000) { app.documentNames().size == 5 }
     }
 
@@ -111,7 +111,7 @@ class UnreadableArchiveWalkthroughTest {
         listOf("Insurance/Car policy.pdf", "Medical/Vaccination record.pdf").forEach {
             app.archive.file(it).writeBytes(samplePdf("New"))
         }
-        app.pickSampleArchive(R.string.change_archive_location)
+        app.chooseSameLocation()
         app.compose.waitUntil(10_000) { app.documentNames().size == 4 }
 
         assertNull(app.document("Car policy.pdf").documentDate)

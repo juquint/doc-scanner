@@ -16,7 +16,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.quint.docscanner.R
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.FolderColor
@@ -47,9 +46,10 @@ class ArchiveWalkthroughTest {
     fun aFolderTheStorageNamesDifferently_getsTheNextScan() {
         app.openSampleArchive()
         openFolders()
-        createFolder("Travel: 2026")
+        app.createFolder("Travel: 2026")
 
         app.waitForText("Folder 'Travel_ 2026' ready")
+        app.compose.onNodeWithText("Travel_ 2026").performClick()
         saveScanAs("Musterfunk", "Ticket", listOf("Notiz"))
         assertEquals(setOf("Ticket.pdf"), app.archive.fileNames("Travel_ 2026"))
     }
@@ -61,22 +61,11 @@ class ArchiveWalkthroughTest {
         app.screenshot("folder-before-deletion")
         app.archive.file("Medical").deleteRecursively()
 
-        createFolder("Medical")
+        app.createFolder("Medical")
 
         app.waitForText("Folder 'Medical' ready")
         app.screenshot("folder-created-again")
         assertEquals(FolderColor.BLUE, app.folderColor("Medical"))
-    }
-
-    @Test
-    fun creatingAFolderThatExists_keepsItsColour() {
-        app.openSampleArchive()
-        openFolders()
-        createFolder("Medical")
-
-        app.waitForText("Folder 'Medical' ready")
-        app.screenshot("folder-exists")
-        assertEquals(FolderColor.GREEN, app.folderColor("Medical"))
     }
 
     /** The app cannot tell that the folder exists, and the storage adds a second one. */
@@ -86,12 +75,12 @@ class ArchiveWalkthroughTest {
         openFolders()
         app.archive.makeStillLoading()
         app.archive.allowDuplicateNames()
-        createFolder("Medical")
+        app.createFolder("Medical")
         app.waitForText("Folder 'Medical' ready")
 
         app.archive.deleteDuplicate("Medical")
         app.archive.makeReadable()
-        app.pickSampleArchive(R.string.change_archive_location)
+        app.chooseSameLocation()
         app.waitForText("Medical")
         assertEquals(FolderColor.GREEN, app.folderColor("Medical"))
     }
@@ -109,7 +98,10 @@ class ArchiveWalkthroughTest {
         val existing = ArchiveFolder("Travel_ 2026")
         repository.updateFolderColor(app.archive.uri, existing, FolderColor.GREEN)
 
-        assertEquals(existing.name, repository.createFolder(app.archive.uri, "Travel: 2026").name)
+        assertEquals(
+            existing.name,
+            repository.createFolder(app.archive.uri, "Travel: 2026", FolderColor.PINK).name
+        )
 
         app.archive.deleteDuplicate(existing.name)
         val folders = repository.listFolders(app.archive.uri).entries
@@ -120,19 +112,15 @@ class ArchiveWalkthroughTest {
         app.compose.onNode(hasText("Folders") and hasClickAction()).performClick()
     }
 
-    private fun createFolder(name: String) {
-        app.compose.onNodeWithText("New folder").performTextInput(name)
-        app.compose.onNodeWithContentDescription("Create folder").performClick()
-    }
-
     @Test
     fun searchingWhileTheArchiveLoads_keepsTheSearch() {
         app.openSampleArchive()
         app.archive.makeSlow()
-        app.pickSampleArchive(R.string.change_archive_location)
+        app.chooseSameLocation()
         app.waitForSlowListing()
         app.compose.onNodeWithText("Search documents").performTextInput("r")
         app.compose.onAllNodes(hasText("Taxes") and hasClickAction()).onFirst().performScrollTo().performClick()
+        app.openFilterSheet()
         app.compose.onNodeWithText("File: newest").performClick()
         app.compose.onNodeWithText("Name A–Z").performClick()
         app.compose.onNodeWithText("Date").performClick()
@@ -140,6 +128,7 @@ class ArchiveWalkthroughTest {
         repeat(LocalDate.now().year - 2025) { app.compose.onNodeWithText("Previous").performClick() }
         app.compose.onNodeWithText("May").performClick()
         app.compose.onNodeWithText("Apply").performClick()
+        app.closeFilterSheet()
         assertOnlyTheTaxReturnIsFound()
         app.screenshot("search-while-loading")
 
@@ -147,8 +136,9 @@ class ArchiveWalkthroughTest {
         app.screenshot("search-after-loading")
         assertOnlyTheTaxReturnIsFound()
         app.compose.onNodeWithText("r").assertIsDisplayed()
-        app.compose.onNodeWithText("Name A–Z").assertIsDisplayed()
         app.compose.onNodeWithText("Reset filters").assertIsDisplayed()
+        app.openFilterSheet()
+        app.compose.onNodeWithText("Name A–Z").assertIsDisplayed()
     }
 
     /** "Car policy" is in another folder, the assessment from another month. */
@@ -158,21 +148,12 @@ class ArchiveWalkthroughTest {
         app.compose.onNodeWithText("Assessment", substring = true).assertDoesNotExist()
     }
 
-    /** Creating a folder begins with listing the archive. */
-    @Test
-    fun choosingAFolderWhileANewOneIsCreated_filesTheNextScanThere() =
-        chooseTaxesWhileTravelIsCreated { app.archive.makeSlow() }
-
     /** After creating a folder, the app lists the others again. */
     @Test
-    fun choosingAFolderWhileANewOneLoads_filesTheNextScanThere() =
-        chooseTaxesWhileTravelIsCreated { app.archive.makeSlow("Insurance") }
-
-    private fun chooseTaxesWhileTravelIsCreated(makeSlow: () -> Unit) {
+    fun choosingAFolderWhileANewOneLoads_filesTheNextScanThere() {
         app.openSampleArchive()
-        openFolders()
-        makeSlow()
-        createFolder("Travel")
+        app.archive.makeSlow("Insurance")
+        app.createFolder("Travel")
         app.waitForSlowListing()
         app.compose.onNode(hasText("Taxes") and hasClickAction()).performClick()
 
@@ -234,7 +215,7 @@ class ArchiveWalkthroughTest {
         app.compose.onNodeWithText("Save").performClick()
 
         app.waitForText("Document saved as Electricity bill.pdf")
-        app.compose.onNodeWithText("Document: 2 Mar 2026", substring = true).assertExists()
+        app.compose.onNodeWithText(" · 2 Mar 2026", substring = true).assertExists()
         app.screenshot("saved-with-recognized-date")
     }
 
@@ -766,7 +747,7 @@ class ArchiveWalkthroughTest {
         app.waitForText("Gelernt, erkannt an musterfunk.example")
         app.screenshot("learn-suggested-german")
         app.compose.onNode(field("Absender")).performClick()
-        app.compose.onNodeWithText("Anderer Absender").assertIsDisplayed()
+        app.compose.onNode(hasText("Anderer Absender") and hasAnyAncestor(isPopup())).assertIsDisplayed()
         app.screenshot("learn-selection-on-a-small-screen")
     }
 

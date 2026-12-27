@@ -1,7 +1,6 @@
 package com.quint.docscanner.acceptance
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -36,6 +35,14 @@ class RenameWalkthroughTest {
         app.renameDocument("letter", "Letter")
         app.waitForText("Document renamed to Letter.pdf")
         assertLetterIsNow("Letter")
+    }
+
+    @Test
+    fun renamingInAFolderDeletedOutsideTheApp_saysThatTheFolderIsGone() {
+        openArchiveWithLetter()
+        app.archive.file("Insurance").deleteRecursively()
+        app.renameDocument("letter", "Letter")
+        app.waitForTextPart("Folder 'Insurance' no longer exists")
     }
 
     /** Some storage providers refuse a taken name instead of numbering it. */
@@ -437,7 +444,7 @@ class RenameWalkthroughTest {
     }
 
     private fun enterSender(document: String, sender: String) {
-        app.compose.onNodeWithContentDescription("More options for $document.pdf").performClick()
+        app.openDocumentMenu(document)
         app.compose.onNodeWithText("Edit details").performClick()
         app.compose.onNode(field("Sender")).performTextReplacement(sender)
         app.compose.onNodeWithText("Save").performClick()

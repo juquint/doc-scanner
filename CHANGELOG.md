@@ -4,13 +4,38 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+### Neu
+
+- Die App hat eigene Farben. In den Einstellungen wählst du unter „Farben“ zwischen „Papier und Tinte“, „Pflaume“ und „Wie das Handy“, jeweils hell und dunkel. Nach dem Update gilt „Papier und Tinte“, die bisherigen Farben bekommst du mit „Wie das Handy“ zurück. Die Farben deiner Ordner bleiben gleich
+- Nach dem Scannen siehst du, in welchen Ordner das Dokument kommt. Du kannst dort einen anderen wählen oder einen neuen erstellen. Vorgeschlagen wird der Ordner, nach dem du gerade filterst, sonst der vom letzten Scan, auch nach einem Neustart der App
+- Die erste Seite sagt jetzt, was die App macht und wo deine Dokumente liegen
+- Hat dein Archiv noch keine Ordner, kannst du den ersten gleich auf der Seite mit den Dokumenten erstellen
+
 ### Geändert
 
+- Die App hat ein eigenes Symbol: ein Blatt im Sucher, dessen umgeknickte Ecke zum Sucher gehört. Du siehst es auch beim Start der App. Färbt dein Handy die Symbole ein, passt es sich an
+- Die Dokumentenliste beginnt weiter oben. Datum, Art, Absender und Sortierung findest du jetzt unter „Filtern und sortieren“, über den neuen Knopf im Suchfeld. Er zeigt, wie viele Filter aktiv sind
+- Aktive Filter stehen unter den Ordnern. Mit dem ✕ entfernst du einen davon, ein Tippen daneben öffnet seine Auswahl
+- Das Symbol jedes Dokuments hat die Farbe seines Ordners
+- Öffnest du die Dokumentenliste, ist der Ordner, nach dem du filterst, in der Reihe der Ordner immer zu sehen, auch wenn er weit hinten steht
+- Welche Farbe du für einen Ordner gewählt hast, erkennst du jetzt deutlicher, vor allem in der dunklen Darstellung
+- Vor dem Dokumentdatum steht in der Liste nicht mehr „Dokument:“. „Datei:“ steht weiter dort, wo nur das Datum der Datei bekannt ist
+- In den Einstellungen brauchen Sprache und Darstellung nur noch je eine Zeile, wie die neue Auswahl der Farben. Jede Zeile zeigt, was gerade gilt, und öffnet die Auswahl
+- Den Speicherort des Archivs änderst du jetzt in den Einstellungen unter „Archiv“. Der Knopf dafür oben in der App ist weg
+- Einen neuen Ordner erstellst du auf der Ordnerseite über „Neuer Ordner“ unten rechts und wählst dabei gleich seine Farbe. Das Eingabefeld, das dort immer zu sehen war, ist weg
+- Gibt es einen Ordner mit dem Namen schon, sagt die App das jetzt, statt den vorhandenen als „bereit“ zu melden. Groß- und Kleinschreibung macht dabei keinen Unterschied
+- Auf der Ordnerseite sehen alle Ordner gleich kräftig aus. Bisher war der Ordner hervorgehoben, in den der nächste Scan kam
 - Ist die App auf Englisch eingestellt, zeigt sie auch die Arten auf Englisch und schlägt englische Namen vor, zum Beispiel „2026-12-03 Invoice Stadtwerke Berlin“. Vorhandene Dateien benennt sie nicht um. Du kannst eine Art in beiden Sprachen eingeben: Aus „Invoice“ wird in der deutschen App „Rechnung“
 - Die Arten, die die App von sich aus anbietet, schreibt sie jetzt immer gleich: Aus „RECHNUNG“ wird „Rechnung“. Deine eigenen Arten behalten deine Schreibweise
 - Die Suche findet Arten in Name, Ordner, Art und Absender in beiden Sprachen: „Invoice“ findet auch „Stromrechnung Mai“ und „Rechnung“ auch „Invoice Vodafone“. Im Text der Dokumente sucht sie weiter nur nach dem, was du eingibst
 - Die Dokumentenliste erkennt Art und Absender im Namen auch, wenn dort Unterstriche oder Bindestriche statt Leerzeichen stehen, und zeigt sie dann nicht noch einmal
 - Ein Scan, auf dem die App nichts erkennt, heißt in der deutschen App jetzt zum Beispiel „2026-12-03_143000_dokument.pdf“ statt „…_document.pdf“
+
+### Behoben
+
+- Ein Scan landet nicht mehr in einem anderen Ordner als dem, nach dem du die Dokumentenliste gerade filterst
+- Beim Start der App blitzt nicht mehr kurz die Seite zum Einrichten des Archivs auf
+- „Filter zurücksetzen“ steht nicht mehr doppelt da, wenn kein Dokument zu deinen Filtern passt
 
 ## 1.7.0 - 2026-12-27
 

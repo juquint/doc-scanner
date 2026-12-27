@@ -10,8 +10,6 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -31,16 +28,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DriveFolderUpload
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
@@ -56,7 +50,6 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DatePickerFormatter
 import androidx.compose.material3.DatePickerState
 import androidx.compose.material3.DisplayMode
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -66,7 +59,6 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -78,6 +70,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -90,13 +83,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -129,6 +118,10 @@ import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.MlKitPageTextReader
 import com.quint.docscanner.recognition.kindShownIn
 import com.quint.docscanner.ui.theme.DocScannerTheme
+import com.quint.docscanner.ui.theme.DocumentSymbol
+import com.quint.docscanner.ui.theme.FolderSymbol
+import com.quint.docscanner.ui.theme.floatingButtonColor
+import com.quint.docscanner.ui.theme.folderAccentColor
 import java.time.Instant
 import java.time.LocalDate
 import java.time.Month
@@ -143,6 +136,7 @@ class MainActivity : ComponentActivity() {
     private var isScannerOpening by mutableStateOf(false)
     private var language by mutableStateOf(AppLanguage.SYSTEM)
     private var appearance by mutableStateOf(Appearance.SYSTEM)
+    private var colorTheme by mutableStateOf(ColorTheme.PAPER)
     private var isUpdateUnseen by mutableStateOf(false)
 
     private val archiveRootLauncher = registerForActivityResult(
@@ -200,6 +194,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        colorTheme = ColorTheme.current(this)
+        setTheme(colorTheme.windowTheme)
         super.onCreate(savedInstanceState)
         archiveViewModel = ViewModelProvider(
             this,
@@ -230,13 +226,20 @@ class MainActivity : ComponentActivity() {
             onSkipFailedDocuments = backupViewModel::skipFailedDocuments
         )
 
+        val newFolderActions = NewFolderActions(
+            onBegin = archiveViewModel::beginNewFolder,
+            onChange = archiveViewModel::changeNewFolder,
+            onCreate = archiveViewModel::createNewFolder,
+            onCancel = archiveViewModel::cancelNewFolder
+        )
+
         setContent {
-            DocScannerTheme {
+            DocScannerTheme(colorTheme) {
                 ArchiveScreen(
                     state = archiveViewModel.uiState,
                     isScannerOpening = isScannerOpening,
                     onChooseRoot = { archiveRootLauncher.launch(archiveViewModel.uiState.rootUri) },
-                    onCreateFolder = archiveViewModel::createFolder,
+                    newFolderActions = newFolderActions,
                     onSelectFolder = archiveViewModel::selectFolder,
                     onUpdateFolderColor = archiveViewModel::updateFolderColor,
                     onScan = ::startScan,
@@ -244,6 +247,7 @@ class MainActivity : ComponentActivity() {
                     onBeginRename = archiveViewModel::beginRename,
                     onBeginEditDetails = archiveViewModel::beginEditDetails,
                     onRequestDelete = archiveViewModel::requestDelete,
+                    onChooseScanFolder = archiveViewModel::chooseScanFolder,
                     onSavePendingScan = archiveViewModel::savePendingScan,
                     onCancelPendingScan = archiveViewModel::cancelPendingScan,
                     onRenameDocument = archiveViewModel::renameDocument,
@@ -269,6 +273,11 @@ class MainActivity : ComponentActivity() {
                         it.save(this)
                         appearance = it
                     },
+                    colorTheme = colorTheme,
+                    onColorThemeChange = {
+                        it.save(this)
+                        colorTheme = it
+                    },
                     onDeleteLearnedSender = archiveViewModel::deleteLearnedSender,
                     backup = backupViewModel.uiState,
                     backupActions = backupActions,
@@ -286,6 +295,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        colorTheme.handToAndroid(this)
         backupViewModel.appOpened()
         archiveViewModel.appOpened()
     }
@@ -299,7 +309,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startScan() {
-        if (archiveViewModel.uiState.selectedFolder == null) {
+        if (archiveViewModel.uiState.scanFolder == null) {
             archiveViewModel.showMessage(UiText(R.string.scan_needs_folder))
             return
         }
@@ -348,7 +358,7 @@ fun ArchiveScreen(
     state: ArchiveUiState,
     isScannerOpening: Boolean,
     onChooseRoot: () -> Unit,
-    onCreateFolder: (String) -> Unit,
+    newFolderActions: NewFolderActions,
     onSelectFolder: (ArchiveFolder) -> Unit,
     onUpdateFolderColor: (ArchiveFolder, FolderColor) -> Unit,
     onScan: () -> Unit,
@@ -356,6 +366,7 @@ fun ArchiveScreen(
     onBeginRename: (ArchiveDocument) -> Unit,
     onBeginEditDetails: (ArchiveDocument) -> Unit,
     onRequestDelete: (ArchiveDocument) -> Unit,
+    onChooseScanFolder: (ArchiveFolder) -> Unit,
     onSavePendingScan: (name: String, details: DocumentDetails, suggestionSeen: Boolean) -> Unit,
     onCancelPendingScan: () -> Unit,
     onRenameDocument: (String) -> Unit,
@@ -375,6 +386,8 @@ fun ArchiveScreen(
     onLanguageChange: (AppLanguage) -> Unit,
     appearance: Appearance,
     onAppearanceChange: (Appearance) -> Unit,
+    colorTheme: ColorTheme,
+    onColorThemeChange: (ColorTheme) -> Unit,
     onDeleteLearnedSender: (Long) -> Unit,
     backup: BackupUiState,
     backupActions: BackupActions,
@@ -388,8 +401,8 @@ fun ArchiveScreen(
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     // Opened through the notice. The settings open the page themselves, because it leads back to them.
     var whatsNewOpen by rememberSaveable { mutableStateOf(false) }
-    var newFolderName by rememberSaveable { mutableStateOf("") }
     val busy = state.isLoading || isScannerOpening
+    val showsScanButton = destination == ArchiveDestination.DOCUMENTS && state.scanFolder != null
     val snackbarHostState = remember { SnackbarHostState() }
     val resources = LocalResources.current
 
@@ -405,10 +418,14 @@ fun ArchiveScreen(
     backup.otherBackup?.let { RestoreDialog(it, backupActions.onRestore, backupActions.onDeclineRestore) }
     if (settingsOpen) {
         SettingsScreen(
+            archive = if (state.rootUri == null) null else ArchiveSetting(state.rootName, isBusy = busy),
+            onChangeArchive = onChooseRoot,
             language = language,
             onLanguageChange = onLanguageChange,
             appearance = appearance,
             onAppearanceChange = onAppearanceChange,
+            colorTheme = colorTheme,
+            onColorThemeChange = onColorThemeChange,
             learnedSenders = state.learnedSenders,
             onDeleteLearnedSender = onDeleteLearnedSender,
             backup = backup.copy(canChoose = state.rootUri != null),
@@ -422,6 +439,9 @@ fun ArchiveScreen(
         )
     } else if (whatsNewOpen) {
         WhatsNewScreen(snackbarHostState, onClose = { whatsNewOpen = false }, modifier = modifier)
+    } else if (state.isFindingArchive) {
+        // Takes only a moment. The page for setting up the archive would flash before the documents.
+        Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
     } else if (state.rootUri == null) {
         ArchiveSetupScreen(
             busy = busy,
@@ -445,15 +465,7 @@ fun ArchiveScreen(
                             )
                         }
                     },
-                    actions = {
-                        IconButton(onClick = onChooseRoot, enabled = !busy) {
-                            Icon(
-                                Icons.Default.DriveFolderUpload,
-                                stringResource(R.string.change_archive_location)
-                            )
-                        }
-                        SettingsButton(onClick = { settingsOpen = true })
-                    }
+                    actions = { SettingsButton(onClick = { settingsOpen = true }) }
                 )
             },
             bottomBar = {
@@ -473,12 +485,23 @@ fun ArchiveScreen(
                 }
             },
             floatingActionButton = {
-                if (destination == ArchiveDestination.DOCUMENTS && state.selectedFolder != null) {
+                if (showsScanButton) {
                     ExtendedFloatingActionButton(
                         onClick = onScan,
                         expanded = !busy,
-                        icon = { Icon(Icons.Default.Scanner, null) },
+                        containerColor = floatingButtonColor(),
+                        // As below, the text is not there for a screen reader.
+                        icon = { Icon(Icons.Default.Scanner, stringResource(R.string.scan)) },
                         text = { Text(stringResource(R.string.scan)) }
+                    )
+                }
+                if (destination == ArchiveDestination.FOLDERS && !state.archiveLoadFailed) {
+                    ExtendedFloatingActionButton(
+                        onClick = newFolderActions.onBegin,
+                        containerColor = floatingButtonColor(),
+                        // The button hides its text from a screen reader and leaves it to the icon.
+                        icon = { Icon(Icons.Default.Add, stringResource(R.string.new_folder)) },
+                        text = { Text(stringResource(R.string.new_folder)) }
                     )
                 }
             },
@@ -490,7 +513,11 @@ fun ArchiveScreen(
                     .padding(innerPadding)
             ) {
                 if (state.archiveLoadFailed) {
-                    ArchiveReconnectContent(onChooseRoot = onChooseRoot)
+                    ArchiveReconnectContent(
+                        onChooseRoot = onChooseRoot,
+                        // The button is in front of the page.
+                        bottomSpace = if (showsScanButton) 88.dp else 0.dp
+                    )
                 } else when (destination) {
                     // An open filter and what is chosen in it belong to one archive.
                     ArchiveDestination.DOCUMENTS -> key(state.rootUri) {
@@ -508,6 +535,7 @@ fun ArchiveScreen(
                             onBeginRename = onBeginRename,
                             onBeginEditDetails = onBeginEditDetails,
                             onRequestDelete = onRequestDelete,
+                            onCreateFirstFolder = newFolderActions.onBegin,
                             stalledBackup = backup.status?.takeIf { backup.isStalled },
                             onOpenSettings = { settingsOpen = true },
                             updatedTo = installedVersion.takeIf { isUpdateUnseen },
@@ -520,12 +548,6 @@ fun ArchiveScreen(
                     }
                     ArchiveDestination.FOLDERS -> FolderContent(
                         state = state,
-                        newFolderName = newFolderName,
-                        onNewFolderNameChange = { newFolderName = it },
-                        onCreateFolder = {
-                            onCreateFolder(newFolderName)
-                            newFolderName = ""
-                        },
                         onSelectFolder = { folder ->
                             onSelectFolder(folder)
                             destination = ArchiveDestination.DOCUMENTS
@@ -551,6 +573,8 @@ fun ArchiveScreen(
         DocumentNameDialog(
             state = state,
             busy = busy,
+            onChooseScanFolder = onChooseScanFolder,
+            onNewFolder = newFolderActions.onBegin,
             onSavePendingScan = onSavePendingScan,
             onCancelPendingScan = onCancelPendingScan,
             onRenameDocument = onRenameDocument,
@@ -571,102 +595,10 @@ fun ArchiveScreen(
         onConfirm = onConfirmDelete,
         onCancel = onCancelDelete
     )
-}
-
-@Composable
-private fun ArchiveReconnectContent(onChooseRoot: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            Icons.Default.FolderOpen,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            stringResource(R.string.reconnect_title),
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.padding(top = 20.dp)
-        )
-        Text(
-            stringResource(R.string.reconnect_text),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp)
-        )
-        Text(
-            stringResource(R.string.reconnect_restore),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
-        )
-        Button(onClick = onChooseRoot) {
-            Text(stringResource(R.string.reconnect_choose))
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ArchiveSetupScreen(
-    busy: Boolean,
-    errorMessage: UiText?,
-    onChooseRoot: () -> Unit,
-    onOpenSettings: () -> Unit,
-    modifier: Modifier
-) {
-    Scaffold(
-        modifier = modifier,
-        topBar = {
-            TopAppBar(title = {}, actions = { SettingsButton(onClick = onOpenSettings) })
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                Icons.Default.FolderOpen,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                stringResource(R.string.setup_title),
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(top = 20.dp)
-            )
-            Text(
-                stringResource(R.string.setup_text),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp)
-            )
-            Text(
-                stringResource(R.string.setup_restore),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
-            )
-            Button(onClick = onChooseRoot, enabled = !busy) {
-                Text(stringResource(R.string.setup_choose))
-            }
-            errorMessage?.let { message ->
-                Text(
-                    message.resolve(),
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = 16.dp)
-                )
-            }
-            if (busy) CircularProgressIndicator(modifier = Modifier.padding(top = 24.dp))
-        }
+    // Last, so that it is in front of a dialog that opens it. With the key, it opens again in front of the
+    // dialog for a scan that returns while it is open.
+    key(state.scanToName) {
+        state.newFolder?.let { NewFolderDialog(it, newFolderActions) }
     }
 }
 
@@ -685,6 +617,7 @@ private fun DocumentsContent(
     onBeginRename: (ArchiveDocument) -> Unit,
     onBeginEditDetails: (ArchiveDocument) -> Unit,
     onRequestDelete: (ArchiveDocument) -> Unit,
+    onCreateFirstFolder: () -> Unit,
     stalledBackup: BackupStatus?,
     onOpenSettings: () -> Unit,
     updatedTo: String?,
@@ -696,7 +629,10 @@ private fun DocumentsContent(
     val visibleDocuments = remember(state.documents, filter) { filterAndSortDocuments(state.documents, filter) }
     // From the same documents and filter, so that no document is in both.
     val foundInText = state.documentsFoundInText
-    var openFilter by rememberSaveable { mutableStateOf<OpenFilter?>(null) }
+    val folderColors = remember(state.folders) { state.folders.associate { it.name to it.color } }
+    val folderRow = rememberFolderRowState()
+    var filterSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var openFilter by rememberSaveable { mutableStateOf<DocumentFilterField?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -724,10 +660,13 @@ private fun DocumentsContent(
                 placeholder = { Text(stringResource(R.string.search_placeholder)) },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = {
-                    if (filter.query.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Default.Clear, stringResource(R.string.search_clear))
+                    Row {
+                        if (filter.query.isNotEmpty()) {
+                            IconButton(onClick = { onQueryChange("") }) {
+                                Icon(Icons.Default.Clear, stringResource(R.string.search_clear))
+                            }
                         }
+                        FilterButton(filter.activeFilters, onClick = { filterSheetOpen = true })
                     }
                 },
                 singleLine = true,
@@ -746,111 +685,32 @@ private fun DocumentsContent(
             }
         }
         item {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = filter.folderName == null,
-                    onClick = { onFolderFilterChange(null) },
-                    label = { Text(stringResource(R.string.filter_all)) }
-                )
-                state.folders.forEach { folder ->
-                    val accent = folderAccentColor(folder.color)
-                    FilterChip(
-                        selected = filter.folderName == folder.name,
-                        onClick = { onFolderFilterChange(folder.name) },
-                        label = { Text(folder.name) },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Default.Folder,
-                                contentDescription = null,
-                                tint = accent,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = accent.copy(alpha = 0.10f),
-                            selectedContainerColor = accent.copy(alpha = 0.28f),
-                            labelColor = MaterialTheme.colorScheme.onSurface,
-                            selectedLabelColor = MaterialTheme.colorScheme.onSurface
-                        )
-                    )
-                }
-            }
+            FolderFilterRow(state.folders, filter.folderName, onFolderFilterChange, folderRow)
         }
-        item {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = filter.dateFilter != null,
-                    onClick = { openFilter = OpenFilter.DATE },
-                    leadingIcon = { Icon(Icons.Default.CalendarMonth, null) },
-                    label = { Text(filter.dateFilter?.displayLabel() ?: stringResource(R.string.filter_date)) }
-                )
-                DetailFilterChip(
-                    filter.kinds, kinds, R.string.kind, R.string.without_kind,
-                    onClick = { openFilter = OpenFilter.KIND }
-                )
-                DetailFilterChip(
-                    filter.senders, state.senderSelection, R.string.sender, R.string.without_sender,
-                    onClick = { openFilter = OpenFilter.SENDER }
-                )
-            }
-            // Below the row, where it is in view however long the chips are.
-            if (filter.hasActiveChip) ResetFiltersButton(onResetFilters)
-        }
-        item {
-            var sortMenuExpanded by remember { mutableStateOf(false) }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    filter.folderName ?: stringResource(R.string.documents),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(top = 4.dp)
-                )
-                Box {
-                    TextButton(onClick = { sortMenuExpanded = true }) {
-                        Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null)
-                        Text(stringResource(filter.sortOrder.label), modifier = Modifier.padding(start = 6.dp))
-                    }
-                    DropdownMenu(
-                        expanded = sortMenuExpanded,
-                        onDismissRequest = { sortMenuExpanded = false }
-                    ) {
-                        DocumentSortOrder.entries.forEach { order ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        stringResource(order.label),
-                                        fontWeight = if (order == filter.sortOrder) {
-                                            FontWeight.SemiBold
-                                        } else {
-                                            FontWeight.Normal
-                                        }
-                                    )
-                                },
-                                onClick = {
-                                    onSortOrderChange(order)
-                                    sortMenuExpanded = false
-                                }
-                            )
+        if (filter.activeFilters > 0) {
+            item {
+                ActiveFilters(
+                    filter,
+                    kinds,
+                    state.senderSelection,
+                    onOpenFilter = { openFilter = it },
+                    onRemoveFilter = {
+                        when (it) {
+                            DocumentFilterField.DATE -> onDateFilterChange(null)
+                            DocumentFilterField.KIND -> onKindFilterChange(DetailFilter())
+                            DocumentFilterField.SENDER -> onSenderFilterChange(DetailFilter())
                         }
-                    }
-                }
+                    },
+                    onReset = onResetFilters
+                )
             }
         }
         val documentCards = { documents: List<Pair<ArchiveDocument, Passage?>> ->
             items(documents, key = { (document) -> document.uri.toString() }) { (document, passage) ->
                 DocumentCard(
                     document,
+                    // Every document comes from a listed folder.
+                    folderColors[document.folderName] ?: FolderColor.BLUE,
                     passage,
                     onOpenDocument,
                     onBeginRename,
@@ -875,21 +735,38 @@ private fun DocumentsContent(
         // Nothing yet while the texts are being searched.
         if (visibleDocuments.isEmpty() && foundInText?.isEmpty() == true) {
             item {
-                val isNarrowed = filter.query.isNotBlank() || filter.hasActiveChip
+                val isNarrowed = filter.query.isNotBlank() || filter.activeFilters > 0
                 Column(modifier = Modifier.padding(vertical = 32.dp)) {
                     Text(
                         stringResource(if (isNarrowed) R.string.no_matches else R.string.no_documents),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (isNarrowed) ResetFiltersButton(onResetFilters)
+                    // With active filters, the button is next to their chips.
+                    if (isNarrowed && filter.activeFilters == 0) ResetFiltersButton(onResetFilters)
+                    if (state.hasNoFolders) {
+                        Button(onClick = onCreateFirstFolder, modifier = Modifier.padding(top = 16.dp)) {
+                            Text(stringResource(R.string.create_first_folder))
+                        }
+                    }
                 }
             }
         }
     }
 
+    // Before the choice of a filter, which is in front of it.
+    if (filterSheetOpen) {
+        FilterSheet(
+            filter,
+            kinds,
+            state.senderSelection,
+            onOpenFilter = { openFilter = it },
+            onSortOrderChange = onSortOrderChange,
+            onDismiss = { filterSheetOpen = false }
+        )
+    }
     val close = { openFilter = null }
     when (openFilter) {
-        OpenFilter.DATE -> DateFilterDialog(
+        DocumentFilterField.DATE -> DateFilterDialog(
             currentFilter = filter.dateFilter,
             onApply = {
                 onDateFilterChange(it)
@@ -897,7 +774,7 @@ private fun DocumentsContent(
             },
             onDismiss = close
         )
-        OpenFilter.KIND -> DetailFilterDialog(
+        DocumentFilterField.KIND -> DetailFilterDialog(
             title = R.string.kind_filter_title,
             without = R.string.without_kind,
             current = filter.kinds,
@@ -908,7 +785,7 @@ private fun DocumentsContent(
             },
             onDismiss = close
         )
-        OpenFilter.SENDER -> DetailFilterDialog(
+        DocumentFilterField.SENDER -> DetailFilterDialog(
             title = R.string.sender_filter_title,
             without = R.string.without_sender,
             current = filter.senders,
@@ -922,13 +799,6 @@ private fun DocumentsContent(
         )
         null -> Unit
     }
-}
-
-private enum class OpenFilter { DATE, KIND, SENDER }
-
-@Composable
-private fun ResetFiltersButton(onClick: () -> Unit) {
-    TextButton(onClick = onClick) { Text(stringResource(R.string.filters_reset)) }
 }
 
 private enum class DateFilterMode { MONTH, CUSTOM_RANGE }
@@ -1088,23 +958,9 @@ private fun DateFilterDialog(
 }
 
 @Composable
-private fun DocumentDateFilter.displayLabel(): String {
-    val dates = dateFormats()
-    val period = if (from.dayOfMonth == 1 && untilExclusive == from.plusMonths(1)) {
-        dates.format(YearMonth.from(from))
-    } else {
-        stringResource(
-            R.string.date_range,
-            dates.format(from),
-            dates.format(untilExclusive.minusDays(1))
-        )
-    }
-    return stringResource(R.string.filter_label, stringResource(field.label), period)
-}
-
-@Composable
 private fun DocumentCard(
     document: ArchiveDocument,
+    folderColor: FolderColor,
     /** Where the search found the document, if only its text shows why. */
     passage: Passage?,
     onOpenDocument: (ArchiveDocument) -> Unit,
@@ -1124,12 +980,7 @@ private fun DocumentCard(
             modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                Icons.Default.Description,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(end = 14.dp)
-            )
+            DocumentSymbol(folderColor, Modifier.padding(end = 14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     document.name.removeSuffix(".pdf"),
@@ -1150,9 +1001,8 @@ private fun DocumentCard(
                 Text(
                     listOfNotNull(
                         document.folderName,
-                        document.documentDate?.let {
-                            stringResource(R.string.document_date_line, dates.format(it))
-                        } ?: document.lastModified.takeIf { it > 0L }?.let {
+                        document.documentDate?.let { dates.format(it) }
+                            ?: document.lastModified.takeIf { it > 0L }?.let {
                             stringResource(R.string.file_date_line, dates.format(it))
                         }
                     )
@@ -1277,9 +1127,6 @@ private fun DeleteDocumentDialog(
 @Composable
 private fun FolderContent(
     state: ArchiveUiState,
-    newFolderName: String,
-    onNewFolderNameChange: (String) -> Unit,
-    onCreateFolder: () -> Unit,
     onSelectFolder: (ArchiveFolder) -> Unit,
     onUpdateFolderColor: (ArchiveFolder, FolderColor) -> Unit
 ) {
@@ -1295,28 +1142,12 @@ private fun FolderContent(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(top = 16.dp, bottom = 12.dp)
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedTextField(
-                value = newFolderName,
-                onValueChange = onNewFolderNameChange,
-                label = { Text(stringResource(R.string.new_folder)) },
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(onClick = onCreateFolder, enabled = newFolderName.isNotBlank()) {
-                Icon(Icons.Default.Add, stringResource(R.string.create_folder))
-            }
-        }
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 16.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 4.dp, bottom = 100.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1325,11 +1156,7 @@ private fun FolderContent(
                 val accent = folderAccentColor(folder.color)
                 Card(
                     modifier = Modifier.clickable { onSelectFolder(folder) },
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (folder == state.selectedFolder) {
-                            accent.copy(alpha = 0.28f)
-                        } else accent.copy(alpha = 0.14f)
-                    )
+                    colors = CardDefaults.cardColors(containerColor = accent.copy(alpha = 0.14f))
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         Row(
@@ -1337,7 +1164,7 @@ private fun FolderContent(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Folder, null, tint = accent)
+                            FolderSymbol(folder.color)
                             Box {
                                 var menuExpanded by remember { mutableStateOf(false) }
                                 IconButton(onClick = { menuExpanded = true }) {
@@ -1410,34 +1237,7 @@ private fun FolderColorDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.folder_color_text, folder.name))
-                FolderColor.entries.chunked(4).forEach { colors ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        colors.forEach { color ->
-                            val accent = folderAccentColor(color)
-                            val label = stringResource(color.label)
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(accent)
-                                    .then(
-                                        if (selectedColor == color) {
-                                            Modifier.border(
-                                                3.dp,
-                                                MaterialTheme.colorScheme.onSurface,
-                                                CircleShape
-                                            )
-                                        } else Modifier
-                                    )
-                                    .semantics { contentDescription = label }
-                                    .clickable { selectedColor = color }
-                            )
-                        }
-                    }
-                }
+                FolderColorChoice(selectedColor, onSelect = { selectedColor = it })
             }
         },
         confirmButton = {
@@ -1447,26 +1247,13 @@ private fun FolderColorDialog(
     )
 }
 
-@Composable
-private fun folderAccentColor(folderColor: FolderColor): Color {
-    val dark = isSystemInDarkTheme()
-    return when (folderColor) {
-        FolderColor.BLUE -> if (dark) Color(0xFF90CAF9) else Color(0xFF1565C0)
-        FolderColor.TEAL -> if (dark) Color(0xFF80CBC4) else Color(0xFF00796B)
-        FolderColor.GREEN -> if (dark) Color(0xFFA5D6A7) else Color(0xFF2E7D32)
-        FolderColor.YELLOW -> if (dark) Color(0xFFFFE082) else Color(0xFFF9A825)
-        FolderColor.ORANGE -> if (dark) Color(0xFFFFCC80) else Color(0xFFEF6C00)
-        FolderColor.RED -> if (dark) Color(0xFFEF9A9A) else Color(0xFFC62828)
-        FolderColor.PURPLE -> if (dark) Color(0xFFCE93D8) else Color(0xFF7B1FA2)
-        FolderColor.PINK -> if (dark) Color(0xFFF48FB1) else Color(0xFFC2185B)
-    }
-}
-
 /** Call it inside a `key` for the scan or document it shows. */
 @Composable
 private fun DocumentNameDialog(
     state: ArchiveUiState,
     busy: Boolean,
+    onChooseScanFolder: (ArchiveFolder) -> Unit,
+    onNewFolder: () -> Unit,
     onSavePendingScan: (name: String, details: DocumentDetails, suggestionSeen: Boolean) -> Unit,
     onCancelPendingScan: () -> Unit,
     onRenameDocument: (String) -> Unit,
@@ -1521,6 +1308,13 @@ private fun DocumentNameDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (isNamingScan) {
+                        ScanFolderField(
+                            folder = state.scanFolder,
+                            folders = state.folders,
+                            onChoose = onChooseScanFolder,
+                            onNewFolder = onNewFolder,
+                            enabled = !busy
+                        )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
