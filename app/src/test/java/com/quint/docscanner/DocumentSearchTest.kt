@@ -349,12 +349,16 @@ class DocumentSearchTest {
     }
 
     @Test
-    fun `a search of nothing but single characters does not look for them in the text`() {
+    fun `a search of nothing but single characters looks for them in the text too`() {
         val document = document("Scan.pdf", id = 1)
-        val texts = texts(1L to "Kabel 5 x ß ö & 1 2")
-        listOf("5", "x", "ß", "o\u0308", "&", "5 x", "x &").forEach { assertEquals(it, 0, findInTexts(it, listOf(document), texts).size) }
-        // These are one number.
-        assertEquals(1, findInTexts("1 2", listOf(document), texts).size)
+        fun count(query: String, text: String) = findInTexts(query, listOf(document), texts(1L to text)).size
+
+        listOf("§ 5", "5 §", "5").forEach { assertEquals(it, 1, count(it, "nach § 5 EStG")) }
+        listOf("5 €", "€").forEach { assertEquals(it, 1, count(it, "Betrag 5 €")) }
+        listOf("x", "ß", "o\u0308", "&", "5 x", "x &", "1 2").forEach { assertEquals(it, 1, count(it, "Kabel 5 x ß ö & 1 2")) }
+        assertEquals(0, count("§ 5", "nach § 15 EStG"))
+        assertEquals(0, count("5 €", "Betrag 5,00 €"))
+        assertEquals(0, count("x", "Fax"))
     }
 
     @Test
@@ -414,7 +418,7 @@ class DocumentSearchTest {
         assertEquals(1, findInTexts("DE02 1203 0000 1", listOf(document), texts).size)
         assertEquals(0, findInTexts("DE02 1203 0000 2", listOf(document), texts).size)
         assertEquals(1, findInTexts("1 234 567", listOf(document), texts(1L to "Nummer 1\r\n 234 567")).size)
-        assertEquals("Nr. 1 [234] ab", passage("1 234", "Nr. 1\n234 ab").marked())
+        assertEquals("Nr. [1] 234 ab", passage("1 234", "Nr. 1\n234 ab").marked())
     }
 
     @Test
@@ -505,8 +509,7 @@ class DocumentSearchTest {
         assertEquals("[Router] A", find("vertrag kabel brief muster router telefon").marked())
         assertEquals(3, find("vertrag kabel brief muster router telefon").page)
         assertEquals("[Telefon]", find("telefon router vertrag").marked())
-        // A single character says little, so it is shown only if the other fields have all the rest.
-        assertEquals("[Router]", passage("5 router", "Seite 5", "Router").marked())
+        assertEquals("Seite [5]", passage("5 router", "Seite 5", "Router").marked())
         assertEquals("Seite 57, Nr. [5] ab", passage("scan 5", "Seite 57, Nr. 5 ab").marked())
     }
 

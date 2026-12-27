@@ -21,8 +21,6 @@ class SearchWord private constructor(
      */
     internal val isSingle: Boolean,
     internal val joined: List<String>,
-    /** Whether a single character is looked for where it stands alone. */
-    internal val countsAlone: Boolean,
     /** The whole number if this is a part of one typed with spaces. The text need not contain it. */
     internal val number: String?
 ) {
@@ -30,12 +28,10 @@ class SearchWord private constructor(
         /** The words of what the user typed. All of them have to occur, in any order. */
         fun wordsOf(query: String): List<SearchWord> {
             val typed = query.split(SPACES).filter { folded(it).isNotEmpty() }
-            // With nothing else to look for, almost every document would match.
-            val countsAlone = !typed.all(::isSingle)
             return typed.mapIndexed { index, word ->
                 val isSingle = isSingle(word)
                 val joined = if (isSingle) withNeighbours(typed, index) else emptyList()
-                SearchWord(folded(word), isSingle, joined, countsAlone, numberAround(typed, index)?.let(::folded))
+                SearchWord(folded(word), isSingle, joined, numberAround(typed, index)?.let(::folded))
             }
         }
 
@@ -150,22 +146,17 @@ class TextPage(val number: Int, val text: SearchableText)
 
 /** What the app has read from a document. [pages] are in the order of their numbers. */
 class DocumentText(private val pages: List<TextPage>) {
-    /**
-     * The first place of the first of [words], if possible of one that is more than a single character.
-     * Null if one of them is missing, or if there are none.
-     */
+    /** The first place of the first of [words]. Null if one of them is missing, or if there are none. */
     fun find(words: List<SearchWord>): Passage? {
         if (words.isEmpty() || words.any { placeOf(it) == null }) return null
         // Who types a number with spaces looks for the whole of it.
-        val (page, place) = words.first().number?.let(::placeOf)
-            ?: placeOf(words.firstOrNull { !it.isSingle } ?: words.first())
-            ?: return null
+        val (page, place) = words.first().number?.let(::placeOf) ?: placeOf(words.first()) ?: return null
         return passageAround(place, page)
     }
 
     private fun placeOf(word: SearchWord): Pair<TextPage, IntRange>? =
         if (!word.isSingle) placeOf(word.folded)
-        else word.joined.firstNotNullOfOrNull(::placeOf) ?: if (word.countsAlone) firstPlace { it.findAlone(word.folded) } else null
+        else word.joined.firstNotNullOfOrNull(::placeOf) ?: firstPlace { it.findAlone(word.folded) }
 
     private fun placeOf(foldedWord: String): Pair<TextPage, IntRange>? = firstPlace { it.find(foldedWord) }
 

@@ -97,6 +97,11 @@ class TextSearchWalkthroughTest {
         waitForPassage("Found on page 2: für den Zähler 12 345 6 in der")
         app.screenshot("text-search-passage-number")
 
+        // Not the 5 within the number before it.
+        search("5")
+        waitForPassage("Großen Straße 5. Bitte prüfen Sie")
+        app.screenshot("text-search-passage-single-character")
+
         search("policy")
         waitForPassage("Found on page 2: prüfen Sie auch die Policy und den Verbrauch")
         app.compose.onNodeWithText("Car policy").assertExists()
