@@ -69,6 +69,12 @@ class SampleArchive(parent: File) {
         storage.allowsDuplicateNames = true
     }
 
+    /** The storage provider creates the next folder, but its answer gets lost. The archive cannot be listed either if [isGone]. */
+    fun loseNextFolderAnswer(isGone: Boolean) {
+        storage.lostFolderAnswers = 1
+        if (isGone) storage.beforeCreatingFolder = { makeUnlistable() }
+    }
+
     /** Deletes the second folder called [name], as the user can outside the app. */
     fun deleteDuplicate(name: String) {
         check(file(name + SampleArchiveProvider.DUPLICATE_SUFFIX).delete()) { "No second $name" }
@@ -152,6 +158,7 @@ class SampleArchive(parent: File) {
     fun makeReadable() {
         storage.unlistable.clear()
         storage.beforeRenaming = {}
+        storage.beforeCreatingFolder = {}
         storage.listedInPart.clear()
         storage.outdatedListings.clear()
         storage.unqueryable.clear()

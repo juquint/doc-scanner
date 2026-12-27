@@ -7,11 +7,15 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 ### Neu
 
 - Die App hat eigene Farben. In den Einstellungen wählst du unter „Farben“ zwischen „Papier und Tinte“, „Pflaume“ und „Wie das Handy“, jeweils hell und dunkel. Nach dem Update gilt „Papier und Tinte“, die bisherigen Farben bekommst du mit „Wie das Handy“ zurück. Die Farben deiner Ordner bleiben gleich
+- Die Farbe eines neuen Ordners wählst du jetzt gleich beim Erstellen
 
 ### Geändert
 
 - Den Speicherort des Archivs änderst du jetzt in den Einstellungen unter „Archiv“. Der Knopf dafür oben in der App ist weg
 - In den Einstellungen brauchen Sprache, Darstellung und Farben nur noch je eine Zeile. Sie zeigt, was gerade gilt, und öffnet die Auswahl
+- Einen neuen Ordner erstellst du auf der Ordnerseite über „Neuer Ordner“ unten rechts. Das Eingabefeld, das dort immer zu sehen war, ist weg
+- Gibt es einen Ordner mit dem Namen schon, sagt die App das jetzt, statt den vorhandenen als „bereit“ zu melden. Groß- und Kleinschreibung macht dabei keinen Unterschied
+- Die App hat ein eigenes Symbol: ein Blatt im Sucher, dessen umgeknickte Ecke zum Sucher gehört. Du siehst es auch beim Start der App. Färbt dein Handy die Symbole ein, passt es sich an
 - Ist die App auf Englisch eingestellt, zeigt sie auch die Arten auf Englisch und schlägt englische Namen vor, zum Beispiel „2026-12-03 Invoice Stadtwerke Berlin“. Vorhandene Dateien benennt sie nicht um. Du kannst eine Art in beiden Sprachen eingeben: Aus „Invoice“ wird in der deutschen App „Rechnung“
 - Die Arten, die die App von sich aus anbietet, schreibt sie jetzt immer gleich: Aus „RECHNUNG“ wird „Rechnung“. Deine eigenen Arten behalten deine Schreibweise
 - Die Suche findet Arten in Name, Ordner, Art und Absender in beiden Sprachen: „Invoice“ findet auch „Stromrechnung Mai“ und „Rechnung“ auch „Invoice Vodafone“. Im Text der Dokumente sucht sie weiter nur nach dem, was du eingibst

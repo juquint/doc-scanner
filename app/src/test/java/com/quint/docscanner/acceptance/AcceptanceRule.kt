@@ -237,6 +237,20 @@ class AcceptanceRule : TestRule {
         compose.onNode(hasText("Rename") and hasClickAction()).performClick()
     }
 
+    /** Creates a folder through the dialog that the folder page opens. Blue stays chosen without a [color]. */
+    fun createFolder(name: String, @StringRes color: Int? = null) {
+        openNewFolder()
+        compose.onNodeWithText(text(R.string.folder_name)).performTextReplacement(name)
+        color?.let { compose.onNodeWithContentDescription(text(it)).performClick() }
+        compose.onNodeWithText(text(R.string.create)).performClick()
+    }
+
+    /** Goes to the folder page and taps the button for a new folder. */
+    fun openNewFolder() {
+        compose.onNode(hasText(text(R.string.folders)) and hasClickAction()).performClick()
+        compose.onNodeWithContentDescription(text(R.string.new_folder)).performClick()
+    }
+
     /** Closes the app and starts it again, so that only what is stored is left. */
     fun restartApp() {
         compose.runOnUiThread { compose.activity.viewModelStore.clear() }

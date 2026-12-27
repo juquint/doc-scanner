@@ -11,7 +11,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -91,9 +90,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -129,7 +126,6 @@ import com.quint.docscanner.ui.theme.DocScannerTheme
 import com.quint.docscanner.ui.theme.FolderSymbol
 import com.quint.docscanner.ui.theme.floatingButtonColor
 import com.quint.docscanner.ui.theme.folderAccentColor
-import com.quint.docscanner.ui.theme.folderEdgeColor
 import java.time.Instant
 import java.time.LocalDate
 import java.time.Month
@@ -235,13 +231,20 @@ class MainActivity : ComponentActivity() {
             onSkipFailedDocuments = backupViewModel::skipFailedDocuments
         )
 
+        val newFolderActions = NewFolderActions(
+            onBegin = archiveViewModel::beginNewFolder,
+            onChange = archiveViewModel::changeNewFolder,
+            onCreate = archiveViewModel::createNewFolder,
+            onCancel = archiveViewModel::cancelNewFolder
+        )
+
         setContent {
             DocScannerTheme(colorTheme) {
                 ArchiveScreen(
                     state = archiveViewModel.uiState,
                     isScannerOpening = isScannerOpening,
                     onChooseRoot = { archiveRootLauncher.launch(archiveViewModel.uiState.rootUri) },
-                    onCreateFolder = archiveViewModel::createFolder,
+                    newFolderActions = newFolderActions,
                     onSelectFolder = archiveViewModel::selectFolder,
                     onUpdateFolderColor = archiveViewModel::updateFolderColor,
                     onScan = ::startScan,
@@ -358,7 +361,7 @@ fun ArchiveScreen(
     state: ArchiveUiState,
     isScannerOpening: Boolean,
     onChooseRoot: () -> Unit,
-    onCreateFolder: (String) -> Unit,
+    newFolderActions: NewFolderActions,
     onSelectFolder: (ArchiveFolder) -> Unit,
     onUpdateFolderColor: (ArchiveFolder, FolderColor) -> Unit,
     onScan: () -> Unit,
@@ -400,7 +403,6 @@ fun ArchiveScreen(
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     // Opened through the notice. The settings open the page themselves, because it leads back to them.
     var whatsNewOpen by rememberSaveable { mutableStateOf(false) }
-    var newFolderName by rememberSaveable { mutableStateOf("") }
     val busy = state.isLoading || isScannerOpening
     val snackbarHostState = remember { SnackbarHostState() }
     val resources = LocalResources.current
@@ -490,6 +492,15 @@ fun ArchiveScreen(
                         text = { Text(stringResource(R.string.scan)) }
                     )
                 }
+                if (destination == ArchiveDestination.FOLDERS && !state.archiveLoadFailed) {
+                    ExtendedFloatingActionButton(
+                        onClick = newFolderActions.onBegin,
+                        containerColor = floatingButtonColor(),
+                        // The button hides its text from a screen reader and leaves it to the icon.
+                        icon = { Icon(Icons.Default.Add, stringResource(R.string.new_folder)) },
+                        text = { Text(stringResource(R.string.new_folder)) }
+                    )
+                }
             },
             snackbarHost = { SnackbarHost(snackbarHostState) }
         ) { innerPadding ->
@@ -529,12 +540,6 @@ fun ArchiveScreen(
                     }
                     ArchiveDestination.FOLDERS -> FolderContent(
                         state = state,
-                        newFolderName = newFolderName,
-                        onNewFolderNameChange = { newFolderName = it },
-                        onCreateFolder = {
-                            onCreateFolder(newFolderName)
-                            newFolderName = ""
-                        },
                         onSelectFolder = { folder ->
                             onSelectFolder(folder)
                             destination = ArchiveDestination.DOCUMENTS
@@ -580,6 +585,8 @@ fun ArchiveScreen(
         onConfirm = onConfirmDelete,
         onCancel = onCancelDelete
     )
+    // Last, so that it is in front of a dialog that opens it.
+    state.newFolder?.let { NewFolderDialog(it, newFolderActions) }
 }
 
 @Composable
@@ -1281,9 +1288,6 @@ private fun DeleteDocumentDialog(
 @Composable
 private fun FolderContent(
     state: ArchiveUiState,
-    newFolderName: String,
-    onNewFolderNameChange: (String) -> Unit,
-    onCreateFolder: () -> Unit,
     onSelectFolder: (ArchiveFolder) -> Unit,
     onUpdateFolderColor: (ArchiveFolder, FolderColor) -> Unit
 ) {
@@ -1299,28 +1303,12 @@ private fun FolderContent(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(top = 16.dp, bottom = 12.dp)
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedTextField(
-                value = newFolderName,
-                onValueChange = onNewFolderNameChange,
-                label = { Text(stringResource(R.string.new_folder)) },
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(onClick = onCreateFolder, enabled = newFolderName.isNotBlank()) {
-                Icon(Icons.Default.Add, stringResource(R.string.create_folder))
-            }
-        }
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 16.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 4.dp, bottom = 100.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1416,34 +1404,7 @@ private fun FolderColorDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.folder_color_text, folder.name))
-                FolderColor.entries.chunked(4).forEach { colors ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        colors.forEach { color ->
-                            val accent = folderAccentColor(color)
-                            val label = stringResource(color.label)
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(accent)
-                                    .then(
-                                        if (selectedColor == color) {
-                                            Modifier.border(
-                                                3.dp,
-                                                MaterialTheme.colorScheme.onSurface,
-                                                CircleShape
-                                            )
-                                        } else Modifier.border(1.dp, folderEdgeColor(color), CircleShape)
-                                    )
-                                    .semantics { contentDescription = label }
-                                    .clickable { selectedColor = color }
-                            )
-                        }
-                    }
-                }
+                FolderColorChoice(selectedColor, onSelect = { selectedColor = it })
             }
         },
         confirmButton = {

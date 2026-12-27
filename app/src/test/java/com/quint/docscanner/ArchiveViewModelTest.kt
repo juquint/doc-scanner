@@ -8,6 +8,9 @@ import com.quint.docscanner.data.ArchiveException
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.data.FolderUnconfirmedException
+import com.quint.docscanner.data.FolderExistsException
+import com.quint.docscanner.data.FolderAttempt
 import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.data.ReadingProgress
 import com.quint.docscanner.data.UnreadableDocument
@@ -32,6 +35,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
@@ -286,6 +290,143 @@ class ArchiveViewModelTest {
             assertEquals(taxes, viewModel.uiState.selectedFolder)
             assertTrue(viewModel.uiState.folders.contains(taxes))
             assertEquals("Folder 'Taxes' ready", viewModel.shownMessage())
+        }
+
+    @Test
+    fun `the dialog for a new folder starts empty and blue each time`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            viewModel.beginNewFolder()
+            assertEquals(NewFolder(name = "", color = FolderColor.BLUE), viewModel.uiState.newFolder)
+
+            viewModel.changeNewFolder("Travel", FolderColor.PINK)
+            viewModel.cancelNewFolder()
+            assertNull(viewModel.uiState.newFolder)
+            viewModel.beginNewFolder()
+            assertEquals(NewFolder(name = "", color = FolderColor.BLUE), viewModel.uiState.newFolder)
+        }
+
+    @Test
+    fun `a second tap on create does nothing, and the dialog waits for the answer`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            val answered = CompletableDeferred<Unit>()
+            repository.beforeCreatingFolder = { answered.await() }
+
+            viewModel.createFolder("Travel", FolderColor.PINK)
+            viewModel.createNewFolder()
+            advanceUntilIdle()
+            viewModel.createNewFolder()
+            viewModel.cancelNewFolder()
+            viewModel.changeNewFolder("Other", FolderColor.RED)
+            advanceUntilIdle()
+            assertEquals(NewFolder("Travel", FolderColor.PINK, isCreating = true), viewModel.uiState.newFolder)
+
+            answered.complete(Unit)
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.newFolder)
+            assertEquals(listOf(ArchiveFolder("Travel", FolderColor.PINK)), repository.folders - insurance)
+        }
+
+    @Test
+    fun `the dialog closes with the new folder selected before the archive is loaded again`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            repository.beforeListingDocuments = { awaitCancellation() }
+
+            viewModel.createFolder("Travel", FolderColor.PINK)
+            advanceUntilIdle()
+
+            assertNull(viewModel.uiState.newFolder)
+            assertEquals(ArchiveFolder("Travel", FolderColor.PINK), viewModel.uiState.selectedFolder)
+        }
+
+    @Test
+    fun `an error stays in the dialog with what was entered`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithDocument()
+        repository.folderFailure = ArchiveException(R.string.cause_folder_name_slash)
+
+        viewModel.createFolder("Car/House", FolderColor.PINK)
+        advanceUntilIdle()
+
+        assertEquals("Folder name cannot contain / or \\", viewModel.newFolderError())
+        assertEquals("Car/House", viewModel.uiState.newFolder?.name)
+        assertEquals(FolderColor.PINK, viewModel.uiState.newFolder?.color)
+        assertEquals(insurance, viewModel.uiState.selectedFolder)
+        assertNull(viewModel.uiState.message)
+        assertFalse(viewModel.uiState.isLoading)
+    }
+
+    @Test
+    fun `a folder that exists but was not listed yet appears behind the open dialog`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            repository.folders += taxes
+            repository.folderFailure = FolderExistsException("Taxes")
+
+            viewModel.createFolder("taxes")
+            advanceUntilIdle()
+
+            assertEquals("There is already a folder 'Taxes'", viewModel.newFolderError())
+            assertTrue(viewModel.uiState.folders.contains(taxes))
+            assertEquals(insurance, viewModel.uiState.selectedFolder)
+        }
+
+    @Test
+    fun `trying again mentions the unconfirmed attempt, also after a failure in between`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            val attempt = FolderAttempt("Travel", emptySet())
+            repository.folderFailure = FolderUnconfirmedException(R.string.cause_folder_unconfirmed, attempt)
+            viewModel.createFolder("Travel")
+            advanceUntilIdle()
+            repository.folderFailure = ArchiveException(R.string.cause_archive_not_read)
+            viewModel.createNewFolder()
+            advanceUntilIdle()
+            repository.folderFailure = null
+            viewModel.createNewFolder()
+            advanceUntilIdle()
+            viewModel.createFolder("Phone")
+            advanceUntilIdle()
+
+            assertEquals(listOf(null, attempt, attempt, null), repository.folderAttempts)
+        }
+
+    @Test
+    fun `cancelling after an unconfirmed attempt shows the folder if it is there`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            repository.folderFailure =
+                FolderUnconfirmedException(R.string.cause_folder_unconfirmed, FolderAttempt("Taxes", emptySet()))
+            viewModel.createFolder("Taxes")
+            advanceUntilIdle()
+            repository.folders += taxes
+
+            viewModel.cancelNewFolder()
+            advanceUntilIdle()
+
+            assertNull(viewModel.uiState.newFolder)
+            assertTrue(viewModel.uiState.folders.contains(taxes))
+        }
+
+    @Test
+    fun `another archive closes the dialog, and a late failure does not reach a new one`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            val answered = CompletableDeferred<Unit>()
+            repository.beforeCreatingFolder = { answered.await() }
+            repository.folderFailure = ArchiveException(R.string.cause_folder_not_created)
+            viewModel.createFolder("Travel")
+            advanceUntilIdle()
+
+            repository.root.value = mock(Uri::class.java)
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.newFolder)
+            viewModel.beginNewFolder()
+            answered.complete(Unit)
+            runCurrent()
+
+            assertEquals(NewFolder(), viewModel.uiState.newFolder)
         }
 
     @Test
@@ -1516,6 +1657,16 @@ class ArchiveViewModelTest {
         return viewModel
     }
 
+    /** Creates a folder through the dialog. */
+    private fun ArchiveViewModel.createFolder(name: String, color: FolderColor = FolderColor.BLUE) {
+        beginNewFolder()
+        changeNewFolder(name, color)
+        createNewFolder()
+    }
+
+    private fun ArchiveViewModel.newFolderError() =
+        uiState.newFolder?.error?.resolve(contextFor("en-US").resources)
+
     private fun ArchiveViewModel.shownMessage(phoneLanguages: String = "en-US") =
         uiState.message?.resolve(contextFor(phoneLanguages).resources)
 
@@ -1565,6 +1716,11 @@ class ArchiveViewModelTest {
         var progressOf: (Uri) -> Flow<ReadingProgress> = { flowOf(ReadingProgress(read = 0, unread = 0)) }
         var beforeReconciling: suspend () -> Unit = {}
         var beforeSaving: suspend () -> Unit = {}
+        var beforeCreatingFolder: suspend () -> Unit = {}
+        var folderFailure: Exception? = null
+
+        /** What each request to create a folder said about an earlier attempt. */
+        val folderAttempts = mutableListOf<FolderAttempt?>()
         var saveFailure: Exception? = null
         var renameFailure: Exception? = null
         var deleteFailure: Exception? = null
@@ -1586,8 +1742,16 @@ class ArchiveViewModelTest {
             return Listing(folders.filterNot { it.name in foldersStillLoading }, foldersStillLoading.isEmpty())
         }
 
-        override suspend fun createFolder(rootUri: Uri, requestedName: String): ArchiveFolder {
-            val folder = ArchiveFolder(requestedName.trim())
+        override suspend fun createFolder(
+            rootUri: Uri,
+            requestedName: String,
+            color: FolderColor,
+            earlierAttempt: FolderAttempt?
+        ): ArchiveFolder {
+            folderAttempts += earlierAttempt
+            beforeCreatingFolder()
+            folderFailure?.let { throw it }
+            val folder = ArchiveFolder(requestedName.trim(), color)
             folders = folders + folder
             return folder
         }

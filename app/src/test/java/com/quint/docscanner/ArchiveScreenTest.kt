@@ -1253,7 +1253,7 @@ private fun TestArchiveScreen(
         state = screenState,
         isScannerOpening = false,
         onChooseRoot = {},
-        onCreateFolder = {},
+        newFolderActions = NewFolderActions({}, { _, _ -> }, {}, {}),
         onSelectFolder = {},
         onUpdateFolderColor = onUpdateFolderColor,
         onScan = {},

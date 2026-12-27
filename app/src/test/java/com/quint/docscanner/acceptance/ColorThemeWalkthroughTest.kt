@@ -16,7 +16,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -24,7 +23,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.quint.docscanner.ColorTheme
 import com.quint.docscanner.R
-import com.quint.docscanner.data.FolderColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -160,6 +158,9 @@ class ColorThemeWalkthroughTest {
             click(R.string.cancel)
             click(R.string.folders)
             screenshot("folders")
+            clickIcon(R.string.new_folder)
+            screenshot("new-folder")
+            click(R.string.cancel)
             clickIcon(R.string.folder_options, "Insurance")
             click(R.string.change_color)
             screenshot("folder-colors")
