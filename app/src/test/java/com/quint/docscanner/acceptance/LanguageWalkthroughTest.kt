@@ -112,7 +112,7 @@ class LanguageWalkthroughTest {
         fun screenshot(name: String) = app.screenshot("$language-$name")
         fun click(id: Int) = app.compose.onNode(hasText(app.text(id)) and hasClickAction()).performClick()
 
-        // Offered twice if nothing matches: below the filters and in the empty list.
+        // Offered twice if nothing matches: next to the filters and in the empty list.
         fun resetFilters() =
             app.compose.onAllNodes(hasText(app.text(R.string.filters_reset)) and hasClickAction()).onFirst().performClick()
 
@@ -124,6 +124,8 @@ class LanguageWalkthroughTest {
         screenshot("settings")
         clickIcon(app.text(R.string.back))
 
+        app.openFilterSheet()
+        screenshot("filter-sheet")
         click(R.string.sort_file_newest)
         screenshot("sort-menu")
         click(R.string.sort_name_ascending)
@@ -131,14 +133,18 @@ class LanguageWalkthroughTest {
         click(R.string.filter_date)
         screenshot("date-filter-range")
         click(R.string.apply)
+        app.closeFilterSheet()
         screenshot("date-range-active")
         resetFilters()
+        app.openFilterSheet()
         click(R.string.filter_date)
         click(R.string.date_filter_month)
         screenshot("date-filter-month")
         click(R.string.apply)
+        app.closeFilterSheet()
         screenshot("date-filter-active")
         resetFilters()
+        app.openFilterSheet()
 
         click(R.string.kind)
         screenshot("kind-filter")
@@ -147,6 +153,7 @@ class LanguageWalkthroughTest {
         screenshot("sender-filter")
         click(R.string.without_sender)
         click(R.string.apply)
+        app.closeFilterSheet()
         screenshot("sender-filter-active")
         click(R.string.without_sender)
         screenshot("sender-filter-clear")

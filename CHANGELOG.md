@@ -15,6 +15,10 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 ### Geändert
 
 - Auf der Ordnerseite sehen alle Ordner gleich kräftig aus. Bisher war der Ordner hervorgehoben, in den der nächste Scan kam
+- Die Dokumentenliste beginnt weiter oben. Datum, Art, Absender und Sortierung findest du jetzt unter „Filtern und sortieren“, über den neuen Knopf im Suchfeld. Er zeigt, wie viele Filter aktiv sind
+- Aktive Filter stehen unter den Ordnern. Mit dem ✕ entfernst du einen davon, ein Tippen daneben öffnet seine Auswahl
+- Das Symbol jedes Dokuments hat die Farbe seines Ordners
+- Vor dem Dokumentdatum steht in der Liste nicht mehr „Dokument:“. „Datei:“ steht weiter dort, wo nur das Datum der Datei bekannt ist
 - Den Speicherort des Archivs änderst du jetzt in den Einstellungen unter „Archiv“. Der Knopf dafür oben in der App ist weg
 - In den Einstellungen brauchen Sprache, Darstellung und Farben nur noch je eine Zeile. Sie zeigt, was gerade gilt, und öffnet die Auswahl
 - Einen neuen Ordner erstellst du auf der Ordnerseite über „Neuer Ordner“ unten rechts. Das Eingabefeld, das dort immer zu sehen war, ist weg

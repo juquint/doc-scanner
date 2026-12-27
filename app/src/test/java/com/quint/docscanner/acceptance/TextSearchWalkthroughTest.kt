@@ -335,8 +335,8 @@ class TextSearchWalkthroughTest {
         letReadingReachTheLastPage()
         app.waitForTextPart("The text of 1 document has not been read yet")
         val list = app.compose.onNode(hasScrollToNodeAction())
-        // The field with the notice, three rows and four documents are further up.
-        list.performScrollToIndex(8)
+        // The field with the notice, the folders and four documents are further up.
+        list.performScrollToIndex(6)
         app.compose.onNodeWithText("not been read yet", substring = true).assertIsNotDisplayed()
         fun shown() = app.compose.onAllNodesWithText("Policy ", substring = true).fetchSemanticsNodes()
             .associate { it.config[SemanticsProperties.Text] to it.boundsInRoot.top }

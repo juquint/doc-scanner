@@ -11,6 +11,7 @@ import android.os.LocaleList
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -26,8 +27,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
+import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.Configuration
 import androidx.work.WorkerFactory
@@ -230,9 +233,15 @@ class AcceptanceRule : TestRule {
         compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
     }
 
+    /** Not by touch, because a message or the button for scanning may lie above the button of the menu. */
+    fun openDocumentMenu(document: String) {
+        compose.onNodeWithContentDescription("More options for $document.pdf")
+            .performSemanticsAction(SemanticsActions.OnClick)
+    }
+
     /** Renames through the menu of the document; both names are without ".pdf". */
     fun renameDocument(from: String, to: String) {
-        compose.onNodeWithContentDescription("More options for $from.pdf").performClick()
+        openDocumentMenu(from)
         compose.onNodeWithText("Rename").performClick()
         compose.onNodeWithText("PDF name").performTextReplacement(to)
         compose.onNode(hasText("Rename") and hasClickAction()).performClick()
@@ -250,6 +259,22 @@ class AcceptanceRule : TestRule {
     fun openNewFolder() {
         compose.onNode(hasText(text(R.string.folders)) and hasClickAction()).performClick()
         compose.onNodeWithContentDescription(text(R.string.new_folder)).performClick()
+    }
+
+    /** Opens "Filter and sort" with the button in the search field, which has to be in view. */
+    fun openFilterSheet() {
+        compose.onNodeWithContentDescription(text(R.string.filter_and_sort), substring = true).performClick()
+        waitForText(text(R.string.sort_order))
+    }
+
+    /** Closes it with the back gesture. */
+    fun closeFilterSheet() {
+        // A choice in front of it has to be gone first, or that gets the gesture.
+        compose.waitForIdle()
+        Espresso.pressBack()
+        compose.waitUntil(TIMEOUT_MILLIS) {
+            compose.onAllNodesWithText(text(R.string.sort_order)).fetchSemanticsNodes().isEmpty()
+        }
     }
 
     /** Closes the app and starts it again, so that only what is stored is left. */

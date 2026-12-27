@@ -927,6 +927,7 @@ class ArchiveScreenTest {
             }
         }
 
+        openFilterSheet()
         composeRule.onNodeWithText("File: newest").performClick()
         composeRule.onNodeWithText("Name A–Z").performClick()
 
@@ -955,13 +956,17 @@ class ArchiveScreenTest {
             .assertIsDisplayed()
             .performClick()
         composeRule.onNodeWithText("Clear selection").performClick()
+        openFilterSheet()
         composeRule.onNodeWithText("Date").assertIsDisplayed().performClick()
         // Nothing to clear without a filter.
         composeRule.onNodeWithText("Clear selection").assertDoesNotExist()
         composeRule.onNodeWithText("Month").performClick()
         composeRule.onNodeWithText("Apply").performClick()
+        composeRule.waitForIdle()
+        Espresso.pressBack()
+        composeRule.onNodeWithText("Document date:", substring = true).assertIsDisplayed()
         composeRule.onAllNodesWithText("Reset filters").onFirst().performClick()
-        composeRule.onNodeWithText("Date").assertIsDisplayed()
+        composeRule.onNodeWithText("Document date:", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("Reset filters").assertDoesNotExist()
     }
 
@@ -1001,6 +1006,7 @@ class ArchiveScreenTest {
         val senders = (10..60).map { "Muster $it" }
         val state = populatedState().copy(documents = senders.map { filed(it, sender = it) })
         composeRule.setContent { DocScannerTheme { TestArchiveScreen(state = state) } }
+        openFilterSheet()
         composeRule.onNodeWithText("Sender").performClick()
         composeRule.onNode(hasScrollToNodeAction() and hasAnyAncestor(isDialog()))
             .performScrollToNode(hasText("Muster 60"))
@@ -1016,12 +1022,14 @@ class ArchiveScreenTest {
     fun switchingTheArchive_closesAnOpenFilter() {
         var state by mutableStateOf(populatedState().copy(documents = listOf(filed("a", sender = "Vodafone"))))
         composeRule.setContent { DocScannerTheme { TestArchiveScreen(state = state) } }
+        openFilterSheet()
         composeRule.onNodeWithText("Sender").performClick()
         composeRule.onNode(hasText("Vodafone") and isToggleable()).performClick()
 
         state = state.copy(rootUri = Uri.parse("content://archive/other"), documents = emptyList())
 
         composeRule.onNodeWithText("Filter by sender").assertDoesNotExist()
+        composeRule.onNodeWithText("Filter and sort").assertDoesNotExist()
     }
 
     @Test
@@ -1121,9 +1129,11 @@ class ArchiveScreenTest {
             DocScannerTheme { TestArchiveScreen(state = stateWithDates()) }
         }
         composeRule.onNodeWithText("Meine Dokumente").assertIsDisplayed()
-        composeRule.onNodeWithText("Dokument: 3. Dez. 2026", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Insurance · 3. Dez. 2026", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Dokumentdatum: Dez. 2026").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Filtern und sortieren, aktive Filter: 1").performClick()
         composeRule.onNodeWithText("Datei: neueste").assertIsDisplayed()
+        Espresso.pressBack()
 
         composeRule.onNodeWithText("Ordner").performClick()
         composeRule.onNodeWithText("1 Dokument").assertIsDisplayed()
@@ -1136,6 +1146,7 @@ class ArchiveScreenTest {
         composeRule.setContent {
             DocScannerTheme { TestArchiveScreen(state = populatedState()) }
         }
+        composeRule.onNodeWithContentDescription("Filtern und sortieren").performClick()
         composeRule.onNodeWithText("Datum").performClick()
         composeRule.onNodeWithText("Monat").performClick()
         listOf("Jan", "Mär", "Mai", "Okt", "Dez").forEach {
@@ -1154,7 +1165,7 @@ class ArchiveScreenTest {
             }
         }
         composeRule.onNodeWithText("My documents").assertIsDisplayed()
-        composeRule.onNodeWithText("Document: 3 Dec 2026", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Insurance · 3 Dec 2026", substring = true).assertIsDisplayed()
 
         composeRule.onNodeWithText("3 Dec 2026").performClick()
         composeRule.onNodeWithText("December 2026").assertIsDisplayed()
@@ -1183,6 +1194,8 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText("Folders").performClick()
         composeRule.onNodeWithText("1 document").assertIsDisplayed()
     }
+
+    private fun openFilterSheet() = composeRule.onNodeWithContentDescription("Filter and sort").performClick()
 
     private fun stateWithDates() = populatedState().copy(
         folders = listOf(ArchiveFolder("Insurance"), ArchiveFolder("Taxes")),
