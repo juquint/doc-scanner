@@ -28,6 +28,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
+import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.Configuration
 import androidx.work.WorkerFactory
@@ -249,6 +250,22 @@ class AcceptanceRule : TestRule {
     fun openNewFolder() {
         compose.onNode(hasText(text(R.string.folders)) and hasClickAction()).performClick()
         compose.onNodeWithContentDescription(text(R.string.new_folder)).performClick()
+    }
+
+    /** Opens "Filter and sort" with the button in the search field, which has to be in view. */
+    fun openFilterSheet() {
+        compose.onNodeWithContentDescription(text(R.string.filter_and_sort), substring = true).performClick()
+        waitForText(text(R.string.sort_order))
+    }
+
+    /** Closes it with the back gesture. */
+    fun closeFilterSheet() {
+        // A choice in front of it has to be gone first, or that gets the gesture.
+        compose.waitForIdle()
+        Espresso.pressBack()
+        compose.waitUntil(TIMEOUT_MILLIS) {
+            compose.onAllNodesWithText(text(R.string.sort_order)).fetchSemanticsNodes().isEmpty()
+        }
     }
 
     /** Closes the app and starts it again, so that only what is stored is left. */

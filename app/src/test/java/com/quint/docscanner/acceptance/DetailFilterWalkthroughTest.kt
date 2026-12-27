@@ -42,7 +42,7 @@ class DetailFilterWalkthroughTest {
         option("No sender").assertDoesNotExist()
         option("Musterschutz", "2").performClick()
         app.screenshot("filter-sender-search")
-        click(R.string.apply)
+        applyFilter()
         assertOnlyShown("Car policy", "Home contents")
         app.screenshot("filter-one-sender")
 
@@ -50,7 +50,7 @@ class DetailFilterWalkthroughTest {
         option("Invoice", "1").performClick()
         option("Tax assessment", "1").performClick()
         app.screenshot("filter-two-kinds-chosen")
-        click(R.string.apply)
+        applyFilter()
         app.compose.onNodeWithText("Kind: 2").assertExists()
         assertOnlyShown("Home contents")
         app.screenshot("filter-kinds-and-sender")
@@ -64,7 +64,7 @@ class DetailFilterWalkthroughTest {
         openArchiveWithDetails()
         openFilter(R.string.sender)
         option("No sender", "2").performClick()
-        click(R.string.apply)
+        applyFilter()
         assertOnlyShown("Vaccination record", "Assessment with a deliberately long name to check wrapping")
 
         edit("Vaccination record", sender = "Dr. Muster")
@@ -118,7 +118,7 @@ class DetailFilterWalkthroughTest {
         openArchiveWithDetails()
         openFilter(R.string.sender)
         option("Musterschutz", "2").performClick()
-        click(R.string.apply)
+        applyFilter()
 
         app.finishScan()
         app.compose.onNodeWithText("PDF name").performTextReplacement("Letter")
@@ -135,6 +135,7 @@ class DetailFilterWalkthroughTest {
         openFilter(R.string.kind)
         option("Invoice", "1").performClick()
         click(R.string.cancel)
+        app.closeFilterSheet()
         assertShown("Car policy", "Home contents")
         openFilter(R.string.kind)
         option("Invoice", "1").assertIsOff()
@@ -148,7 +149,7 @@ class DetailFilterWalkthroughTest {
         option("Musterschutz", "2").performClick()
         listOf("Apply", "Cancel").forEach { app.compose.onNodeWithText(it).assertIsDisplayed() }
         app.screenshot("filter-small-options")
-        click(R.string.apply)
+        applyFilter()
         app.screenshot("filter-small-active")
         app.compose.onNode(hasText("Musterschutz") and hasClickAction()).performClick()
         app.screenshot("filter-small-clear")
@@ -181,7 +182,14 @@ class DetailFilterWalkthroughTest {
 
     private fun openFilter(@StringRes name: Int) {
         app.compose.onNode(hasScrollToNodeAction()).performScrollToIndex(0)
+        app.openFilterSheet()
         click(name)
+    }
+
+    /** Applies what is chosen and closes the sheet behind it. */
+    private fun applyFilter() {
+        click(R.string.apply)
+        app.closeFilterSheet()
     }
 
     private fun click(@StringRes name: Int) {

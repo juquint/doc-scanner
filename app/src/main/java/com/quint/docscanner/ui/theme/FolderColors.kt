@@ -1,14 +1,18 @@
 package com.quint.docscanner.ui.theme
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
@@ -46,5 +50,22 @@ fun FolderSymbol(folderColor: FolderColor, modifier: Modifier = Modifier, size: 
     Box(modifier = modifier.size(size)) {
         Icon(Icons.Default.Folder, null, tint = folderAccentColor(folderColor), modifier = Modifier.fillMaxSize())
         Icon(Icons.Outlined.Folder, null, tint = folderEdgeColor(folderColor), modifier = Modifier.fillMaxSize())
+    }
+}
+
+/** Strong enough to tell the folders apart at a glance. */
+fun folderTileColor(folderColor: FolderColor, dark: Boolean): Color =
+    folderAccentColor(folderColor, dark).copy(alpha = 0.28f)
+
+/** A document on a tile in the colour of its folder. It says nothing to a screen reader, like [FolderSymbol]. */
+@Composable
+fun DocumentSymbol(folderColor: FolderColor, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .background(folderTileColor(folderColor, isSystemInDarkTheme()), RoundedCornerShape(10.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Default.Description, null, tint = folderEdgeColor(folderColor))
     }
 }

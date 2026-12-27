@@ -119,6 +119,7 @@ class ArchiveWalkthroughTest {
         app.waitForSlowListing()
         app.compose.onNodeWithText("Search documents").performTextInput("r")
         app.compose.onAllNodes(hasText("Taxes") and hasClickAction()).onFirst().performScrollTo().performClick()
+        app.openFilterSheet()
         app.compose.onNodeWithText("File: newest").performClick()
         app.compose.onNodeWithText("Name A–Z").performClick()
         app.compose.onNodeWithText("Date").performClick()
@@ -126,6 +127,7 @@ class ArchiveWalkthroughTest {
         repeat(LocalDate.now().year - 2025) { app.compose.onNodeWithText("Previous").performClick() }
         app.compose.onNodeWithText("May").performClick()
         app.compose.onNodeWithText("Apply").performClick()
+        app.closeFilterSheet()
         assertOnlyTheTaxReturnIsFound()
         app.screenshot("search-while-loading")
 
@@ -133,8 +135,9 @@ class ArchiveWalkthroughTest {
         app.screenshot("search-after-loading")
         assertOnlyTheTaxReturnIsFound()
         app.compose.onNodeWithText("r").assertIsDisplayed()
-        app.compose.onNodeWithText("Name A–Z").assertIsDisplayed()
         app.compose.onNodeWithText("Reset filters").assertIsDisplayed()
+        app.openFilterSheet()
+        app.compose.onNodeWithText("Name A–Z").assertIsDisplayed()
     }
 
     /** "Car policy" is in another folder, the assessment from another month. */
@@ -211,7 +214,7 @@ class ArchiveWalkthroughTest {
         app.compose.onNodeWithText("Save").performClick()
 
         app.waitForText("Document saved as Electricity bill.pdf")
-        app.compose.onNodeWithText("Document: 2 Mar 2026", substring = true).assertExists()
+        app.compose.onNodeWithText(" · 2 Mar 2026", substring = true).assertExists()
         app.screenshot("saved-with-recognized-date")
     }
 
@@ -743,7 +746,7 @@ class ArchiveWalkthroughTest {
         app.waitForText("Gelernt, erkannt an musterfunk.example")
         app.screenshot("learn-suggested-german")
         app.compose.onNode(field("Absender")).performClick()
-        app.compose.onNodeWithText("Anderer Absender").assertIsDisplayed()
+        app.compose.onNode(hasText("Anderer Absender") and hasAnyAncestor(isPopup())).assertIsDisplayed()
         app.screenshot("learn-selection-on-a-small-screen")
     }
 
