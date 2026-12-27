@@ -183,17 +183,17 @@ class ArchiveRepository(
         }
     }
 
-    override suspend fun scanAfterRestart(sourceUri: Uri): ScanAfterRestart = withContext(Dispatchers.IO) {
+    override suspend fun fateOfScan(sourceUri: Uri): ScanFate = withContext(Dispatchers.IO) {
         try {
-            if (settings.first()[LAST_SAVED_SCAN] == sourceUri.toString()) return@withContext ScanAfterRestart.SAVED
+            if (settings.first()[LAST_SAVED_SCAN] == sourceUri.toString()) return@withContext ScanFate.SAVED
             contentResolver.openInputStream(sourceUri).use { input ->
-                if (input == null) ScanAfterRestart.GONE else ScanAfterRestart.UNSAVED
+                if (input == null) ScanFate.GONE else ScanFate.UNSAVED
             }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             Log.w(TAG, "Could not open the unsaved scan: ${error.javaClass.simpleName}")
-            ScanAfterRestart.GONE
+            ScanFate.GONE
         }
     }
 
@@ -686,7 +686,7 @@ class ArchiveRepository(
         const val TAG = "ArchiveRepository"
         val ARCHIVE_ROOT_URI = stringPreferencesKey("archive_root_uri")
 
-        /** The scanner gives every scan a file of its own. */
+        /** The URI of the scan that was saved last. The scanner gives every scan a file of its own. */
         val LAST_SAVED_SCAN = stringPreferencesKey("last_saved_scan")
         const val PDF_MIME_TYPE = "application/pdf"
         const val PDF_EXTENSION = ".pdf"

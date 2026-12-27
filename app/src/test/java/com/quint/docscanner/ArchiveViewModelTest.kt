@@ -14,7 +14,7 @@ import com.quint.docscanner.data.FolderExistsException
 import com.quint.docscanner.data.FolderAttempt
 import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.data.ReadingProgress
-import com.quint.docscanner.data.ScanAfterRestart
+import com.quint.docscanner.data.ScanFate
 import com.quint.docscanner.data.UnreadableDocument
 import com.quint.docscanner.data.LearnedSenders
 import com.quint.docscanner.data.Listing
@@ -66,6 +66,9 @@ class ArchiveViewModelTest {
     private lateinit var repository: FakeArchiveDataSource
     private val rootUri: Uri = mock(Uri::class.java)
     private val scanUri: Uri = mock(Uri::class.java)
+    private val returningUri = Uri.parse("file:///cache/1.pdf")
+    private val returningPage = Uri.parse("file:///cache/1.jpg")
+    private val returningRoot = Uri.parse("content://archive/returning")
     private val documentUri: Uri = mock(Uri::class.java)
     private val pageUri: Uri = mock(Uri::class.java)
     private val pageText = CompletableDeferred<String>()
@@ -175,6 +178,76 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
             assertSame(scanUri, viewModel.uiState.scanToName)
             assertEquals(insurance, viewModel.uiState.scanFolder)
+        }
+
+    @Test
+    fun `a returning scan keeps its time and folder and is recognised again`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            readPage = { page -> if (page == returningPage) "Datum: 03.12.2025" else "" }
+            repository.folders = listOf(insurance, taxes)
+            repository.root.value = returningRoot
+            val viewModel = returnWithScan()
+            advanceUntilIdle()
+
+            assertEquals(returningUri, viewModel.uiState.scanToName)
+            assertEquals(taxes, viewModel.uiState.scanFolder)
+            assertEquals(LocalDateTime.of(2026, 8, 29, 8, 0), viewModel.uiState.scannedAt)
+            assertEquals(LocalDate.of(2025, 12, 3), viewModel.uiState.recognizedDocument.date)
+        }
+
+    @Test
+    fun `a returning scan waits for its archive, also if the settings cannot be read`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.folders = listOf(insurance, taxes)
+            // As after a failure to read them: nothing is stored, and later changes are not seen either.
+            repository.archiveRootUri = flowOf(null)
+            val viewModel = returnWithScan()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.isScanWaiting)
+
+            viewModel.selectArchiveRoot(returningRoot)
+            advanceUntilIdle()
+            assertEquals(returningUri, viewModel.uiState.scanToName)
+            assertEquals(taxes, viewModel.uiState.scanFolder)
+        }
+
+    @Test
+    fun `in another archive, a returning scan gets a folder of that one`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.folders = listOf(insurance, taxes)
+            repository.root.value = rootUri
+            val viewModel = returnWithScan()
+            advanceUntilIdle()
+            assertEquals(returningUri, viewModel.uiState.scanToName)
+            assertEquals(insurance, viewModel.uiState.scanFolder)
+        }
+
+    @Test
+    fun `a folder created while a scan waits does not become its folder`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.folders = listOf(insurance, taxes)
+            repository.archiveUnreadable = true
+            repository.root.value = returningRoot
+            val viewModel = returnWithScan()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.isScanWaiting)
+
+            viewModel.createFolder("Travel")
+            advanceUntilIdle()
+            assertEquals("Taxes", viewModel.uiState.scanFolder?.name)
+        }
+
+    @Test
+    fun `a lost scan is mentioned without an archive too, until the user takes note or scans again`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            repository.fateOfScan = ScanFate.GONE
+            val viewModel = returnWithScan()
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.pendingScanUri)
+            assertEquals(returningUri, viewModel.uiState.lostScan?.uri)
+
+            viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+            assertNull(viewModel.uiState.lostScan)
         }
 
     @Test
@@ -1891,7 +1964,18 @@ class ArchiveViewModelTest {
     private fun ArchiveViewModel.shownMessage(phoneLanguages: String = "en-US") =
         uiState.message?.resolve(contextFor(phoneLanguages).resources)
 
-    private fun viewModel() = ArchiveViewModel(
+    /** Starts the app with what Android has kept of a scan for "Taxes". */
+    private fun returnWithScan() = viewModel(
+        SavedStateHandle(
+            mapOf(
+                "unsaved_scan" to UnsavedScan(
+                    returningUri, listOf(returningPage), LocalDateTime.of(2026, 8, 29, 8, 0), returningRoot, "Taxes"
+                ).toBundle()
+            )
+        )
+    )
+
+    private fun viewModel(savedState: SavedStateHandle = SavedStateHandle()) = ArchiveViewModel(
         repository = repository,
         documentRecognizer = DocumentRecognizer(
             reader = { page -> listOf(TextLine(readPage(page), 0, 0, 100, 20)) },
@@ -1899,7 +1983,7 @@ class ArchiveViewModelTest {
         ),
         learnedSenders = learnedSenders,
         textSearch = textSearch,
-        savedState = SavedStateHandle(),
+        savedState = savedState,
         currentTime = { LocalDateTime.of(2026, 8, 30, 12, 34, 56) }
     )
 
@@ -1954,6 +2038,7 @@ class ArchiveViewModelTest {
 
         /** What is stored for each archive. */
         val lastScanFolders = mutableMapOf<Uri, String>()
+        var fateOfScan = ScanFate.UNSAVED
         var lastRenamedDocument: ArchiveDocument? = null
         var lastDeletedDocument: ArchiveDocument? = null
 
@@ -1965,7 +2050,7 @@ class ArchiveViewModelTest {
 
         override suspend fun lastScanFolder(rootUri: Uri) = lastScanFolders[rootUri]
 
-        override suspend fun scanAfterRestart(sourceUri: Uri) = ScanAfterRestart.UNSAVED
+        override suspend fun fateOfScan(sourceUri: Uri) = fateOfScan
 
         override suspend fun listFolders(rootUri: Uri): Listing<ArchiveFolder> {
             if (archiveUnreadable) throw ArchiveException(R.string.cause_archive_not_read)

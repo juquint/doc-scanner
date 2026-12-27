@@ -104,7 +104,6 @@ class ArchiveScreenTest {
     fun pendingScan_showsSuggestedNameAndSubmitsEditedName() {
         var submittedName: String? = null
         val state = populatedState().copy(
-            hasLoadedArchive = true,
             pendingScanUri = Uri.parse("content://scanner/new-document"),
             scannedAt = scanTime
         )
@@ -609,7 +608,6 @@ class ArchiveScreenTest {
     }
 
     private fun scan(name: String, recognized: RecognizedDocument = RecognizedDocument()) = populatedState().copy(
-        hasLoadedArchive = true,
         pendingScanUri = Uri.parse("content://scanner/$name"),
         scannedAt = scanTime,
         recognizedDocument = recognized
@@ -622,7 +620,7 @@ class ArchiveScreenTest {
 
     private fun restorableScreen(initialState: ArchiveUiState) = RestorableScreen().apply { show(initialState) }
 
-    /** The screen with what Android saves of it. The view model, and so [state], is not part of that. */
+    /** The screen with what Android saves of it. What the view model keeps itself is not part of that. */
     private inner class RestorableScreen {
         private val tester = StateRestorationTester(composeRule)
         private var stateAtStart = ArchiveUiState()
@@ -794,7 +792,6 @@ class ArchiveScreenTest {
         val dialog = ScanDialog(
             populatedState().copy(
                 documents = documents.toList(),
-                hasLoadedArchive = true,
                 pendingScanUri = Uri.parse("content://scanner/new-document"),
                 scannedAt = scanTime,
                 isRecognizing = true
@@ -818,7 +815,6 @@ class ArchiveScreenTest {
     @Test
     fun blankDocumentName_disablesSave() {
         val state = populatedState().copy(
-            hasLoadedArchive = true,
             pendingScanUri = Uri.parse("content://scanner/new-document"),
             scannedAt = scanTime
         )
@@ -1258,6 +1254,7 @@ class ArchiveScreenTest {
         rootUri = Uri.parse("content://archive/root"),
         rootName = "My archive",
         folders = listOf(ArchiveFolder("Insurance")),
+        hasLoadedArchive = true,
         isLoading = false
     )
 }
@@ -1342,6 +1339,7 @@ private fun TestArchiveScreen(
         onUpdateSeen = {},
         backup = backup,
         backupActions = BackupActions({}, {}, {}, {}, {}, {}, {}, {}),
-        onMessageShown = { screenState = screenState.copy(message = null) }
+        onMessageShown = { screenState = screenState.copy(message = null) },
+        onDismissLostScan = {}
     )
 }

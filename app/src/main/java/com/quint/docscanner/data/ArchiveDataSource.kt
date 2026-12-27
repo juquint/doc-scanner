@@ -3,7 +3,8 @@ package com.quint.docscanner.data
 import android.net.Uri
 import kotlinx.coroutines.flow.Flow
 
-enum class ScanAfterRestart {
+/** What has become of a scan while Android had ended the app. */
+enum class ScanFate {
     UNSAVED,
 
     /** Saving it was still going on when the user left the app. */
@@ -38,7 +39,7 @@ interface ArchiveDataSource {
     suspend fun lastScanFolder(rootUri: Uri): String?
 
     /** What has become of a scan that was not saved yet when Android ended the app. Never fails. */
-    suspend fun scanAfterRestart(sourceUri: Uri): ScanAfterRestart
+    suspend fun fateOfScan(sourceUri: Uri): ScanFate
     suspend fun listDocuments(rootUri: Uri, folder: ArchiveFolder): Listing<ArchiveDocument>
     suspend fun savePdf(
         sourceUri: Uri,

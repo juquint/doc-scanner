@@ -1,11 +1,13 @@
 package com.quint.docscanner.acceptance
 
 import android.net.Uri
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -81,6 +83,20 @@ class UnsavedScanWalkthroughTest {
         app.waitForText(app.text(R.string.unsaved_scan_gone))
         assertNoDialog()
         app.screenshot(screenshot)
+
+        // Without the note, the user would not know. So it stays until they have closed it.
+        app.returnAfterAndroidEndedTheApp { app.archive.makeUnlistable("Medical") }
+        app.waitForText(app.text(R.string.reconnect_title))
+        app.compose.onNodeWithText(app.text(R.string.unsaved_scan_gone)).assertIsDisplayed()
+        app.returnAfterAndroidEndedTheApp { app.archive.makeReadable() }
+        assertNoDialog()
+        app.compose.onNodeWithText(app.text(R.string.unsaved_scan_gone)).assertIsDisplayed()
+
+        app.compose.onNodeWithContentDescription(app.text(R.string.dismiss)).performClick()
+        app.compose.onNodeWithText(app.text(R.string.unsaved_scan_gone)).assertDoesNotExist()
+        app.returnAfterAndroidEndedTheApp()
+        assertNoDialog()
+        app.compose.onNodeWithText(app.text(R.string.unsaved_scan_gone)).assertDoesNotExist()
     }
 
     /** The dialog would be in front of the button for reconnecting. */
@@ -90,13 +106,34 @@ class UnsavedScanWalkthroughTest {
         app.returnAfterAndroidEndedTheApp { app.archive.makeUnlistable("Medical") }
         app.waitForText("Reconnect your archive")
         app.compose.onNodeWithText("Name scanned document").assertDoesNotExist()
+        app.compose.onNodeWithText(app.text(R.string.unsaved_scan_waiting)).assertIsDisplayed()
+        // Another scan would replace this one.
+        app.compose.onNodeWithContentDescription("Scan").assertDoesNotExist()
+        app.screenshot("unsaved-scan-waits")
 
         app.archive.makeReadable()
         app.pickSampleArchive(R.string.reconnect_choose)
         app.waitForText("Name scanned document")
         app.compose.onNode(field("Folder")).assertTextContains("Taxes")
         app.compose.onNode(field("PDF name")).assertTextContains("Letter")
+        app.compose.onNodeWithText(app.text(R.string.unsaved_scan_waiting)).assertDoesNotExist()
         save()
+        app.compose.onNodeWithContentDescription("Scan").assertIsDisplayed()
+    }
+
+    /** As on a slow connection to the FRITZ!Box. */
+    @Test
+    @Config(qualifiers = "+de-rDE-night")
+    fun whileTheArchiveLoads_theScanIsMentioned() {
+        scanIntoTaxes()
+        app.returnAfterAndroidEndedTheApp { app.archive.makeSlow() }
+        app.waitForSlowListing()
+        app.compose.onNodeWithText(app.text(R.string.unsaved_scan_waiting)).assertIsDisplayed()
+        app.compose.onNodeWithContentDescription(app.text(R.string.scan)).assertDoesNotExist()
+        app.screenshot("de-dark-unsaved-scan-while-loading")
+        app.finishSlowListing()
+        app.waitForText(app.text(R.string.name_scan_title))
+        app.compose.onNode(field(app.text(R.string.pdf_name))).assertTextContains("Letter")
     }
 
     @Test

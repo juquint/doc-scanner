@@ -227,7 +227,8 @@
     <string name="backup_restore_started">Wiederherstellung gestartet. Sie läuft im Hintergrund</string>
     <string name="backup_location_removed">Backup-Ort entfernt</string>
     <string name="scan_cancelled">Scan abgebrochen</string>
-    <string name="unsaved_scan_gone">Der noch nicht gespeicherte Scan ist nicht mehr da. Scanne das Dokument noch einmal</string>
+    <string name="unsaved_scan_gone">Der noch nicht gespeicherte Scan ist nicht mehr da. Scanne das Dokument noch einmal.</string>
+    <string name="unsaved_scan_waiting">Dein noch nicht gespeicherter Scan ist noch da. Du kannst ihn speichern, sobald das Archiv geöffnet ist.</string>
     <string name="scanner_opening">Scanner wird geöffnet …</string>
     <string name="scan_needs_folder">Erstelle oder wähle vor dem Scannen einen Ordner</string>
     <string name="save_needs_folder">Wähle einen Ordner für das Dokument</string>
