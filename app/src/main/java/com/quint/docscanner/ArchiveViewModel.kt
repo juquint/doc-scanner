@@ -55,9 +55,16 @@ data class ArchiveUiState(
     val rootUri: Uri? = null,
     val rootName: String? = null,
     val folders: List<ArchiveFolder> = emptyList(),
-    val selectedFolder: ArchiveFolder? = null,
+    /** The name of the folder that the last scan in this archive was saved to, or null if none was yet. */
+    val lastScanFolder: String? = null,
     val documents: List<ArchiveDocument> = emptyList(),
     val pendingScanUri: Uri? = null,
+    /**
+     * The folder of the pending scan, which the user can change. Without such a scan it says nothing. It
+     * stays even if a reload does not list it: saving then says that it is gone, instead of filing the
+     * scan somewhere else.
+     */
+    val chosenScanFolder: ArchiveFolder? = null,
     /** What is in the dialog for a new folder, or null if it is closed. */
     val newFolder: NewFolder? = null,
     val documentBeingRenamed: ArchiveDocument? = null,
@@ -84,15 +91,21 @@ data class ArchiveUiState(
     val isLoading: Boolean = true,
     val message: UiText? = null
 ) {
+    /**
+     * The folder that the pending scan goes to, or the next one: the folder that the list is filtered by,
+     * else that of the last scan if it is still there, else the first. Null without any folder.
+     */
+    val selectedFolder: ArchiveFolder?
+        get() = chosenScanFolder?.takeIf { pendingScanUri != null }
+            ?: searchFilter.folderName?.let { name -> folders.find { it.name == name } ?: ArchiveFolder(name) }
+            ?: folders.find { it.name == lastScanFolder }
+            ?: folders.firstOrNull()
+
     /** The pending scan, unless there is no folder for it until the archive can be read again. */
     val scanToName: Uri? get() = pendingScanUri?.takeUnless { archiveLoadFailed && selectedFolder == null }
 
-    /**
-     * Whether the archive is known to have no folders. One that was just created is selected before it is
-     * listed.
-     */
-    val hasNoFolders: Boolean
-        get() = areFoldersComplete && !archiveLoadFailed && folders.isEmpty() && selectedFolder == null
+    /** Whether the archive is known to have no folders. */
+    val hasNoFolders: Boolean get() = areFoldersComplete && !archiveLoadFailed && folders.isEmpty()
 
     val senderSelection: DetailSelection by lazy { DetailSelection.ofSenders(documents, learnedSenders) }
 
@@ -191,9 +204,6 @@ class ArchiveViewModel(
     private var recognition: Job? = null
     private val selectionObserver: Job
 
-    /** How often the user has chosen a folder, which may have been the selected one again. */
-    private var folderChoices = 0
-
     /** Whether a backup may have restored documents that are not shown, because loading them failed. */
     private var hasMissedReload = false
 
@@ -269,7 +279,7 @@ class ArchiveViewModel(
         }
     }
 
-    /** Opens the dialog for a new folder. Once that is created, the dialog closes and it is the selected folder. */
+    /** Opens the dialog for a new folder. Once that is created, the dialog closes and a pending scan goes there. */
     fun beginNewFolder() {
         if (uiState.rootUri == null || uiState.newFolder != null) return
         uiState = uiState.copy(newFolder = NewFolder(), message = null)
@@ -291,7 +301,6 @@ class ArchiveViewModel(
         val rootUri = uiState.rootUri ?: return
         // The second of two quick taps finds it creating already.
         val newFolder = uiState.newFolder?.takeUnless { it.isCreating } ?: return
-        val choicesBefore = folderChoices
         uiState = uiState.copy(newFolder = newFolder.copy(isCreating = true, error = null))
         viewModelScope.launch {
             runOperation(R.string.failed_create_folder) {
@@ -309,24 +318,31 @@ class ArchiveViewModel(
                     }
                     return@runOperation
                 }
-                // Before the reload, which can take long, and only if the user has not chosen another folder meanwhile.
+                // Before the reload, which can take long or fail.
                 if (rootUri == uiState.rootUri) {
                     uiState = uiState.copy(
                         newFolder = null,
-                        selectedFolder = if (folderChoices == choicesBefore) folder else uiState.selectedFolder
+                        folders = (uiState.folders.filterNot { it.name == folder.name } + folder)
+                            .sortedBy { it.name.lowercase() },
+                        chosenScanFolder = folder
                     )
                 }
-                finishAndReload(rootUri) { it.copy(message = UiText(R.string.folder_ready, folder.name)) }
+                finishAndReload(rootUri) {
+                    // The dialog after a scan shows the folder itself, and a message there as an error.
+                    if (it.pendingScanUri != null) it
+                    else it.copy(message = UiText(R.string.folder_ready, folder.name))
+                }
             }
         }
     }
 
-    fun selectFolder(folder: ArchiveFolder) {
-        folderChoices++
-        uiState = uiState.copy(
-            selectedFolder = folder,
-            searchFilter = uiState.searchFilter.copy(folderName = folder.name)
-        )
+    fun selectFolder(folder: ArchiveFolder) = updateFolderFilter(folder.name)
+
+    /** Has the pending scan saved to [folder]. While it is being saved, that is settled already. */
+    fun chooseScanFolder(folder: ArchiveFolder) {
+        if (uiState.pendingScanUri == null || uiState.isLoading) return
+        // An error, such as a taken name, was about the folder before.
+        uiState = uiState.copy(chosenScanFolder = folder, message = null)
     }
 
     fun updateFolderColor(folder: ArchiveFolder, color: FolderColor) {
@@ -344,6 +360,8 @@ class ArchiveViewModel(
         recognition?.cancel()
         uiState = uiState.copy(
             pendingScanUri = sourceUri,
+            // What was chosen for an earlier scan does not count.
+            chosenScanFolder = uiState.copy(chosenScanFolder = null).selectedFolder,
             documentBeingRenamed = null,
             documentBeingEdited = null,
             scannedAt = currentTime(),
@@ -398,6 +416,8 @@ class ArchiveViewModel(
                 finishAndReload(rootUri) {
                     recognition?.cancel()
                     it.copy(
+                        // The user may have chosen another archive meanwhile.
+                        lastScanFolder = if (rootUri == it.rootUri) folder.name else it.lastScanFolder,
                         pendingScanUri = null,
                         scannedAt = null,
                         recognizedDocument = RecognizedDocument(),
@@ -612,7 +632,8 @@ class ArchiveViewModel(
         rootUri = uri,
         rootName = null,
         folders = emptyList(),
-        selectedFolder = null,
+        lastScanFolder = null,
+        chosenScanFolder = null,
         documents = emptyList(),
         newFolder = null,
         documentBeingRenamed = null,
@@ -700,6 +721,7 @@ class ArchiveViewModel(
 
     private class LoadedArchive(
         val rootName: String?,
+        val lastScanFolder: String?,
         val folders: Listing<ArchiveFolder>,
         val documents: List<ArchiveDocument>
     )
@@ -720,16 +742,15 @@ class ArchiveViewModel(
         }
         // A scan whose reading could not be scheduled, or on a phone the app has just moved to.
         repository.readUnreadDocuments(rootUri)
-        return LoadedArchive(rootName, folders, documents)
+        return LoadedArchive(rootName, repository.lastScanFolder(rootUri), folders, documents)
     }
 
-    /** Keeps the selected folder and the folder filter unless they are gone from [archive]. */
+    /** Keeps the folder filter unless it is gone from [archive]. A scan that came before the folders gets its folder now. */
     private fun ArchiveUiState.withArchive(archive: LoadedArchive) = copy(
         rootName = archive.rootName,
         folders = archive.folders.entries,
-        selectedFolder = archive.folders.entries.find { it.name == selectedFolder?.name }
-            ?: selectedFolder?.takeUnless { archive.folders.isComplete }
-            ?: archive.folders.entries.firstOrNull(),
+        // What this app has saved is newer, even if it could not be stored.
+        lastScanFolder = lastScanFolder ?: archive.lastScanFolder,
         documents = archive.documents,
         searchFilter = searchFilter.copy(
             folderName = searchFilter.folderName?.takeIf { name ->
@@ -739,7 +760,7 @@ class ArchiveViewModel(
         hasLoadedArchive = true,
         areFoldersComplete = archive.folders.isComplete,
         archiveLoadFailed = false
-    )
+    ).let { it.copy(chosenScanFolder = it.selectedFolder) }
 
     private fun ArchiveUiState.withLoadFailure(error: Exception) = copy(
         archiveLoadFailed = true,

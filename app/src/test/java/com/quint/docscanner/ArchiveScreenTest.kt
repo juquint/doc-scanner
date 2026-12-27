@@ -1237,7 +1237,6 @@ class ArchiveScreenTest {
         rootUri = Uri.parse("content://archive/root"),
         rootName = "My archive",
         folders = listOf(ArchiveFolder("Insurance")),
-        selectedFolder = ArchiveFolder("Insurance"),
         isLoading = false
     )
 }
@@ -1274,6 +1273,7 @@ private fun TestArchiveScreen(
         onBeginRename = onBeginRename,
         onBeginEditDetails = onBeginEditDetails,
         onRequestDelete = onRequestDelete,
+        onChooseScanFolder = {},
         onSavePendingScan = onSavePendingScan,
         onCancelPendingScan = onCancelPendingScan,
         onRenameDocument = {},

@@ -43,13 +43,15 @@ class ArchiveRepository(
     /** Renames whose outcome is unknown, until the next complete listing of the folder shows it. */
     private val unconfirmedRenames = mutableListOf<Rename>()
 
-    override val archiveRootUri: Flow<Uri?> = appContext.archiveDataStore.data
+    private val settings = appContext.archiveDataStore.data
         .catch { error ->
             if (error is IOException) emit(emptyPreferences()) else throw error
         }
-        .map { preferences ->
-            preferences[ARCHIVE_ROOT_URI]?.let(Uri::parse)
-        }
+
+    /** Only says something when the archive changes, not when something else is stored. */
+    override val archiveRootUri: Flow<Uri?> = settings
+        .map { preferences -> preferences[ARCHIVE_ROOT_URI]?.let(Uri::parse) }
+        .distinctUntilChanged()
 
     override suspend fun selectArchiveRoot(uri: Uri) {
         appContext.archiveDataStore.edit { preferences ->
@@ -169,6 +171,20 @@ class ArchiveRepository(
         Listing(documents, listing.isComplete)
     }
 
+    override suspend fun lastScanFolder(rootUri: Uri): String? = settings.first()[lastScanFolderKey(rootUri)]
+
+    /** The document is saved by then, so a failure only means that the next start suggests another folder. */
+    private suspend fun rememberScanFolder(rootUri: Uri, folderName: String) {
+        try {
+            appContext.archiveDataStore.edit { it[lastScanFolderKey(rootUri)] = folderName }
+        } catch (error: IOException) {
+            Log.w(TAG, "Could not remember the folder of the scan: ${error.javaClass.simpleName}")
+        }
+    }
+
+    /** One for each archive, because a folder of the same name in another one has nothing to do with it. */
+    private fun lastScanFolderKey(rootUri: Uri) = stringPreferencesKey("last_scan_folder:$rootUri")
+
     override suspend fun savePdf(
         sourceUri: Uri,
         rootUri: Uri,
@@ -213,6 +229,7 @@ class ArchiveRepository(
                     sender = details.sender
                 )
             )
+            rememberScanFolder(rootUri, folder.name)
             readUnreadDocuments(rootUri)
         }
         savedName
