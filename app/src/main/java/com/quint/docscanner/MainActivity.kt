@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
@@ -53,7 +52,6 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DatePickerFormatter
 import androidx.compose.material3.DatePickerState
 import androidx.compose.material3.DisplayMode
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -488,7 +486,8 @@ fun ArchiveScreen(
                         onClick = onScan,
                         expanded = !busy,
                         containerColor = floatingButtonColor(),
-                        icon = { Icon(Icons.Default.Scanner, null) },
+                        // As below, the text is not there for a screen reader.
+                        icon = { Icon(Icons.Default.Scanner, stringResource(R.string.scan)) },
                         text = { Text(stringResource(R.string.scan)) }
                     )
                 }
@@ -510,7 +509,11 @@ fun ArchiveScreen(
                     .padding(innerPadding)
             ) {
                 if (state.archiveLoadFailed) {
-                    ArchiveReconnectContent(onChooseRoot = onChooseRoot)
+                    ArchiveReconnectContent(
+                        onChooseRoot = onChooseRoot,
+                        // The button for the next scan is in front of the page.
+                        bottomSpace = if (state.selectedFolder != null) 88.dp else 0.dp
+                    )
                 } else when (destination) {
                     // An open filter and what is chosen in it belong to one archive.
                     ArchiveDestination.DOCUMENTS -> key(state.rootUri) {
@@ -528,6 +531,7 @@ fun ArchiveScreen(
                             onBeginRename = onBeginRename,
                             onBeginEditDetails = onBeginEditDetails,
                             onRequestDelete = onRequestDelete,
+                            onCreateFirstFolder = newFolderActions.onBegin,
                             stalledBackup = backup.status?.takeIf { backup.isStalled },
                             onOpenSettings = { settingsOpen = true },
                             updatedTo = installedVersion.takeIf { isUpdateUnseen },
@@ -590,103 +594,6 @@ fun ArchiveScreen(
 }
 
 @Composable
-private fun ArchiveReconnectContent(onChooseRoot: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            Icons.Default.FolderOpen,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            stringResource(R.string.reconnect_title),
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.padding(top = 20.dp)
-        )
-        Text(
-            stringResource(R.string.reconnect_text),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp)
-        )
-        Text(
-            stringResource(R.string.reconnect_restore),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
-        )
-        Button(onClick = onChooseRoot) {
-            Text(stringResource(R.string.reconnect_choose))
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ArchiveSetupScreen(
-    busy: Boolean,
-    errorMessage: UiText?,
-    onChooseRoot: () -> Unit,
-    onOpenSettings: () -> Unit,
-    modifier: Modifier
-) {
-    Scaffold(
-        modifier = modifier,
-        topBar = {
-            TopAppBar(title = {}, actions = { SettingsButton(onClick = onOpenSettings) })
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                Icons.Default.FolderOpen,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                stringResource(R.string.setup_title),
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(top = 20.dp)
-            )
-            Text(
-                stringResource(R.string.setup_text),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp)
-            )
-            Text(
-                stringResource(R.string.setup_restore),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
-            )
-            Button(onClick = onChooseRoot, enabled = !busy) {
-                Text(stringResource(R.string.setup_choose))
-            }
-            errorMessage?.let { message ->
-                Text(
-                    message.resolve(),
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = 16.dp)
-                )
-            }
-            if (busy) CircularProgressIndicator(modifier = Modifier.padding(top = 24.dp))
-        }
-    }
-}
-
-@Composable
 private fun DocumentsContent(
     state: ArchiveUiState,
     filter: DocumentSearchFilter,
@@ -701,6 +608,7 @@ private fun DocumentsContent(
     onBeginRename: (ArchiveDocument) -> Unit,
     onBeginEditDetails: (ArchiveDocument) -> Unit,
     onRequestDelete: (ArchiveDocument) -> Unit,
+    onCreateFirstFolder: () -> Unit,
     stalledBackup: BackupStatus?,
     onOpenSettings: () -> Unit,
     updatedTo: String?,
@@ -850,6 +758,11 @@ private fun DocumentsContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (isNarrowed) ResetFiltersButton(onResetFilters)
+                    if (state.hasNoFolders) {
+                        Button(onClick = onCreateFirstFolder, modifier = Modifier.padding(top = 16.dp)) {
+                            Text(stringResource(R.string.create_first_folder))
+                        }
+                    }
                 }
             }
         }
