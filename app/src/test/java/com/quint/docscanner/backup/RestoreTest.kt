@@ -95,8 +95,13 @@ class RestoreTest {
     fun everythingButTheTrash_comesBackWithItsDetails() = runBlocking {
         startRestore()
         assertTrue(status().isRestoring)
+        val oldPage = location.file(BackupPage.FILE_NAME).readText()
+        var pageDuringRestore = ""
+        newStorage.onWrite = { pageDuringRestore = location.file(BackupPage.FILE_NAME).readText() }
         assertTrue(run())
 
+        assertEquals(oldPage, pageDuringRestore)
+        assertEquals(repository.rootName(newArchive), location.pageData().getString("archive"))
         assertFalse(status().isRestoring)
         assertEquals(emptyList<String>(), status().missingDocuments)
         assertEquals(FILES, newFiles())
@@ -143,8 +148,8 @@ class RestoreTest {
         restore()
 
         assertEquals(copies, location.files())
-        // Only the data file.
-        assertEquals(1, location.storage.writes)
+        // Only the data file and the page.
+        assertEquals(2, location.storage.writes)
         assertEquals(emptySet<OutstandingChange>(), status().outstanding)
         val data = location.data()
         assertFalse(data.backupId == oldData.backupId)

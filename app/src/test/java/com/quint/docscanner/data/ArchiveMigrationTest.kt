@@ -5,6 +5,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_10_11
+import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_11_12
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_1_2
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_2_3
 import com.quint.docscanner.data.ArchiveDatabase.Companion.MIGRATION_3_4
@@ -242,13 +243,34 @@ class ArchiveMigrationTest {
     }
 
     @Test
-    fun from1To11_keepsDocuments() {
+    fun from11To12_keepsTheBackupLocationAndKnowsNoPage() {
+        helper.createDatabase(database, 11).use { db ->
+            db.execSQL(
+                "INSERT INTO backup_location (archiveUri, locationUri, backupId, allowsMobileData, savedFolderColors) " +
+                    "VALUES ('archive', 'location', 'id', 1, 'Letters/PURPLE')"
+            )
+        }
+
+        helper.runMigrationsAndValidate(database, 12, true, MIGRATION_11_12).use { db ->
+            assertEquals(
+                listOf("archive|location|id|1|Letters/PURPLE|null"),
+                rows(
+                    db,
+                    "SELECT archiveUri, locationUri, backupId, allowsMobileData, savedFolderColors, savedPage " +
+                        "FROM backup_location"
+                )
+            )
+        }
+    }
+
+    @Test
+    fun from1To12_keepsDocuments() {
         helper.createDatabase(database, 1).use(::insertVersion1Documents)
 
         helper.runMigrationsAndValidate(
-            database, 11, true,
+            database, 12, true,
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
-            MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11
+            MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12
         ).use { db ->
             assertVersion1DocumentsSurvived(db)
         }

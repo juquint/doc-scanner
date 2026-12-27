@@ -4,6 +4,10 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+### Neu
+
+- Dein Backup kannst du jetzt am PC durchsuchen: Die App legt dort die Seite DocScanner.html neben deine PDFs. Öffne sie zum Beispiel über das Netzlaufwerk im Browser. Du findest Dokumente wie in der App über Suche, Ordner, Art, Absender und Datum und öffnest sie mit einem Klick, nur im Text der Dokumente sucht sie nicht. Die Seite zeigt nur an und ändert nichts, und sie braucht kein Internet. Hast du schon ein Backup, entsteht sie nach dem Update, sobald du die App öffnest
+
 ### Behoben
 
 - Ein Scan geht nicht mehr aus Versehen verloren, bevor er gespeichert ist: Ein Tippen neben das Fenster nach dem Scannen ändert nichts mehr, und bei „Zurück“ fragt die App, ob sie den Scan verwerfen soll. „Abbrechen“ verwirft ihn wie bisher sofort

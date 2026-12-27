@@ -51,6 +51,7 @@ class BackupRunner(
     private val database = ArchiveDatabase.getInstance(appContext)
     private val backupDao = database.backupDao()
     private val identity = BackupIdentity(appContext)
+    private val page = BackupPage(appContext)
     private val waitingClock = WaitingClock(database, currentTimeMillis)
     private val archiveRepository = ArchiveRepository(appContext, readingScheduler = readingScheduler)
     private val archiveRootUri = archiveRepository.archiveRootUri
@@ -119,7 +120,7 @@ class BackupRunner(
         }
         backupDao.setSuccess(location.archiveUri, location.locationUri, currentTimeMillis())
         waitingClock.update(location, hasSucceeded = true)
-        // Everything is backed up, but another run has to delete an old copy.
+        // Everything is backed up, but another run has to delete an old copy or save the page.
         return isTidy
     }
 
@@ -134,7 +135,10 @@ class BackupRunner(
         private var savedData: BackupData? = null
         private var hasBegunToRestore = false
 
-        /** False if old copies are left to delete. */
+        /** Null before the first try. */
+        private var isPageSaved: Boolean? = null
+
+        /** False if old copies are left to delete, or if the page could not be saved. */
         suspend fun backUp(attempt: Int, onProgress: suspend (number: Int, total: Int) -> Unit): Boolean {
             if (!resolver.hasLastingAccess(location.locationUri.toUri())) {
                 throw BackupException(BackupProblem.ACCESS_LOST)
@@ -174,14 +178,18 @@ class BackupRunner(
             val trashFailure = trashDeleted()
             if (!isLocationStillChosen()) return true
             saveData(folders, documents)
+            // Already now, because the first backup of a large archive takes many runs that Android stops.
+            savePage()
 
             val failure = upload(documents, attempt, onProgress) { saveData(folders, documents) } ?: trashFailure
             if (!isLocationStillChosen()) return true
             saveData(folders, documents)
+            // Before the old copies go that it may still link to.
+            savePage()
             deletePreviousCopies()
             backupDao.setSavedFolderColors(location.archiveUri, location.locationUri, folderColors.signature())
             if (failure != null) throw failure
-            return copies.values.none { it.hasLeftover }
+            return isPageSaved == true && copies.values.none { it.hasLeftover }
         }
 
         /**
@@ -572,7 +580,9 @@ class BackupRunner(
                 retryOnce {
                     // The last attempt may have been stopped just before the file got its name.
                     if (savedData != null) storage.finishData()
-                    storage.writeData(data, Instant.now())
+                    val savedAt = Instant.now()
+                    storage.writeData(data, savedAt)
+                    data.savedAt = savedAt
                 }
                 savedData = data
             }
@@ -583,6 +593,29 @@ class BackupRunner(
             }
             backupDao.putDocuments(changed)
             changed.associateByTo(copies) { it.documentId }
+        }
+
+        /**
+         * Shows what the data file says. A failure never holds up the documents: the next run tries again.
+         * So does not this one, because each try can take a minute.
+         */
+        private suspend fun savePage() {
+            if (isPageSaved == false) return
+            isPageSaved = try {
+                val archiveName = archiveRepository.rootName(location.archiveUri.toUri())
+                storage.savePage(page.showing(savedData!!, archiveName))
+                true
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not save the page: ${error.javaClass.simpleName}")
+                // What it had listed may no longer be true.
+                storage.forgetListings()
+                false
+            }
+            backupDao.setSavedPage(
+                location.archiveUri, location.locationUri, page.version.takeIf { isPageSaved == true }
+            )
         }
 
         /** Null while no copy is there. */

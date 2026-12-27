@@ -75,6 +75,9 @@ sealed interface OutstandingChange {
     data class Document(val id: Long, val version: Any) : OutstandingChange
     data class Folders(val colors: String) : OutstandingChange
 
+    /** The backup page is missing, or was made by another version of the app. */
+    data class Page(val version: String) : OutstandingChange
+
     /** A copy whose document was deleted on the phone. */
     data class Deleted(val id: Long) : OutstandingChange
 
@@ -143,6 +146,7 @@ class ArchiveBackup(
     private val database = ArchiveDatabase.getInstance(appContext)
     private val backupDao = database.backupDao()
     private val identity = BackupIdentity(appContext)
+    private val page by lazy { BackupPage(appContext) }
     private val archiveRootUri = ArchiveRepository(appContext).archiveRootUri
 
     override val activity: Flow<BackupActivity?> = scheduler.activity
@@ -176,7 +180,8 @@ class ArchiveBackup(
             problem = BackupProblem.entries.find { it.name == location.problem },
             problemDetail = location.problemDetail,
             outstanding = waiting.toSet() + deleted + expired +
-                setOfNotNull(OutstandingChange.Folders(colors).takeIf { colors != location.savedFolderColors }),
+                setOfNotNull(OutstandingChange.Folders(colors).takeIf { colors != location.savedFolderColors }) +
+                setOfNotNull(OutstandingChange.Page(page.version).takeIf { page.version != location.savedPage }),
             waitingSince = location.waitingSince,
             hasLeftovers = copies.any { it.hasLeftover },
             isRestoring = location.restoresFrom != null,

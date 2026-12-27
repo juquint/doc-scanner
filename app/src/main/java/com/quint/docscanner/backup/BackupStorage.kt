@@ -86,6 +86,35 @@ internal class BackupStorage(
         if (written.name != BackupData.FILE_NAME) throw IOException("The data file got another name")
     }
 
+    /**
+     * Puts [page] into the location unless it is there already. A file of the user's that has its name
+     * stays, and the page gets a number.
+     */
+    suspend fun savePage(page: String) {
+        val taken = mutableListOf<String>()
+        while (true) {
+            val name = uniqueName(BackupPage.FILE_NAME, taken)
+            val present = entriesIn(ROOT).find { it.name.equals(name, ignoreCase = true) }
+            val start = present?.takeUnless { it.isDirectory }?.let { readStart(it, BackupPage.MARK_LENGTH) }
+            if (start == page.take(BackupPage.MARK_LENGTH)) return
+            if (present != null && (start == null || !BackupPage.isMark(start))) {
+                taken += name
+                continue
+            }
+            val written = write(name, beforeNaming = { present?.let { delete(it.name) } }) { output ->
+                page.toByteArray().let { output.write(it); it.size.toLong() }
+            }
+            if (written.name != name) throw IOException("The page got another name")
+            return
+        }
+    }
+
+    private fun readStart(file: ListedEntry, length: Int): String =
+        resolver.openInputStream(file.uri).use { input ->
+            input ?: throw IOException("The storage provider did not open the page")
+            input.readNBytes(length).decodeToString()
+        }
+
     /** Also deletes an unfinished data file. */
     suspend fun deleteData() {
         listings -= ROOT
@@ -322,9 +351,9 @@ internal class BackupStorage(
         /** Unlike the type of a PDF, this one does not make providers add an extension. */
         private const val UNFINISHED_MIME_TYPE = "application/octet-stream"
 
-        /** Not made of the whole name, which may already be as long as the file system allows. */
+        /** In a folder, not made of the whole name, which may already be as long as the file system allows. */
         fun unfinishedPath(path: String): String =
-            if (path == BackupData.FILE_NAME) path + UNFINISHED
+            if (folderOf(path) == ROOT) path + UNFINISHED
             else "${folderOf(path)}/${nameOf(path).hashCode().toHexString()}$UNFINISHED"
 
         fun folderOf(path: String) = path.substringBeforeLast('/', ROOT)

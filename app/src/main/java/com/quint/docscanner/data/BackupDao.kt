@@ -54,6 +54,12 @@ interface BackupDao {
     suspend fun setSavedFolderColors(archiveUri: String, locationUri: String, colors: String)
 
     @Query(
+        "UPDATE backup_location SET savedPage = :version " +
+            "WHERE archiveUri = :archiveUri AND locationUri = :locationUri"
+    )
+    suspend fun setSavedPage(archiveUri: String, locationUri: String, version: String?)
+
+    @Query(
         "UPDATE backup_location SET restoresFrom = NULL " +
             "WHERE archiveUri = :archiveUri AND locationUri = :locationUri"
     )
