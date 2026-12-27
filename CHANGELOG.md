@@ -7,6 +7,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 ### Behoben
 
 - Ein Scan geht nicht mehr aus Versehen verloren, bevor er gespeichert ist: Ein Tippen neben das Fenster nach dem Scannen ändert nichts mehr, und bei „Zurück“ fragt die App, ob sie den Scan verwerfen soll. „Abbrechen“ verwirft ihn wie bisher sofort
+- Wechselst du nach dem Scannen in eine andere App und Android beendet DocScanner inzwischen, kannst du den Scan danach trotzdem noch speichern. Ordner, Angaben und Name stehen noch so im Fenster nach dem Scannen, wie du sie eingegeben hast
 
 ## 1.8.0 - 2026-12-27
 

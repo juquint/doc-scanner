@@ -43,7 +43,8 @@ fun ArchiveSetupScreen(
     errorMessage: UiText?,
     onChooseRoot: () -> Unit,
     onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    notice: @Composable () -> Unit = {}
 ) {
     Scaffold(
         modifier = modifier,
@@ -51,24 +52,27 @@ fun ArchiveSetupScreen(
             TopAppBar(title = {}, actions = { SettingsButton(onClick = onOpenSettings) })
         }
     ) { innerPadding ->
-        StartPage(
-            title = R.string.setup_title,
-            texts = listOf(R.string.setup_purpose, R.string.setup_storage),
-            hint = R.string.setup_restore,
-            button = R.string.setup_choose,
-            onClick = onChooseRoot,
-            enabled = !busy,
-            modifier = Modifier.padding(innerPadding)
-        ) {
-            errorMessage?.let { message ->
-                Text(
-                    message.resolve(),
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 16.dp)
-                )
+        Column(Modifier.padding(innerPadding)) {
+            notice()
+            StartPage(
+                title = R.string.setup_title,
+                texts = listOf(R.string.setup_purpose, R.string.setup_storage),
+                hint = R.string.setup_restore,
+                button = R.string.setup_choose,
+                onClick = onChooseRoot,
+                enabled = !busy,
+                modifier = Modifier.weight(1f)
+            ) {
+                errorMessage?.let { message ->
+                    Text(
+                        message.resolve(),
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 16.dp)
+                    )
+                }
+                if (busy) CircularProgressIndicator(modifier = Modifier.padding(top = 24.dp))
             }
-            if (busy) CircularProgressIndicator(modifier = Modifier.padding(top = 24.dp))
         }
     }
 }

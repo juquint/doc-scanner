@@ -288,7 +288,8 @@ class MainActivity : ComponentActivity() {
                         installedVersion.markSeen()
                         isUpdateUnseen = false
                     },
-                    onMessageShown = archiveViewModel::messageShown
+                    onMessageShown = archiveViewModel::messageShown,
+                    onDismissLostScan = archiveViewModel::forgetLostScan
                 )
             }
         }
@@ -310,6 +311,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startScan() {
+        // It would replace the one that is still to be saved.
+        if (archiveViewModel.uiState.pendingScanUri != null) return
         if (archiveViewModel.uiState.scanFolder == null) {
             archiveViewModel.showMessage(UiText(R.string.scan_needs_folder))
             return
@@ -396,6 +399,7 @@ fun ArchiveScreen(
     isUpdateUnseen: Boolean,
     onUpdateSeen: () -> Unit,
     onMessageShown: () -> Unit,
+    onDismissLostScan: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var destination by rememberSaveable { mutableStateOf(ArchiveDestination.DOCUMENTS) }
@@ -403,7 +407,8 @@ fun ArchiveScreen(
     // Opened through the notice. The settings open the page themselves, because it leads back to them.
     var whatsNewOpen by rememberSaveable { mutableStateOf(false) }
     val busy = state.isLoading || isScannerOpening
-    val showsScanButton = destination == ArchiveDestination.DOCUMENTS && state.scanFolder != null
+    val showsScanButton =
+        destination == ArchiveDestination.DOCUMENTS && state.scanFolder != null && !state.isScanWaiting
     val snackbarHostState = remember { SnackbarHostState() }
     val resources = LocalResources.current
 
@@ -449,7 +454,8 @@ fun ArchiveScreen(
             errorMessage = state.message,
             onChooseRoot = onChooseRoot,
             onOpenSettings = { settingsOpen = true },
-            modifier = modifier
+            modifier = modifier,
+            notice = { UnsavedScanNotice(state, onDismissLostScan) }
         )
     } else {
         Scaffold(
@@ -513,48 +519,53 @@ fun ArchiveScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (state.archiveLoadFailed) {
-                    ArchiveReconnectContent(
-                        onChooseRoot = onChooseRoot,
-                        // The button is in front of the page.
-                        bottomSpace = if (showsScanButton) 88.dp else 0.dp
-                    )
-                } else when (destination) {
-                    // An open filter and what is chosen in it belong to one archive.
-                    ArchiveDestination.DOCUMENTS -> key(state.rootUri) {
-                        DocumentsContent(
-                            state = state,
-                            filter = state.searchFilter,
-                            onQueryChange = onSearchQueryChange,
-                            onFolderFilterChange = onFolderFilterChange,
-                            onSortOrderChange = onSortOrderChange,
-                            onDateFilterChange = onDateFilterChange,
-                            onKindFilterChange = onKindFilterChange,
-                            onSenderFilterChange = onSenderFilterChange,
-                            onResetFilters = onResetFilters,
-                            onOpenDocument = onOpenDocument,
-                            onBeginRename = onBeginRename,
-                            onBeginEditDetails = onBeginEditDetails,
-                            onRequestDelete = onRequestDelete,
-                            onCreateFirstFolder = newFolderActions.onBegin,
-                            stalledBackup = backup.status?.takeIf { backup.isStalled },
-                            onOpenSettings = { settingsOpen = true },
-                            updatedTo = installedVersion.takeIf { isUpdateUnseen },
-                            onOpenWhatsNew = {
-                                whatsNewOpen = true
-                                onUpdateSeen()
-                            },
-                            onDismissUpdate = onUpdateSeen
-                        )
+                Column {
+                    UnsavedScanNotice(state, onDismissLostScan)
+                    Box(Modifier.weight(1f)) {
+                        if (state.archiveLoadFailed) {
+                            ArchiveReconnectContent(
+                                onChooseRoot = onChooseRoot,
+                                // The button is in front of the page.
+                                bottomSpace = if (showsScanButton) 88.dp else 0.dp
+                            )
+                        } else when (destination) {
+                            // An open filter and what is chosen in it belong to one archive.
+                            ArchiveDestination.DOCUMENTS -> key(state.rootUri) {
+                                DocumentsContent(
+                                    state = state,
+                                    filter = state.searchFilter,
+                                    onQueryChange = onSearchQueryChange,
+                                    onFolderFilterChange = onFolderFilterChange,
+                                    onSortOrderChange = onSortOrderChange,
+                                    onDateFilterChange = onDateFilterChange,
+                                    onKindFilterChange = onKindFilterChange,
+                                    onSenderFilterChange = onSenderFilterChange,
+                                    onResetFilters = onResetFilters,
+                                    onOpenDocument = onOpenDocument,
+                                    onBeginRename = onBeginRename,
+                                    onBeginEditDetails = onBeginEditDetails,
+                                    onRequestDelete = onRequestDelete,
+                                    onCreateFirstFolder = newFolderActions.onBegin,
+                                    stalledBackup = backup.status?.takeIf { backup.isStalled },
+                                    onOpenSettings = { settingsOpen = true },
+                                    updatedTo = installedVersion.takeIf { isUpdateUnseen },
+                                    onOpenWhatsNew = {
+                                        whatsNewOpen = true
+                                        onUpdateSeen()
+                                    },
+                                    onDismissUpdate = onUpdateSeen
+                                )
+                            }
+                            ArchiveDestination.FOLDERS -> FolderContent(
+                                state = state,
+                                onSelectFolder = { folder ->
+                                    onSelectFolder(folder)
+                                    destination = ArchiveDestination.DOCUMENTS
+                                },
+                                onUpdateFolderColor = onUpdateFolderColor
+                            )
+                        }
                     }
-                    ArchiveDestination.FOLDERS -> FolderContent(
-                        state = state,
-                        onSelectFolder = { folder ->
-                            onSelectFolder(folder)
-                            destination = ArchiveDestination.DOCUMENTS
-                        },
-                        onUpdateFolderColor = onUpdateFolderColor
-                    )
                 }
                 if (busy) {
                     LinearProgressIndicator(
