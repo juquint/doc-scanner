@@ -6,6 +6,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ### Geändert
 
+- Die App hat ein eigenes Symbol: ein Blatt im Sucher, dessen umgeknickte Ecke zum Sucher gehört. Du siehst es auch beim Start der App. Färbt dein Handy die Symbole ein, passt es sich an
 - Ist die App auf Englisch eingestellt, zeigt sie auch die Arten auf Englisch und schlägt englische Namen vor, zum Beispiel „2026-12-03 Invoice Stadtwerke Berlin“. Vorhandene Dateien benennt sie nicht um. Du kannst eine Art in beiden Sprachen eingeben: Aus „Invoice“ wird in der deutschen App „Rechnung“
 - Die Arten, die die App von sich aus anbietet, schreibt sie jetzt immer gleich: Aus „RECHNUNG“ wird „Rechnung“. Deine eigenen Arten behalten deine Schreibweise
 - Die Suche findet Arten in Name, Ordner, Art und Absender in beiden Sprachen: „Invoice“ findet auch „Stromrechnung Mai“ und „Rechnung“ auch „Invoice Vodafone“. Im Text der Dokumente sucht sie weiter nur nach dem, was du eingibst
