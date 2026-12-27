@@ -377,6 +377,21 @@ class DocumentSearchTest {
         listOf("2024", "120240").forEach { assertEquals(it, 0, findInTexts(it, listOf(document), texts).size) }
         // Typed in groups, a number is also found when it goes on in the next line.
         assertEquals(1, findInTexts("DE02 1203 0000", listOf(document), texts).size)
+        // Also right before or after a single digit.
+        assertEquals(1, findInTexts("DE02 1203 0000 1", listOf(document), texts).size)
+        assertEquals(0, findInTexts("DE02 1203 0000 2", listOf(document), texts).size)
+        assertEquals(1, findInTexts("1 234 567", listOf(document), texts(1L to "Nummer 1\r\n 234 567")).size)
+        assertEquals("Nr. [1 234] ab", passage("1 234", "Nr. 1\n234 ab").marked())
+    }
+
+    @Test
+    fun `other numbers next to one typed with spaces do not matter, whatever the order`() {
+        val document = document("2026-12-03 Rechnung.pdf", id = 1)
+        val texts = texts(1L to "Kundennummer 12 345 8 vom 7. Mai")
+
+        listOf("2026 12 345 8", "12 345 8 2026", "12 345 8 rechnung 2026", "2026 kundennummer 12 345 8 12")
+            .forEach { assertEquals(it, listOf(document), findInTexts(it, listOf(document), texts)) }
+        listOf("2026 12 345 9", "12 345 7 2026").forEach { assertEquals(it, 0, findInTexts(it, listOf(document), texts).size) }
     }
 
     @Test
