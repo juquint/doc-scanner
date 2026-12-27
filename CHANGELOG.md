@@ -13,6 +13,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 ### Geändert
 
 - Die Suche findet Dokumente auch über Art und Absender. Bei mehreren Wörtern ist die Reihenfolge egal: „Vodafone Rechnung“ findet auch „2026-12-03 Rechnung Vodafone“
+- Die Suche verzeiht andere Schreibweisen: „Muller“ findet auch „Müller“ und „strasse“ auch „Straße“, jeweils auch umgekehrt. Nummern wie eine IBAN findest du mit und ohne Leerzeichen
 
 ### Behoben
 

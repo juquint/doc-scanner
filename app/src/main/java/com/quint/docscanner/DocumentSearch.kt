@@ -56,10 +56,10 @@ fun filterAndSortDocuments(
     filter: DocumentSearchFilter,
     zoneId: ZoneId = ZoneId.systemDefault()
 ): List<ArchiveDocument> {
-    val words = filter.query.withWholeUmlauts().split(WHITESPACE).filter(String::isNotEmpty)
+    val words = SearchWord.wordsOf(filter.query)
     val matching = documents.filter { document ->
         (filter.folderName == null || document.folderName == filter.folderName) &&
-            words.all(document::mentions) &&
+            document.mentionsAll(words) &&
             filter.kinds.matches(document.kind) &&
             filter.senders.matches(document.sender) &&
             matchesDateFilter(document, filter.dateFilter, zoneId)
@@ -85,10 +85,11 @@ fun filterAndSortDocuments(
     }
 }
 
-private val WHITESPACE = Regex("""\s+""")
-
-private fun ArchiveDocument.mentions(word: String): Boolean =
-    listOfNotNull(name, folderName, kind, sender).any { it.withWholeUmlauts().contains(word, ignoreCase = true) }
+private fun ArchiveDocument.mentionsAll(words: List<SearchWord>): Boolean {
+    if (words.isEmpty()) return true
+    val fields = listOfNotNull(name, folderName, kind, sender).map(::SearchableText)
+    return words.all { word -> fields.any { word in it } }
+}
 
 /** Some computers, such as Macs, store an "ü" in a file name as "u" and a separate mark. */
 fun String.withWholeUmlauts(): String = Normalizer.normalize(this, Normalizer.Form.NFC)

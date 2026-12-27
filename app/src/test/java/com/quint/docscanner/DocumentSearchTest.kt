@@ -209,6 +209,89 @@ class DocumentSearchTest {
         assertEquals(listOf(fromAMac), search(listOf(fromAMac), DocumentSearchFilter(query = "kündigung")))
     }
 
+    @Test
+    fun `case and accents do not matter in any field, in both directions`() {
+        val spellings = listOf("Müller", "Muller", "MÜLLER", "Mu\u0308ller")
+        val documents = spellings.flatMap {
+            listOf(
+                document("$it.pdf"),
+                document("A.pdf", folder = it),
+                document("B.pdf", kind = it),
+                document("C.pdf", sender = it)
+            )
+        }
+
+        (spellings + "mull" + "ÜLL").forEach { assertEquals(it, documents, find(it, documents)) }
+        assertEquals(emptyList<ArchiveDocument>(), find("Mueller", documents))
+    }
+
+    @Test
+    fun `sharp s and double s are the same`() {
+        val documents = listOf("Hauptstraße.pdf", "Hauptstrasse.pdf", "HAUPTSTRASSE.pdf", "HAUPTSTRAẞE.pdf").map { document(it) }
+
+        listOf("strasse", "Straße", "STRASSE", "STRAẞE").forEach { assertEquals(it, documents, find(it, documents)) }
+    }
+
+    @Test
+    fun `spaces within a number do not matter, neither in the search nor in the field`() {
+        val documents = listOf(
+            document("Konto DE02 1203 0000 0000 2020 51.pdf"),
+            document("Konto DE02120300000000202051.pdf"),
+            document("A.pdf", sender = "DE02\u00A01203  0000 0000\u202F2020 51")
+        )
+
+        listOf("DE02120300000000202051", "de02 1203 0000 0000 2020 51", "DE021 20300 000000 202051", "0000 2020", "00002020")
+            .forEach { assertEquals(it, documents, find(it, documents)) }
+        assertEquals(emptyList<ArchiveDocument>(), find("DE02120300000000202052", documents))
+    }
+
+    @Test
+    fun `only spaces between digits are ignored`() {
+        val document = document("Rechnung 12 Haus am See.pdf")
+
+        listOf("Rechnung12", "12Haus", "HausamSee").forEach { assertEquals(it, 0, find(it, listOf(document)).size) }
+    }
+
+    @Test
+    fun `numbers of a search are also found apart and in another order`() {
+        val documents = listOf(
+            document("Rechnung 12 2024.pdf"),
+            document("2024-12-03 Rechnung.pdf"),
+            document("Rechnung 12.pdf", folder = "2024")
+        )
+
+        assertEquals(documents, find("2024 12", documents))
+    }
+
+    @Test
+    fun `characters that only look alike stay different`() {
+        val documents = listOf(document("Zone O1.pdf"), document("Zone 0I.pdf"))
+
+        assertEquals(documents.take(1), find("O1", documents))
+        assertEquals(documents.takeLast(1), find("0I", documents))
+        assertEquals(emptyList<ArchiveDocument>(), find("01", documents))
+    }
+
+    @Test
+    fun `the filters for kind and sender forgive only case`() {
+        val documents = listOf("Müller Straße 1 2", "MÜLLER STRAßE 1 2", "Muller Straße 1 2", "Müller Strasse 1 2", "Müller Straße 12")
+            .map { document("A.pdf", kind = it, sender = it) }
+
+        assertEquals(documents.take(2), search(documents, DocumentSearchFilter(kinds = DetailFilter("Müller Straße 1 2"))))
+        assertEquals(documents.take(2), search(documents, DocumentSearchFilter(senders = DetailFilter("Müller Straße 1 2"))))
+    }
+
+    @Test
+    fun `letters that count as a change of case are the same, also a Turkish i`() {
+        val documents = listOf(document("Yıldız.pdf"), document("YILDIZ.pdf"), document("YİLDİZ.pdf"))
+
+        assertEquals(documents, find("yıldız", documents))
+        assertEquals(documents, find("yildiz", documents))
+    }
+
+    private fun find(query: String, documents: List<ArchiveDocument>) =
+        search(documents, DocumentSearchFilter(query = query))
+
     private fun search(documents: List<ArchiveDocument>, filter: DocumentSearchFilter) =
         filterAndSortDocuments(documents, filter)
 
