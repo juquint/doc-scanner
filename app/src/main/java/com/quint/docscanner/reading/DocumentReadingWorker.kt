@@ -17,6 +17,8 @@ import androidx.work.await
 import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.TimeUnit
 
 class DocumentReadingWorker(
@@ -95,7 +97,7 @@ fun interface ReadingScheduler {
 
 /** Android keeps the work when the app is closed or the phone restarts. It has nothing to do with the backup. */
 class WorkManagerReadingScheduler(private val context: Context) : ReadingScheduler {
-    override suspend fun schedule(archive: Uri) {
+    override suspend fun schedule(archive: Uri) = planning.withLock {
         val network = if (archive.isOnPhone) NetworkType.NOT_REQUIRED else NetworkType.UNMETERED
         val work = WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(NAME).first()
             .filterNot { it.state.isFinished }
@@ -107,8 +109,8 @@ class WorkManagerReadingScheduler(private val context: Context) : ReadingSchedul
             work.any { it.initialDelayMillis > 0 && it.state != WorkInfo.State.RUNNING } -> ExistingWorkPolicy.REPLACE
             // It may have looked for documents for the last time already.
             work.any { it.state == WorkInfo.State.RUNNING } ->
-                if (work.any { it.state == WorkInfo.State.BLOCKED }) return else ExistingWorkPolicy.APPEND_OR_REPLACE
-            work.any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 0 } -> return
+                if (work.any { it.state == WorkInfo.State.BLOCKED }) return@withLock else ExistingWorkPolicy.APPEND_OR_REPLACE
+            work.any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 0 } -> return@withLock
             // It was stopped.
             else -> ExistingWorkPolicy.REPLACE
         }
@@ -116,9 +118,9 @@ class WorkManagerReadingScheduler(private val context: Context) : ReadingSchedul
     }
 
     /** Called by a run that is about to end. Another one that follows it anyway is enough. */
-    suspend fun scheduleNext(isOnFreeNetwork: Boolean, delayMillis: Long, failedRuns: Int = 0) {
+    suspend fun scheduleNext(isOnFreeNetwork: Boolean, delayMillis: Long, failedRuns: Int = 0) = planning.withLock {
         val work = WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(NAME).first()
-        if (work.any { it.state == WorkInfo.State.BLOCKED }) return
+        if (work.any { it.state == WorkInfo.State.BLOCKED }) return@withLock
         val network = if (isOnFreeNetwork) NetworkType.UNMETERED else NetworkType.NOT_REQUIRED
         enqueue(ExistingWorkPolicy.APPEND_OR_REPLACE, network, delayMillis, failedRuns)
     }
@@ -150,5 +152,8 @@ class WorkManagerReadingScheduler(private val context: Context) : ReadingSchedul
 
     companion object {
         const val NAME = "reading"
+
+        /** Held while looking at the planned work and adding to it, which belong together. */
+        private val planning = Mutex()
     }
 }

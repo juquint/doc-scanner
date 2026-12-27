@@ -17,7 +17,10 @@ import com.quint.docscanner.acceptance.forgetProcessSingletons
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveRepository
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -170,6 +173,23 @@ class ReadingSchedulerTest {
         scheduler.schedule(archive.uri)
         page.complete(Unit)
         assertEquals(0, unfinished().single().initialDelayMillis)
+    }
+
+    /** Both look at the planned work first, and one must not miss what the other is just adding. */
+    @Test
+    fun aNewScanSavedInTheSameMomentAsARunPlansItsRetry_doesNotWaitForItEither() = runBlocking {
+        repeat(20) {
+            val (_, page) = startReading()
+            listOf(
+                launch(Dispatchers.IO) { scheduler.scheduleNext(isOnFreeNetwork = true, delayMillis = 60 * MINUTE) },
+                launch(Dispatchers.IO) { WorkManagerReadingScheduler(app).schedule(archive.uri) }
+            ).joinAll()
+            val delays = unfinished().map { it.initialDelayMillis }
+            // Before its page is read, so that the next round has it too.
+            WorkManager.getInstance(app).cancelUniqueWork(WorkManagerReadingScheduler.NAME).result.get()
+            page.cancel()
+            assertEquals("Round $it", 0, delays.max())
+        }
     }
 
     @Test
