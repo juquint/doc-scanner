@@ -10,15 +10,19 @@ private const val BREAK = '\n'
 
 private const val HYPHENS = "-\u2010\u00AD"
 
+private const val APOSTROPHES = "'\u2019"
+
 /** One word that a search asks for. */
 class SearchWord private constructor(
     internal val folded: String,
     /**
-     * What to look for in the text of a document, of which one is enough. Almost every text contains a
-     * single character, so a digit is only looked for together with a number typed next to it, and
-     * nothing for any other one.
+     * Whether it is a single character. Almost every text contains it, so there it has to stand alone, or
+     * be a digit joined with a number typed next to it: one of [joined].
      */
-    internal val inText: List<String>,
+    internal val isSingle: Boolean,
+    internal val joined: List<String>,
+    /** Whether a single character is looked for where it stands alone. */
+    internal val countsAlone: Boolean,
     /** The whole number if this is a part of one typed with spaces. The text need not contain it. */
     internal val number: String?
 ) {
@@ -26,18 +30,21 @@ class SearchWord private constructor(
         /** The words of what the user typed. All of them have to occur, in any order. */
         fun wordsOf(query: String): List<SearchWord> {
             val typed = query.split(SPACES).filter { folded(it).isNotEmpty() }
+            // With nothing else to look for, almost every document would match.
+            val countsAlone = !typed.all(::isSingle)
             return typed.mapIndexed { index, word ->
-                val folded = folded(word)
-                val inText = if (word.length > 1 && folded.length > 1) listOf(folded) else withNeighbours(typed, index)
-                SearchWord(folded, inText, numberAround(typed, index)?.let(::folded))
+                val isSingle = isSingle(word)
+                val joined = if (isSingle) withNeighbours(typed, index) else emptyList()
+                SearchWord(folded(word), isSingle, joined, countsAlone, numberAround(typed, index)?.let(::folded))
             }
         }
 
-        /** The word at [index] with the number before or after it, on one line or on two. */
+        /** Also "ß", which is folded to two characters, and a letter with its accent as a character of its own. */
+        private fun isSingle(word: String) = word.length == 1 || folded(word).length == 1
+
+        /** The word at [index] joined with the number before it, and with the one after it. */
         private fun withNeighbours(words: List<String>, index: Int): List<String> =
-            listOf(index - 1, index).filter { words.isOneNumber(it) }.flatMap { first ->
-                listOf("", " ").map { folded(words[first]) + it + folded(words[first + 1]) }
-            }
+            listOf(index - 1, index).filter { words.isOneNumber(it) }.map { folded(words[it] + words[it + 1]) }
 
         /** The whole number if the word at [index] is a part of one typed with spaces. */
         private fun numberAround(words: List<String>, index: Int): String? {
@@ -83,6 +90,40 @@ class SearchableText(val text: String) {
         return null
     }
 
+    /**
+     * Where the single character [foldedCharacter] stands alone in [text] first, not as part of a word or number.
+     * Null if it does not. Spaces around it are enough, also within a number.
+     */
+    internal fun findAlone(foldedCharacter: String): IntRange? {
+        // An "&" is never part of a word.
+        if (!foldedCharacter.first().isLetterOrDigit()) return find(foldedCharacter)
+        val chars = folded.chars
+        var start = chars.indexOf(foldedCharacter)
+        while (start >= 0) {
+            val end = start + foldedCharacter.length
+            // Most places are within a word, and this is quick.
+            if (chars.getOrNull(start - 1)?.isLetter() != true && chars.getOrNull(end)?.isLetter() != true) {
+                val place = originOf(start, end)
+                if (!isJoined(place.first, -1) && !isJoined(place.last, 1)) return place
+            }
+            start = chars.indexOf(foldedCharacter, start + 1)
+        }
+        return null
+    }
+
+    /** Whether the word or number at [index] goes on in the direction of [step], as in "E-Mail" and "5,00". */
+    private fun isJoined(index: Int, step: Int): Boolean {
+        val next = text.getOrNull(index + step) ?: return false
+        if (next.isLetterOrDigit()) return true
+        val beyond = text.getOrNull(index + 2 * step) ?: return false
+        return when (next) {
+            in APOSTROPHES -> beyond.isLetterOrDigit()
+            in HYPHENS -> text[index].isLetter() && beyond.isLetter()
+            '.', ',' -> text[index].isDigit() && beyond.isDigit()
+            else -> false
+        }
+    }
+
     /** Where [word] ends if it begins at [start]. A break in it may stand for a hyphen of the word or for nothing. */
     private fun endOf(word: String, start: Int): Int? {
         val chars = folded.chars
@@ -109,26 +150,35 @@ class TextPage(val number: Int, val text: SearchableText)
 
 /** What the app has read from a document. [pages] are in the order of their numbers. */
 class DocumentText(private val pages: List<TextPage>) {
-    /** The first place of the first of [words]. Null if one of them is missing, or if there are none. */
+    /**
+     * The first place of the first of [words], if possible of one that is more than a single character.
+     * Null if one of them is missing, or if there are none.
+     */
     fun find(words: List<SearchWord>): Passage? {
-        if (words.isEmpty() || words.any { placeOf(it.inText) == null }) return null
+        if (words.isEmpty() || words.any { placeOf(it) == null }) return null
         // Who types a number with spaces looks for the whole of it.
-        val (page, place) = with(words.first()) { placeOf(listOfNotNull(number)) ?: placeOf(inText) } ?: return null
+        val (page, place) = words.first().number?.let(::placeOf)
+            ?: placeOf(words.firstOrNull { !it.isSingle } ?: words.first())
+            ?: return null
         return passageAround(place, page)
     }
 
-    /** The first page with one of [foldedWords], and where it is there. */
-    private fun placeOf(foldedWords: List<String>): Pair<TextPage, IntRange>? = pages.firstNotNullOfOrNull { page ->
-        foldedWords.firstNotNullOfOrNull { page.text.find(it) }?.let { page to it }
-    }
+    private fun placeOf(word: SearchWord): Pair<TextPage, IntRange>? =
+        if (!word.isSingle) placeOf(word.folded)
+        else word.joined.firstNotNullOfOrNull(::placeOf) ?: if (word.countsAlone) firstPlace { it.findAlone(word.folded) } else null
+
+    private fun placeOf(foldedWord: String): Pair<TextPage, IntRange>? = firstPlace { it.find(foldedWord) }
+
+    private fun firstPlace(find: (SearchableText) -> IntRange?): Pair<TextPage, IntRange>? =
+        pages.firstNotNullOfOrNull { page -> find(page.text)?.let { page to it } }
 }
 
 private fun folded(text: String): String = FoldedText(text).chars
 
 /**
  * A number typed with spaces becomes several words. Each of them occurs in the number without spaces,
- * so only the searched text has to drop them. Numbers on two lines stay apart, with a space between them:
- * they are mostly those of a table, and joined they would contain others that nobody has written.
+ * so only the searched text has to drop them. Numbers on two lines stay apart: they are mostly those of
+ * a table, and joined they would contain others that nobody has written.
  */
 private class FoldedText(text: String) {
     val chars: String

@@ -314,14 +314,47 @@ class DocumentSearchTest {
     }
 
     @Test
-    fun `a single character is not looked for in the text`() {
-        val withFive = document("Scan 5.pdf", id = 1)
-        val without = document("Scan.pdf", id = 2)
-        val texts = texts(1L to "Kabel", 2L to "Kabel 5 x ß")
+    fun `a single character is found in the text only where it stands alone`() {
+        val document = document("Scan.pdf", id = 1)
+        fun assertFound(isFound: Boolean, query: String, vararg texts: String) = texts.forEach {
+            assertEquals("$query in $it", if (isFound) 1 else 0, findInTexts(query, listOf(document), texts(1L to it)).size)
+        }
 
-        assertEquals(listOf(withFive), findInTexts("kabel 5", listOf(withFive, without), texts))
-        listOf("x", "kabel x", "ß", "u\u0308")
-            .forEach { assertEquals(it, 0, findInTexts(it, listOf(without), texts(2L to "Kabel x ß ss ü")).size) }
+        assertFound(
+            true, "hauptstraße 5",
+            "Hauptstraße 5", "5 Hauptstraße", "Hauptstraße 5, Musterstadt", "Hauptstraße 5.", "(5) Hauptstraße",
+            "Hauptstraße\n5\nMusterstadt", "Hauptstraße 5-7", "Hauptstraße 5/7", "Hauptstraße 57 oder 5",
+            // The spaces within a number do not matter, but it is printed on its own.
+            "Hauptstraße 5 12345 Musterstadt", "Hauptstraße 12 345 5"
+        )
+        assertFound(
+            false, "hauptstraße 5",
+            "Hauptstraße 2025", "Hauptstraße 57", "Hauptstraße 5a", "Hauptstraße 5,00 €", "Hauptstraße 1.5.2026",
+            "Hauptstraße 5'000", "Hauptstraße"
+        )
+        assertFound(true, "müller & söhne", "Müller & Söhne", "Müller&Söhne")
+        assertFound(false, "müller & söhne", "Müller und Söhne")
+        assertFound(true, "100 €", "100 €", "100€")
+        assertFound(true, "vitamin k", "Vitamin K")
+        assertFound(true, "straße ß", "Straße ß.")
+        assertFound(true, "straße o\u0308", "Straße Ö.")
+        assertFound(false, "vitamin k", "Vitamin C", "Vitamin K-Mail", "Vitamin d'k", "Vitamin Ok")
+        assertFound(false, "straße ß", "Straße")
+    }
+
+    @Test
+    fun `other fields may contain a single character as a part`() {
+        val withFive = document("Scan 15a.pdf", id = 1)
+        assertEquals(listOf(withFive), findInTexts("kabel 5", listOf(withFive), texts(1L to "Kabel")))
+    }
+
+    @Test
+    fun `a search of nothing but single characters does not look for them in the text`() {
+        val document = document("Scan.pdf", id = 1)
+        val texts = texts(1L to "Kabel 5 x ß ö & 1 2")
+        listOf("5", "x", "ß", "o\u0308", "&", "5 x", "x &").forEach { assertEquals(it, 0, findInTexts(it, listOf(document), texts).size) }
+        // These are one number.
+        assertEquals(1, findInTexts("1 2", listOf(document), texts).size)
     }
 
     @Test
@@ -333,7 +366,7 @@ class DocumentSearchTest {
             }
         }
         val other = mapOf(
-            "6 12 345" to "Kundennummer 12 345 7 6", "1 234 567" to "Betrag 234 567", "7 kabel 6" to "76 Kabel"
+            "6 12 345" to "Kundennummer 12 345 76", "1 234 567" to "Betrag 234 567", "7 kabel 6" to "76 Kabel"
         )
         other.forEach { (query, text) ->
             assertEquals(query, 0, findInTexts(query, listOf(document), texts(1L to text)).size)
@@ -381,13 +414,13 @@ class DocumentSearchTest {
         assertEquals(1, findInTexts("DE02 1203 0000 1", listOf(document), texts).size)
         assertEquals(0, findInTexts("DE02 1203 0000 2", listOf(document), texts).size)
         assertEquals(1, findInTexts("1 234 567", listOf(document), texts(1L to "Nummer 1\r\n 234 567")).size)
-        assertEquals("Nr. [1 234] ab", passage("1 234", "Nr. 1\n234 ab").marked())
+        assertEquals("Nr. 1 [234] ab", passage("1 234", "Nr. 1\n234 ab").marked())
     }
 
     @Test
     fun `other numbers next to one typed with spaces do not matter, whatever the order`() {
         val document = document("2026-12-03 Rechnung.pdf", id = 1)
-        val texts = texts(1L to "Kundennummer 12 345 8 vom 7. Mai")
+        val texts = texts(1L to "Kundennummer 12 345 8")
 
         listOf("2026 12 345 8", "12 345 8 2026", "12 345 8 rechnung 2026", "2026 kundennummer 12 345 8 12")
             .forEach { assertEquals(it, listOf(document), findInTexts(it, listOf(document), texts)) }
@@ -472,6 +505,9 @@ class DocumentSearchTest {
         assertEquals("[Router] A", find("vertrag kabel brief muster router telefon").marked())
         assertEquals(3, find("vertrag kabel brief muster router telefon").page)
         assertEquals("[Telefon]", find("telefon router vertrag").marked())
+        // A single character says little, so it is shown only if the other fields have all the rest.
+        assertEquals("[Router]", passage("5 router", "Seite 5", "Router").marked())
+        assertEquals("Seite 57, Nr. [5] ab", passage("scan 5", "Seite 57, Nr. 5 ab").marked())
     }
 
     @Test
