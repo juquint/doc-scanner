@@ -42,7 +42,7 @@ data class TextSearchRequest(
     val filter: DocumentSearchFilter
 )
 
-data class TextMatches(val request: TextSearchRequest, val documents: List<ArchiveDocument>)
+data class TextMatches(val request: TextSearchRequest, val matches: List<TextMatch>)
 
 data class ArchiveUiState(
     val rootUri: Uri? = null,
@@ -78,9 +78,9 @@ data class ArchiveUiState(
      * The documents that the search finds only with their text. Null while they are being looked up:
      * those of an earlier search, filter or list could be in the upper group now.
      */
-    val documentsFoundInText: List<ArchiveDocument>?
+    val documentsFoundInText: List<TextMatch>?
         get() = textSearchRequest.let { request ->
-            if (request == null) emptyList() else textMatches?.takeIf { it.request == request }?.documents
+            if (request == null) emptyList() else textMatches?.takeIf { it.request == request }?.matches
         }
 
     /** What to look up in the texts, or null if nothing. */

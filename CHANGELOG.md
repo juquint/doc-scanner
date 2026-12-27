@@ -6,7 +6,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ### Neu
 
-- Die Suche findet neue Scans auch über Wörter, die im Dokument stehen. Nach dem Speichern liest die App im Hintergrund alle Seiten, auch wenn sie geschlossen ist. Was sie so findet, steht unter „Im Text gefunden“ unter den anderen Treffern. Der gelesene Text bleibt auf dem Handy und kommt auch nicht ins Backup
+- Die Suche findet neue Scans auch über Wörter, die im Dokument stehen. Nach dem Speichern liest die App im Hintergrund alle Seiten, auch wenn sie geschlossen ist. Was sie so findet, steht unter „Im Text gefunden“ unter den anderen Treffern, jeweils mit der Textstelle und ihrer Seite. Der gelesene Text bleibt auf dem Handy und kommt auch nicht ins Backup
 - Du kannst Dokumente jetzt nach Art und Absender filtern, auch nach mehreren zugleich, zum Beispiel alle Rechnungen von Vodafone. Mit „Ohne Art“ und „Ohne Absender“ findest du Dokumente, bei denen noch etwas fehlt, und kannst sie nacheinander ergänzen
 - „Filter zurücksetzen“ entfernt die Suche und alle Filter auf einmal. Einen einzelnen Filter entfernst du in seinem Fenster mit „Auswahl leeren“
 - Die Dokumentenliste zeigt Art und Absender, wenn sie nicht schon im Namen stehen

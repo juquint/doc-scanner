@@ -99,9 +99,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -828,10 +831,11 @@ private fun DocumentsContent(
                 }
             }
         }
-        val documentCards = { documents: List<ArchiveDocument> ->
-            items(documents, key = { it.uri.toString() }) { document ->
+        val documentCards = { documents: List<Pair<ArchiveDocument, Passage?>> ->
+            items(documents, key = { (document) -> document.uri.toString() }) { (document, passage) ->
                 DocumentCard(
                     document,
+                    passage,
                     onOpenDocument,
                     onBeginRename,
                     onBeginEditDetails,
@@ -839,7 +843,7 @@ private fun DocumentsContent(
                 )
             }
         }
-        documentCards(visibleDocuments)
+        documentCards(visibleDocuments.map { it to null })
         if (!foundInText.isNullOrEmpty()) {
             item {
                 Text(
@@ -850,7 +854,7 @@ private fun DocumentsContent(
                         .semantics { heading() }
                 )
             }
-            documentCards(foundInText)
+            documentCards(foundInText.map { it.document to it.passage })
         }
         // Nothing yet while the texts are being searched.
         if (visibleDocuments.isEmpty() && foundInText?.isEmpty() == true) {
@@ -1085,6 +1089,8 @@ private fun DocumentDateFilter.displayLabel(): String {
 @Composable
 private fun DocumentCard(
     document: ArchiveDocument,
+    /** Where the search found the document, if only its text shows why. */
+    passage: Passage?,
     onOpenDocument: (ArchiveDocument) -> Unit,
     onBeginRename: (ArchiveDocument) -> Unit,
     onBeginEditDetails: (ArchiveDocument) -> Unit,
@@ -1137,6 +1143,7 @@ private fun DocumentCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (passage != null) PassageText(passage)
             }
             Box {
                 IconButton(onClick = { menuExpanded = true }) {
@@ -1182,6 +1189,44 @@ private fun DocumentCard(
             }
         }
     }
+}
+
+@Composable
+private fun PassageText(passage: Passage) {
+    val highlight = SpanStyle(
+        color = MaterialTheme.colorScheme.onTertiaryContainer,
+        background = MaterialTheme.colorScheme.tertiaryContainer,
+        fontWeight = FontWeight.Bold
+    )
+    // With a large font or a long word, two lines can be too short for the words before the match too.
+    var startsWithMatch by remember(passage) { mutableStateOf(false) }
+    val (text, match) = with(passage) {
+        if (startsWithMatch) "…${text.substring(match.first)}" to 1..match.last - match.first + 1 else text to match
+    }
+    // A screen reader gets one sentence instead of a piece of text and a number.
+    val description = stringResource(R.string.passage_description, passage.page.toString(), passage.text.trim('…'))
+    Text(
+        buildAnnotatedString {
+            append(text)
+            addStyle(highlight, match.first, match.last + 1)
+        },
+        onTextLayout = {
+            val visibleEnd = it.getLineEnd(it.lineCount - 1, visibleEnd = true)
+            if (passage.match.first > 0 && visibleEnd <= match.last) startsWithMatch = true
+        },
+        style = MaterialTheme.typography.bodyMedium,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .padding(top = 6.dp)
+            .semantics { contentDescription = description }
+    )
+    Text(
+        stringResource(R.string.passage_page, passage.page.toString()),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.clearAndSetSemantics {}
+    )
 }
 
 @Composable

@@ -329,7 +329,7 @@ class DocumentReaderTest {
         isSearching.await()
 
         run()
-        assertEquals(listOf("Scan.pdf"), found.await().map { it.name })
+        assertEquals(listOf("Scan.pdf"), found.await().map { it.document.name })
     }
 
     @Test
@@ -405,7 +405,7 @@ class DocumentReaderTest {
 
     /** The names of the documents that are found in the text. One instance, so also with what it remembers. */
     private suspend fun find(query: String): List<String> =
-        search.find(archive.uri, documents(), DocumentSearchFilter(query)).first().map { it.name }
+        search.find(archive.uri, documents(), DocumentSearchFilter(query)).first().map { it.document.name }
 
     private object NoBackupScheduler : BackupScheduler {
         override suspend fun schedule(allowsMobileData: Boolean) = Unit

@@ -62,21 +62,21 @@ fun filterAndSortDocuments(
 
 /**
  * The documents that the search finds only with their text, so none that [filterAndSortDocuments] finds
- * in the same [documents]. [texts] has what was read so far, by [ArchiveDocument.metadataId].
+ * in the same [documents]. Each comes with the first place of the first word that its fields lack.
+ * [texts] has what was read so far, by [ArchiveDocument.metadataId].
  */
 fun findInTexts(
     documents: List<ArchiveDocument>,
     filter: DocumentSearchFilter,
     texts: Map<Long, DocumentText>,
     zoneId: ZoneId = ZoneId.systemDefault()
-): List<ArchiveDocument> {
+): List<TextMatch> {
     val words = SearchWord.wordsOf(filter.query)
-    return documents.filter { document ->
-        val text = texts[document.metadataId]
-        if (text == null || !document.passes(filter, zoneId)) return@filter false
-        val missing = document.wordsMissing(words)
-        missing.isNotEmpty() && missing.all { it in text }
-    }.sortedBy(filter.sortOrder)
+    return documents.filter { it.metadataId in texts && it.passes(filter, zoneId) }
+        .sortedBy(filter.sortOrder)
+        .mapNotNull { document ->
+            texts[document.metadataId]?.find(document.wordsMissing(words))?.let { TextMatch(document, it) }
+        }
 }
 
 /** Whether all filters let the document through, whatever the search says. */

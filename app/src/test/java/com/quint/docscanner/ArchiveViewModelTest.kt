@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -66,7 +67,11 @@ class ArchiveViewModelTest {
 
     /** What the texts say to each query, or an endless wait without an entry. */
     private val textResults = mutableMapOf<String, Flow<List<ArchiveDocument>>>()
-    private val textSearch = TextSearch { _, _, filter -> textResults[filter.query] ?: flow { awaitCancellation() } }
+    private val textSearch = TextSearch { _, _, filter ->
+        (textResults[filter.query] ?: flow { awaitCancellation() })
+            .map { documents -> documents.map { TextMatch(it, Passage("Kabel", 0..4, page = 1)) } }
+    }
+    private val ArchiveViewModel.foundInText get() = uiState.documentsFoundInText?.map { it.document }
     private val insurance = ArchiveFolder("Insurance")
     private val taxes = ArchiveFolder("Taxes")
 
@@ -771,19 +776,19 @@ class ArchiveViewModelTest {
             textResults["cable"] = flow { emit(result.await()) }
             val viewModel = viewModelWithDocument()
             val policy = viewModel.uiState.documents
-            assertEquals(emptyList<ArchiveDocument>(), viewModel.uiState.documentsFoundInText)
+            assertEquals(emptyList<ArchiveDocument>(), viewModel.foundInText)
 
             viewModel.updateSearchQuery("cable")
             assertEquals("cable", viewModel.uiState.searchFilter.query)
             advanceUntilIdle()
-            assertNull(viewModel.uiState.documentsFoundInText)
+            assertNull(viewModel.foundInText)
 
             result.complete(policy)
             advanceUntilIdle()
-            assertEquals(policy, viewModel.uiState.documentsFoundInText)
+            assertEquals(policy, viewModel.foundInText)
 
             viewModel.updateSearchQuery("")
-            assertEquals(emptyList<ArchiveDocument>(), viewModel.uiState.documentsFoundInText)
+            assertEquals(emptyList<ArchiveDocument>(), viewModel.foundInText)
         }
 
     @Test
@@ -803,7 +808,7 @@ class ArchiveViewModelTest {
             slow.complete(policy)
             advanceUntilIdle()
 
-            assertEquals(emptyList<ArchiveDocument>(), viewModel.uiState.documentsFoundInText)
+            assertEquals(emptyList<ArchiveDocument>(), viewModel.foundInText)
         }
 
     @Test
@@ -816,10 +821,10 @@ class ArchiveViewModelTest {
             suspend fun assertLookedUpAgain(change: () -> Unit) {
                 results.send(policy)
                 advanceUntilIdle()
-                assertEquals(policy, viewModel.uiState.documentsFoundInText)
+                assertEquals(policy, viewModel.foundInText)
                 change()
                 advanceUntilIdle()
-                assertNull(viewModel.uiState.documentsFoundInText)
+                assertNull(viewModel.foundInText)
             }
             viewModel.updateSearchQuery("cable")
 
@@ -841,7 +846,7 @@ class ArchiveViewModelTest {
         viewModel.updateSearchQuery("cable")
         advanceUntilIdle()
 
-        assertEquals(emptyList<ArchiveDocument>(), viewModel.uiState.documentsFoundInText)
+        assertEquals(emptyList<ArchiveDocument>(), viewModel.foundInText)
         assertTrue(ShadowLog.getLogs().none { "private letter" in "${it.msg} ${it.throwable}" })
     }
 

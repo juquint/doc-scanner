@@ -108,6 +108,8 @@
     <string name="date_range">%1$s – %2$s</string>
     <string name="no_documents">Hier sind noch keine Dokumente.</string>
     <string name="found_in_text">Im Text gefunden (%1$s)</string>
+    <string name="passage_page">Seite %1$s</string>
+    <string name="passage_description">Gefunden auf Seite %1$s: %2$s</string>
     <string name="no_matches">Keine Dokumente passen zu deinen Filtern.</string>
     <string name="sort_file_newest">Datei: neueste</string>
     <string name="sort_file_oldest">Datei: älteste</string>

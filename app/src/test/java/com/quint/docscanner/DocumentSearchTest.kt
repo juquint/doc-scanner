@@ -306,7 +306,7 @@ class DocumentSearchTest {
     @Test
     fun `each word may stand in another field or on another page`() {
         val document = document("Vertrag.pdf", id = 1, sender = "Musterfunk")
-        val texts = mapOf(1L to DocumentText(listOf("Seite eins Kabel", "Router").map(::SearchableText)))
+        val texts = mapOf(1L to text("Seite eins Kabel", "Router"))
 
         listOf("vertrag router", "router MUSTERFUNK", "kabel insurance router")
             .forEach { assertEquals(it, listOf(document), findInTexts(it, listOf(document), texts)) }
@@ -390,7 +390,7 @@ class DocumentSearchTest {
             document("E.pdf", id = 5, kind = "Rechnung", sender = "Other", documentDate = june),
             document("F.pdf", id = 6, kind = "Rechnung", sender = "Muster", documentDate = LocalDate.of(2025, 7, 1))
         )
-        val texts = (1L..6L).associateWith { DocumentText(listOf("Kabel").map(::SearchableText)) }
+        val texts = (1L..6L).associateWith { text("Kabel") }
         val filter = DocumentSearchFilter(
             query = "kabel",
             folderName = "Insurance",
@@ -402,16 +402,92 @@ class DocumentSearchTest {
         )
 
         val found = { order: DocumentSortOrder ->
-            findInTexts(others + b + a, filter.copy(sortOrder = order), texts)
+            findInTexts(others + b + a, filter.copy(sortOrder = order), texts).map { it.document }
         }
         assertEquals(listOf(a, b), found(DocumentSortOrder.NAME_ASCENDING))
         assertEquals(listOf(b, a), found(DocumentSortOrder.NAME_DESCENDING))
     }
 
-    private fun texts(vararg texts: Pair<Long, String>) = texts.associate { (id, page) -> id to DocumentText(listOf(page).map(::SearchableText)) }
+    @Test
+    fun `the passage shows the text as it was read, with the match and its page`() {
+        val passage = passage("router", "Seite eins", "Hallo,\nIhr neuer RÖUTER ist da.\nBis bald", "Router")
+
+        assertEquals("Hallo, Ihr neuer [RÖUTER] ist da. Bis bald", passage.marked())
+        assertEquals(2, passage.page)
+    }
+
+    @Test
+    fun `the match is marked as it was read, however it was typed`() {
+        val read = listOf(
+            // Accents, also as characters of their own, before, in and right after the match.
+            Triple("muller", "Für Herrn Müller, hier", "Für Herrn [Müller], hier"),
+            Triple("müller", "Für Herrn Muller, hier", "Für Herrn [Muller], hier"),
+            Triple("grun", "Fu\u0308r Gru\u0308n\u0301e", "Fu\u0308r [Gru\u0308n\u0301]e"),
+            // Sharp s before, in and at the edges of the match.
+            Triple("strasse", "Große Straße 5", "Große [Straße] 5"),
+            Triple("straße", "Große Strasse 5", "Große [Strasse] 5"),
+            Triple("mas", "Das Maß ist", "Das [Maß] ist"),
+            Triple("sen", "Die Straßen hier", "Die Stra[ßen] hier"),
+            // Spaces within a number, before and in the match.
+            Triple("123456", "Nr. 98 76 Kunde 12 345  6 7 ab", "Nr. 98 76 Kunde [12 345 6] 7 ab"),
+            Triple("12 345 6", "am 12 Mai, Kunde 123456 ab", "am 12 Mai, Kunde [123456] ab"),
+            Triple("12 345 6", "am 12 Mai, Kunde 12 3456 ab", "am 12 Mai, Kunde [12 3456] ab"),
+            Triple("DE02 1203", "IBAN DE02\u00A01203 00", "IBAN [DE02 1203] 00"),
+            // A line end within a number that was typed in groups.
+            Triple("DE02 1203", "IBAN DE02\n1203 00", "IBAN [DE02] 1203 00"),
+            // Hyphens at the end of a line.
+            Triple("stromrechnung", "E-\nMail zur Strom-\nrechnung vom", "E- Mail zur [Strom- rechnung] vom"),
+            Triple("strom-rechnung", "Ihre Strom- \r\n rechnung vom", "Ihre [Strom- rechnung] vom"),
+            Triple("rechnung", "Ihre Strom-\nrechnung vom", "Ihre Strom- [rechnung] vom"),
+            Triple("strom", "Ihre Strom-\nrechnung vom", "Ihre [Strom]- rechnung vom"),
+            Triple("strom-", "Ihre Strom-\nrechnung vom", "Ihre [Strom-] rechnung vom"),
+            Triple("-rechnung", "Ihre Strom-\nrechnung vom", "Ihre Strom[- rechnung] vom"),
+            Triple("nordsee", "Die Nord\u00ADsee ruft", "Die [Nord\u00ADsee] ruft")
+        )
+
+        read.forEach { (query, text, expected) -> assertEquals("$query in $text", expected, passage(query, text).marked()) }
+    }
+
+    @Test
+    fun `the passage is the first place of the first word that no other field has`() {
+        val document = document("Vertrag.pdf", id = 1, folder = "Kabel", kind = "Brief", sender = "Muster")
+        val texts = mapOf(1L to text("Vertrag Kabel Brief Muster", "Telefon", "Router A", "Router B Telefon"))
+        fun find(query: String) = findInTexts(listOf(document), DocumentSearchFilter(query), texts).single().passage
+
+        assertEquals("[Router] A", find("vertrag kabel brief muster router telefon").marked())
+        assertEquals(3, find("vertrag kabel brief muster router telefon").page)
+        assertEquals("[Telefon]", find("telefon router vertrag").marked())
+    }
+
+    @Test
+    fun `a long page is cut between words, close before the match`() {
+        val words = "Lorem ipsum dolor sit amet ".repeat(20)
+
+        assertEquals(
+            "…dolor sit amet [Kabel]" + " Lorem ipsum dolor sit amet".repeat(3) + " Lorem ipsum dolor…",
+            passage("kabel", "${words}Kabel $words").marked()
+        )
+        // No space to cut at. A character of two parts stays whole.
+        assertEquals(
+            "…" + "a".repeat(19) + "[kabel]x" + "\uD83D\uDE00".repeat(49) + "…",
+            passage("kabel", "a".repeat(30) + "u\u0308" + "a".repeat(19) + "kabelx" + "\uD83D\uDE00".repeat(80)).marked()
+        )
+    }
+
+    private fun passage(query: String, vararg pages: String): Passage = findInTexts(
+        listOf(document("Scan.pdf", id = 1)), DocumentSearchFilter(query), mapOf(1L to text(*pages))
+    ).single().passage
+
+    private fun Passage.marked() =
+        text.substring(0, match.first) + "[" + text.substring(match) + "]" + text.substring(match.last + 1)
+
+    private fun text(vararg pages: String) =
+        DocumentText(pages.mapIndexed { index, page -> TextPage(index + 1, SearchableText(page)) })
+
+    private fun texts(vararg texts: Pair<Long, String>) = texts.associate { (id, page) -> id to text(page) }
 
     private fun findInTexts(query: String, documents: List<ArchiveDocument>, texts: Map<Long, DocumentText>) =
-        findInTexts(documents, DocumentSearchFilter(query = query), texts)
+        findInTexts(documents, DocumentSearchFilter(query = query), texts).map { it.document }
 
     private fun find(query: String, documents: List<ArchiveDocument>) =
         search(documents, DocumentSearchFilter(query = query))

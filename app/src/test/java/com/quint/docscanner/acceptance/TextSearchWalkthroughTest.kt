@@ -1,9 +1,13 @@
 package com.quint.docscanner.acceptance
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -62,6 +66,51 @@ class TextSearchWalkthroughTest {
         search("zahlernummer 9")
         app.waitForText(app.text(R.string.no_matches))
         app.screenshot("text-search-nothing")
+    }
+
+    @Test
+    fun aMatchInTheText_showsItsPassageAndPage_andOneByNameDoesNot() {
+        app.pdfs.put(
+            "Scan",
+            "Musterfunk GmbH",
+            "Guten Tag Frau Beispiel,\nanbei erhalten Sie die Strom-\nrechnung für den Zähler 12 345 6 in der " +
+                "Großen Straße 5.\nBitte prüfen Sie auch die Policy und den Verbrauch der letzten Monate."
+        )
+        app.openSampleArchive()
+        saveScan("Letter")
+        letReadingStart()
+
+        search("stromrechnung")
+        waitForPassage("Found on page 2: erhalten Sie die Strom- rechnung für den Zähler 12 345 6 in der Großen Straße 5. Bitte prüfen Sie")
+        app.screenshot("text-search-passage")
+
+        search("letter 123456 strasse")
+        waitForPassage("Found on page 2: für den Zähler 12 345 6 in der")
+        app.screenshot("text-search-passage-number")
+
+        search("policy")
+        waitForPassage("Found on page 2: prüfen Sie auch die Policy und den Verbrauch")
+        app.compose.onNodeWithText("Car policy").assertExists()
+        app.screenshot("text-search-passage-one-group-only")
+        app.compose.onAllNodesWithContentDescription("Found on page", substring = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun theMatchIsVisibleInTheLargestFont() {
+        RuntimeEnvironment.setFontScale(2f)
+        app.pdfs.put("Scan", "Guten Tag,\nanbei erhalten Sie die Kraftfahrzeugversicherungspolice für Ihren Wagen")
+        app.openSampleArchive()
+        saveScan("Letter")
+        letReadingStart()
+
+        search("versicherung")
+        waitForPassage("Found on page 1: ")
+        // Lets the message about the saved document go, which covers the passage here.
+        app.compose.mainClock.advanceTimeBy(20_000)
+        app.screenshot("text-search-passage-large-font")
+        val shown = app.compose.onNode(hasContentDescription("Found on page 1: ", substring = true), useUnmergedTree = true)
+            .fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        assertEquals("…versicherungspolice für Ihren Wagen", shown)
     }
 
     @Test
@@ -145,6 +194,7 @@ class TextSearchWalkthroughTest {
         search("kabel")
 
         app.waitForText("Im Text gefunden (1)")
+        waitForPassage("Gefunden auf Seite 1: Kabel")
         app.screenshot("text-search-german")
     }
 
@@ -158,6 +208,13 @@ class TextSearchWalkthroughTest {
 
     private fun search(query: String) {
         app.compose.onNode(hasSetTextAction()).performTextReplacement(query)
+    }
+
+    /** What a screen reader says about it. */
+    private fun waitForPassage(description: String) {
+        app.waitForTextPart(" (1)")
+        app.compose.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasContentDescription(description, substring = true))
     }
 
     private fun assertInOrder(vararg texts: String) {

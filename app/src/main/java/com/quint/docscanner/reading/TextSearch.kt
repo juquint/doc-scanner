@@ -4,6 +4,8 @@ import android.net.Uri
 import com.quint.docscanner.DocumentSearchFilter
 import com.quint.docscanner.DocumentText
 import com.quint.docscanner.SearchableText
+import com.quint.docscanner.TextMatch
+import com.quint.docscanner.TextPage
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.DocumentTextDao
 import com.quint.docscanner.data.StoredPage
@@ -23,9 +25,9 @@ import kotlinx.coroutines.sync.withLock
 fun interface TextSearch {
     /**
      * Those of [documents], all from the archive at [rootUri], that [filter] finds only with their
-     * text. Emits again when that changes because the app has read more.
+     * text, and where. Emits again when that changes because the app has read more.
      */
-    fun find(rootUri: Uri, documents: List<ArchiveDocument>, filter: DocumentSearchFilter): Flow<List<ArchiveDocument>>
+    fun find(rootUri: Uri, documents: List<ArchiveDocument>, filter: DocumentSearchFilter): Flow<List<TextMatch>>
 }
 
 /** Keeps the pages in memory, prepared for comparing, because the user searches again with every letter. */
@@ -33,7 +35,7 @@ class RoomTextSearch(
     private val texts: DocumentTextDao,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : TextSearch {
-    private class Page(val documentId: Long, val text: SearchableText)
+    private class Page(val documentId: Long, val page: TextPage)
 
     /** By the id of the stored page, which never stands for another text. */
     private val pages = HashMap<Long, Page>()
@@ -43,7 +45,7 @@ class RoomTextSearch(
         rootUri: Uri,
         documents: List<ArchiveDocument>,
         filter: DocumentSearchFilter
-    ): Flow<List<ArchiveDocument>> = texts.observePages(rootUri.toString())
+    ): Flow<List<TextMatch>> = texts.observePages(rootUri.toString())
         .conflate()
         .distinctUntilChanged()
         .map { stored -> findInTexts(documents, filter, textsOf(stored)) }
@@ -55,9 +57,9 @@ class RoomTextSearch(
         stored.map { it.id }.filter { it !in pages }.chunked(PAGES_AT_ONCE).forEach { ids ->
             // What is prepared so far stays if the user types on.
             currentCoroutineContext().ensureActive()
-            texts.pages(ids).forEach { pages[it.id] = Page(it.documentId, SearchableText(it.text)) }
+            texts.pages(ids).forEach { pages[it.id] = Page(it.documentId, TextPage(it.number, SearchableText(it.text))) }
         }
-        pages.values.groupBy({ it.documentId }, { it.text }).mapValues { DocumentText(it.value) }
+        pages.values.sortedBy { it.page.number }.groupBy({ it.documentId }, { it.page }).mapValues { DocumentText(it.value) }
     }
 
     private companion object {
