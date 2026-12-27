@@ -421,7 +421,8 @@ class ArchiveScreenTest {
         assertEquals(0, dialog.cancelled)
 
         Espresso.pressBack()
-        assertEquals(1, dialog.cancelled)
+        composeRule.onNodeWithText("Discard scan?").assertIsDisplayed()
+        assertEquals(0, dialog.cancelled)
     }
 
     @Test
