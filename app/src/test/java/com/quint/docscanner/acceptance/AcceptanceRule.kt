@@ -36,6 +36,7 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.quint.docscanner.ArchiveUiState
 import com.quint.docscanner.ArchiveViewModel
+import com.quint.docscanner.ColorTheme
 import com.quint.docscanner.MainActivity
 import com.quint.docscanner.R
 import com.quint.docscanner.data.ArchiveDatabase
@@ -109,7 +110,7 @@ class AcceptanceRule : TestRule {
     fun pickDirectory(@StringRes button: Int, uri: Uri) {
         val matcher = hasText(text(button)) or hasContentDescription(text(button))
         compose.waitUntil(TIMEOUT_MILLIS) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(matcher).performClick()
+        compose.onNode(matcher).performScrollTo().performClick()
         val picker = shadowOf(compose.activity).nextStartedActivityForResult
         assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, picker.intent.action)
         compose.runOnUiThread {
@@ -358,6 +359,14 @@ fun field(label: String): SemanticsMatcher = hasText(label) and hasAnyAncestor(i
 
 /** An option in the open dialog of a setting. The row behind it can show the same. */
 fun option(name: String): SemanticsMatcher = hasText(name) and isSelectable() and hasAnyAncestor(isDialog())
+
+/** What the settings call the theme. */
+val ColorTheme.label: Int
+    @StringRes get() = when (this) {
+        ColorTheme.PAPER -> R.string.color_theme_paper
+        ColorTheme.PLUM -> R.string.color_theme_plum
+        ColorTheme.PHONE -> R.string.color_theme_phone
+    }
 
 /**
  * Robolectric gives every test its own app storage but keeps statics, so the database and

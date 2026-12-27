@@ -78,12 +78,21 @@ data class ArchiveUiState(
     val readingProgress: ReadingProgress? = null,
     /** Whether [documents] has been loaded since the app was started or this archive was chosen. */
     val hasLoadedArchive: Boolean = false,
+    /** Whether [folders] are all there are. A storage provider that is still loading lists only a part. */
+    val areFoldersComplete: Boolean = false,
     val archiveLoadFailed: Boolean = false,
     val isLoading: Boolean = true,
     val message: UiText? = null
 ) {
     /** The pending scan, unless there is no folder for it until the archive can be read again. */
     val scanToName: Uri? get() = pendingScanUri?.takeUnless { archiveLoadFailed && selectedFolder == null }
+
+    /**
+     * Whether the archive is known to have no folders. One that was just created is selected before it is
+     * listed.
+     */
+    val hasNoFolders: Boolean
+        get() = areFoldersComplete && !archiveLoadFailed && folders.isEmpty() && selectedFolder == null
 
     val senderSelection: DetailSelection by lazy { DetailSelection.ofSenders(documents, learnedSenders) }
 
@@ -611,6 +620,7 @@ class ArchiveViewModel(
         documentPendingDeletion = null,
         readingProgress = null,
         hasLoadedArchive = false,
+        areFoldersComplete = false,
         searchFilter = searchFilter.copy(folderName = null, kinds = DetailFilter(), senders = DetailFilter())
     )
 
@@ -727,6 +737,7 @@ class ArchiveViewModel(
             }
         ),
         hasLoadedArchive = true,
+        areFoldersComplete = archive.folders.isComplete,
         archiveLoadFailed = false
     )
 
