@@ -16,6 +16,10 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 An issue that changes visible behaviour or stored data is done only once it has passed its acceptance check: run the `acceptance-check` skill before reporting it done, in cloud and local sessions alike. If the check cannot run, or covers only part of the change, report "implemented, not accepted", name the gap, and leave the issue open.
 
+### Screen readers
+
+Support for screen readers such as TalkBack waits until the app is to be published; #74 collects what is due then. Until then, specs, acceptance criteria, acceptance checks and review findings cover only what is seen and touched. Labels that already exist stay, because tests find elements by them.
+
 ### Implementation and review
 
 Make every change through the `implement` skill, or `implement-spec` for a spec with several tickets, even when nothing was grilled or specified before. The exception is a change to exempt files only (see "Continuous integration"): it needs neither these skills nor a review.
