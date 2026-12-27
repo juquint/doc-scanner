@@ -174,7 +174,14 @@
     <!-- Documents -->
     <string name="file_date_line">File: %1$s</string>
     <string name="document_options">More options for %1$s</string>
-    <string name="open">Open</string>
+    <string name="share">Share</string>
+    <string name="open_elsewhere">Open in another app</string>
+    <string name="pdf_loading">Loading the document…</string>
+    <string name="pdf_not_loaded">The document could not be loaded</string>
+    <string name="pdf_not_loaded_text">Check that the archive can be reached and the phone has space left, and try again.</string>
+    <string name="retry">Try again</string>
+    <string name="pdf_unreadable">This PDF cannot be shown here</string>
+    <string name="pdf_unreadable_text">It may have a password or be damaged. Another app may be able to open it.</string>
     <string name="edit_details">Edit details</string>
     <string name="delete_title">Delete document?</string>
     <string name="delete_text">Delete \'%1$s\' permanently? This cannot be undone.</string>
@@ -233,7 +240,7 @@
     <string name="scanner_opening">Opening scanner…</string>
     <string name="scan_needs_folder">Create or select a folder before scanning</string>
     <string name="save_needs_folder">Choose a folder for the document</string>
-    <string name="no_pdf_viewer">No PDF viewer is installed</string>
+    <string name="no_pdf_viewer">No other app for viewing PDFs is installed</string>
     <string name="scanner_no_pdf">The scanner did not return a PDF</string>
 
     <!-- What failed. The cause follows after a colon, see error_with_cause -->

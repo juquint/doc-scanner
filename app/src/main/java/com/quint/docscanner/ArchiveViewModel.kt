@@ -1,12 +1,16 @@
 package com.quint.docscanner
 
 import android.net.Uri
+import android.os.Bundle
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveDataSource
 import com.quint.docscanner.data.ArchiveFolder
@@ -72,6 +76,8 @@ data class ArchiveUiState(
     val documentBeingRenamed: ArchiveDocument? = null,
     val documentBeingEdited: ArchiveDocument? = null,
     val documentPendingDeletion: ArchiveDocument? = null,
+    /** The document in the viewer, or null if that is closed. */
+    val openDocument: OpenDocument? = null,
     val scannedAt: LocalDateTime? = null,
     /** The current name when renaming. */
     val suggestedDocumentName: String? = null,
@@ -109,6 +115,9 @@ data class ArchiveUiState(
 
     /** The pending scan, unless there is no folder for it until the archive can be read again. */
     val scanToName: Uri? get() = pendingScanUri?.takeUnless { archiveLoadFailed && scanFolder == null }
+
+    /** Whether [openDocument] is as the archive has it. Otherwise its details are not known, or it may be gone. */
+    val canChangeOpenDocument: Boolean get() = openDocument?.document in documents
 
     /** Whether the archive is known to have no folders. */
     val hasNoFolders: Boolean get() = areFoldersComplete && !archiveLoadFailed && folders.isEmpty()
@@ -192,13 +201,23 @@ class ArchiveViewModel(
     private val documentRecognizer: DocumentRecognizer,
     private val learnedSenders: LearnedSenders,
     private val textSearch: TextSearch,
+    /** Keeps the open document when Android ends the app while the user is in another one. */
+    private val savedState: SavedStateHandle = SavedStateHandle(),
     private val currentTime: () -> LocalDateTime = LocalDateTime::now
 ) : ViewModel() {
 
-    private val currentState = mutableStateOf(ArchiveUiState(isFindingArchive = true))
+    private val currentState = mutableStateOf(
+        ArchiveUiState(
+            isFindingArchive = true,
+            openDocument = savedState.get<Bundle>(OPEN_DOCUMENT)?.let(OpenDocument::fromBundle)
+        )
+    )
     var uiState: ArchiveUiState
         get() = currentState.value
         private set(value) {
+            if (value.openDocument != currentState.value.openDocument) {
+                savedState[OPEN_DOCUMENT] = value.openDocument?.toBundle()
+            }
             currentState.value = value
             textSearchRequest.value = value.textSearchRequest
             shownRoot.value = value.rootUri
@@ -470,6 +489,17 @@ class ArchiveViewModel(
         )
     }
 
+    /** Opens [document] in the viewer, at the page with the number [firstPage]. */
+    fun openDocument(document: ArchiveDocument, firstPage: Int) {
+        // The second of two quick taps finds it open already.
+        if (uiState.openDocument != null) return
+        uiState = uiState.copy(openDocument = OpenDocument(document, firstPage))
+    }
+
+    fun closeDocument() {
+        uiState = uiState.copy(openDocument = null)
+    }
+
     fun beginRename(document: ArchiveDocument) {
         uiState = uiState.copy(
             documentBeingRenamed = document,
@@ -487,14 +517,21 @@ class ArchiveViewModel(
 
         viewModelScope.launch {
             runOperation(R.string.failed_rename_document) {
-                val (message, hasFailed) = try {
+                var newName: String? = null
+                val message = try {
                     val renamedTo = repository.renameDocument(rootUri, folder, document, requestedName)
-                    UiText(R.string.document_renamed, renamedTo) to false
+                    newName = renamedTo
+                    UiText(R.string.document_renamed, renamedTo)
                 } catch (error: DocumentChangedException) {
-                    failureText(R.string.failed_rename_document, error) to true
+                    failureText(R.string.failed_rename_document, error)
                 }
-                finishAndReload(rootUri, keepsMessage = hasFailed) {
+                finishAndReload(rootUri, keepsMessage = newName == null) {
                     it.copy(
+                        // The reload brings the rest, but can fail.
+                        openDocument = it.openDocument?.let { open ->
+                            if (newName == null || open.document.uri != document.uri) open
+                            else open.copy(document = open.document.copy(name = newName))
+                        },
                         documentBeingRenamed = null,
                         suggestedDocumentName = null,
                         message = message
@@ -613,6 +650,7 @@ class ArchiveViewModel(
                 finishAndReload(rootUri) {
                     it.copy(
                         documentPendingDeletion = null,
+                        openDocument = it.openDocument?.takeIf { open -> open.document.uri != document.uri },
                         message = UiText(R.string.document_deleted)
                     )
                 }
@@ -642,6 +680,8 @@ class ArchiveViewModel(
         documentBeingRenamed = null,
         documentBeingEdited = null,
         documentPendingDeletion = null,
+        // Without a previous archive, the app has just started and the document belongs to this one.
+        openDocument = openDocument.takeIf { rootUri == null },
         readingProgress = null,
         hasLoadedArchive = false,
         areFoldersComplete = false,
@@ -755,6 +795,7 @@ class ArchiveViewModel(
         // What this app has saved is newer, even if it could not be stored.
         lastScanFolder = lastScanFolder ?: archive.lastScanFolder,
         documents = archive.documents,
+        openDocument = openDocument?.updatedFrom(archive.documents),
         searchFilter = searchFilter.copy(
             folderName = searchFilter.folderName?.takeIf { name ->
                 !archive.folders.isComplete || archive.folders.entries.any { it.name == name }
@@ -772,6 +813,7 @@ class ArchiveViewModel(
 
     private companion object {
         const val TAG = "ArchiveViewModel"
+        const val OPEN_DOCUMENT = "open_document"
         const val MAX_RETRIES = 4
         const val FIRST_RETRY_MILLIS = 1_000L
     }
@@ -783,11 +825,13 @@ class ArchiveViewModel(
         private val textSearch: TextSearch
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
             require(modelClass.isAssignableFrom(ArchiveViewModel::class.java)) {
                 "Unknown ViewModel class: ${modelClass.name}"
             }
-            return ArchiveViewModel(repository, documentRecognizer, learnedSenders, textSearch) as T
+            return ArchiveViewModel(
+                repository, documentRecognizer, learnedSenders, textSearch, extras.createSavedStateHandle()
+            ) as T
         }
     }
 }

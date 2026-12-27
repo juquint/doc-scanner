@@ -1,12 +1,14 @@
 package com.quint.docscanner.acceptance
 
 import android.app.Activity
+import android.app.Application
 import android.app.LocaleManager
 import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Bundle
 import android.os.LocaleList
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.Color
@@ -49,6 +51,8 @@ import com.quint.docscanner.reading.DocumentReadingWorker
 import com.quint.docscanner.reading.PdfTextReader
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.TextLine
+import com.quint.docscanner.viewer.PdfLoader
+import com.quint.docscanner.viewer.ViewerViewModel
 import org.junit.Assert.assertEquals
 import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
@@ -77,6 +81,9 @@ class AcceptanceRule : TestRule {
     /** Reads the pages of saved PDFs in place of the recognition, which needs a device. */
     val pdfs = SamplePdfTextReader()
 
+    /** Draws the PDFs in the viewer in place of Android, which needs a device. */
+    val viewer = SamplePdfOpener()
+
     /** How far the clock is ahead for the runs that read documents. */
     @Volatile
     var readingClockAhead = 0L
@@ -93,7 +100,29 @@ class AcceptanceRule : TestRule {
                 .setWorkerFactory(ReaderForWorkers(pdfs) { System.currentTimeMillis() + readingClockAhead })
                 .build()
             WorkManagerTestInitHelper.initializeTestWorkManager(RuntimeEnvironment.getApplication(), configuration)
+            RuntimeEnvironment.getApplication().registerActivityLifecycleCallbacks(useSampleViewer)
         }
+
+        override fun after() = RuntimeEnvironment.getApplication().unregisterActivityLifecycleCallbacks(useSampleViewer)
+    }
+
+    /** Each time the activity is created, before it shows anything. */
+    private val useSampleViewer = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityPostCreated(activity: Activity, savedInstanceState: Bundle?) {
+            val viewModel = ViewModelProvider(activity as? MainActivity ?: return)[ViewerViewModel::class.java]
+            ViewerViewModel::class.java.getDeclaredField("loader").apply {
+                isAccessible = true
+                set(viewModel, PdfLoader(activity.applicationContext, viewer))
+            }
+        }
+
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+        override fun onActivityStarted(activity: Activity) = Unit
+        override fun onActivityResumed(activity: Activity) = Unit
+        override fun onActivityPaused(activity: Activity) = Unit
+        override fun onActivityStopped(activity: Activity) = Unit
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+        override fun onActivityDestroyed(activity: Activity) = Unit
     }
 
     override fun apply(base: Statement, description: Description): Statement =

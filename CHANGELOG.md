@@ -4,6 +4,17 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+### Neu
+
+- Deine Dokumente siehst du jetzt direkt in der App: Ein Tipp öffnet das PDF, ohne dass du in eine andere App wechselst. Dort kannst du es auch umbenennen, seine Details bearbeiten und es löschen
+- Findet die Suche ein Dokument über seinen Text, öffnet es sich auf der Seite des Treffers
+- Dokumente kannst du jetzt teilen, aus der Liste und aus dem geöffneten Dokument
+
+### Geändert
+
+- Eine andere PDF-App, zum Beispiel zum Drucken oder Unterschreiben, erreichst du über „In anderer App öffnen“ im Menü des Dokuments
+- Kommst du aus einem Dokument oder den Einstellungen zurück, steht die Dokumentenliste noch an derselben Stelle
+
 ## 1.8.0 - 2026-12-27
 
 ### Neu
