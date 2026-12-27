@@ -229,7 +229,7 @@ class ArchiveViewModel(
     /** The images of the pending scan, for the recognition. */
     private var scannedPages = emptyList<Uri>()
 
-    /** The scan that was pending when Android ended the app, until the archive with its folder is known. */
+    /** The scan that was pending or lost when Android ended the app, until the archive with its folder is known. */
     private var returningScan: UnsavedScan? = savedState.get<Bundle>(UNSAVED_SCAN)?.let(UnsavedScan::from)
     private val selectionObserver: Job
 
@@ -321,7 +321,7 @@ class ArchiveViewModel(
         }
     }
 
-    /** Opens the dialog for a new folder. Once that is created, the dialog closes and a pending scan goes there. */
+    /** Opens the dialog for a new folder. Once that is created, the dialog closes and a scan goes there whose dialog is open. */
     fun beginNewFolder() {
         if (uiState.rootUri == null || uiState.newFolder != null) return
         uiState = uiState.copy(newFolder = NewFolder(), message = null)
@@ -366,7 +366,7 @@ class ArchiveViewModel(
                         newFolder = null,
                         folders = (uiState.folders.filterNot { it.name == folder.name } + folder)
                             .sortedBy { it.name.lowercase() },
-                        // A scan that waits for the archive has its folder already.
+                        // A scan that waits for the archive keeps the folder it was meant for, if any.
                         chosenScanFolder = if (uiState.isScanWaiting) uiState.chosenScanFolder else folder
                     )
                 }

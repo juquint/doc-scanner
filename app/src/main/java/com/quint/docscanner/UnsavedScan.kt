@@ -4,7 +4,10 @@ import android.net.Uri
 import android.os.Bundle
 import java.time.LocalDateTime
 
-/** What Android keeps of the pending scan when it ends the app in the background. The dialog keeps what was typed. */
+/**
+ * What Android keeps of a pending scan, or of a lost one the user does not know about yet, when it ends the app
+ * in the background. The dialog keeps what was typed.
+ */
 class UnsavedScan(
     val uri: Uri,
     val pages: List<Uri>,
@@ -22,7 +25,7 @@ class UnsavedScan(
     }
 
     companion object {
-        /** Null if no scan was pending. */
+        /** Null if no scan was kept. */
         fun from(bundle: Bundle): UnsavedScan? {
             return UnsavedScan(
                 uri = Uri.parse(bundle.getString(URI) ?: return null),

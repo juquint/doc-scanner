@@ -1250,6 +1250,20 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText("Documents in the backup: 5").assertExists()
     }
 
+    /** The settings could not be read, so the app does not know the archive the scan was meant for. */
+    @Test
+    fun setupPage_saysThatAScanWaits() {
+        composeRule.setContent {
+            DocScannerTheme {
+                TestArchiveScreen(ArchiveUiState(pendingScanUri = Uri.parse("content://scanner/new"), isLoading = false))
+            }
+        }
+
+        composeRule.onNodeWithText("Set up your archive").assertIsDisplayed()
+        composeRule.onNodeWithText("Your unsaved scan is still here", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Name scanned document").assertDoesNotExist()
+    }
+
     private fun populatedState() = ArchiveUiState(
         rootUri = Uri.parse("content://archive/root"),
         rootName = "My archive",

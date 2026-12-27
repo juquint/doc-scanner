@@ -201,14 +201,20 @@ class ArchiveViewModelTest {
             repository.folders = listOf(insurance, taxes)
             // As after a failure to read them: nothing is stored, and later changes are not seen either.
             repository.archiveRootUri = flowOf(null)
+            val recognized = CompletableDeferred<String>()
+            readPage = { recognized.await() }
             val viewModel = returnWithScan()
             advanceUntilIdle()
             assertTrue(viewModel.uiState.isScanWaiting)
+            assertTrue(viewModel.uiState.isRecognizing)
+            assertEquals(LocalDateTime.of(2026, 8, 29, 8, 0), viewModel.uiState.scannedAt)
+            recognized.complete("Datum: 03.12.2025")
 
             viewModel.selectArchiveRoot(returningRoot)
             advanceUntilIdle()
             assertEquals(returningUri, viewModel.uiState.scanToName)
             assertEquals(taxes, viewModel.uiState.scanFolder)
+            assertEquals(LocalDate.of(2025, 12, 3), viewModel.uiState.recognizedDocument.date)
         }
 
     @Test
