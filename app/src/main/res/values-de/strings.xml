@@ -6,7 +6,7 @@
     <string name="my_documents">Meine Dokumente</string>
     <string name="archive">Archiv</string>
     <string name="change_archive_location">Speicherort des Archivs ändern</string>
-    <string name="archive_loading">Wird geladen…</string>
+    <string name="archive_loading">Wird geladen …</string>
     <string name="archive_unnamed">Name unbekannt</string>
     <string name="documents">Dokumente</string>
     <string name="folders">Ordner</string>

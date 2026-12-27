@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
 
 private const val DISABLED_ALPHA = 0.38f
 
-/** One setting with its current value. A screen reader reads both together. */
+/** One setting, filter or order with its current value. A screen reader reads both together. */
 @Composable
 fun SettingsRow(
     title: String,

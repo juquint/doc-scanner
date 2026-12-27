@@ -97,14 +97,18 @@ data class ArchiveUiState(
      * The folder that the pending scan goes to, or the next one: the folder that the list is filtered by,
      * else that of the last scan if it is still there, else the first. Null without any folder.
      */
-    val selectedFolder: ArchiveFolder?
+    val scanFolder: ArchiveFolder?
         get() = chosenScanFolder?.takeIf { pendingScanUri != null }
             ?: searchFilter.folderName?.let { name -> folders.find { it.name == name } ?: ArchiveFolder(name) }
             ?: folders.find { it.name == lastScanFolder }
             ?: folders.firstOrNull()
 
+    /** The folder [document] is in, even if it is not listed any more. Changing the document then says that it is gone. */
+    fun folderOf(document: ArchiveDocument): ArchiveFolder? =
+        folders.find { it.name == document.folderName } ?: document.folderName?.let { ArchiveFolder(it) }
+
     /** The pending scan, unless there is no folder for it until the archive can be read again. */
-    val scanToName: Uri? get() = pendingScanUri?.takeUnless { archiveLoadFailed && selectedFolder == null }
+    val scanToName: Uri? get() = pendingScanUri?.takeUnless { archiveLoadFailed && scanFolder == null }
 
     /** Whether the archive is known to have no folders. */
     val hasNoFolders: Boolean get() = areFoldersComplete && !archiveLoadFailed && folders.isEmpty()
@@ -178,7 +182,7 @@ data class ArchiveUiState(
     fun suggestedScanName(details: DocumentDetails, language: TextLanguage): String = suggestName(
         details = details,
         fallback = scannedAt?.let { scanTimeName(it, language) }.orEmpty(),
-        takenNames = documents.filter { it.folderName == selectedFolder?.name }.map { it.name },
+        takenNames = documents.filter { it.folderName == scanFolder?.name }.map { it.name },
         language = language
     )
 }
@@ -363,7 +367,7 @@ class ArchiveViewModel(
         uiState = uiState.copy(
             pendingScanUri = sourceUri,
             // What was chosen for an earlier scan does not count.
-            chosenScanFolder = uiState.copy(chosenScanFolder = null).selectedFolder,
+            chosenScanFolder = uiState.copy(chosenScanFolder = null).scanFolder,
             documentBeingRenamed = null,
             documentBeingEdited = null,
             scannedAt = currentTime(),
@@ -392,7 +396,7 @@ class ArchiveViewModel(
      */
     fun savePendingScan(requestedName: String, details: DocumentDetails, suggestionSeen: Boolean) {
         val rootUri = uiState.rootUri
-        val folder = uiState.selectedFolder
+        val folder = uiState.scanFolder
         val sourceUri = uiState.pendingScanUri
         if (rootUri == null || folder == null || sourceUri == null) {
             showMessage(UiText(R.string.save_needs_folder))
@@ -479,9 +483,7 @@ class ArchiveViewModel(
     fun renameDocument(requestedName: String) {
         val rootUri = uiState.rootUri ?: return
         val document = uiState.documentBeingRenamed ?: return
-        val folder = uiState.folders.firstOrNull { it.name == document.folderName }
-            ?: uiState.selectedFolder
-            ?: return
+        val folder = uiState.folderOf(document) ?: return
 
         viewModelScope.launch {
             runOperation(R.string.failed_rename_document) {
@@ -603,9 +605,7 @@ class ArchiveViewModel(
     fun confirmDelete() {
         val rootUri = uiState.rootUri ?: return
         val document = uiState.documentPendingDeletion ?: return
-        val folder = uiState.folders.firstOrNull { it.name == document.folderName }
-            ?: uiState.selectedFolder
-            ?: return
+        val folder = uiState.folderOf(document) ?: return
 
         viewModelScope.launch {
             runOperation(R.string.failed_delete_document) {
@@ -763,7 +763,7 @@ class ArchiveViewModel(
         hasLoadedArchive = true,
         areFoldersComplete = archive.folders.isComplete,
         archiveLoadFailed = false
-    ).let { it.copy(chosenScanFolder = it.selectedFolder) }
+    ).let { it.copy(chosenScanFolder = it.scanFolder) }
 
     private fun ArchiveUiState.withLoadFailure(error: Exception) = copy(
         archiveLoadFailed = true,

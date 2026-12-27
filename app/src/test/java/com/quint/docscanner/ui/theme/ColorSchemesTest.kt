@@ -52,7 +52,7 @@ class ColorSchemesTest {
         for (color in FolderColor.entries) {
             val accent = folderAccentColor(color, dark)
             val edge = folderEdgeColor(color, dark)
-            // The chips, the cards, and those of either that are highlighted.
+            // The chips, the cards, and a selected chip.
             for (alpha in listOf(0.10f, 0.14f, 0.28f)) {
                 val tinted = accent.copy(alpha = alpha).compositeOver(surface)
                 assertContrast(SYMBOL, "$color symbol at $alpha", edge, tinted)

@@ -68,6 +68,25 @@ class ScanFolderWalkthroughTest {
         assertFolder("Insurance")
     }
 
+    /** The next scan goes there too, as long as the app is open. */
+    @Test
+    fun aFolderThatCannotBeRemembered_isNoErrorForTheSavedScan() {
+        app.openSampleArchive()
+        // DataStore writes to this file first.
+        File(app.compose.activity.filesDir, "datastore/archive_settings.preferences_pb.tmp").mkdirs()
+        app.finishScan()
+        choose("Medical")
+        save("Letter")
+        assertTrue(app.archive.file("Medical/Letter.pdf").exists())
+
+        app.finishScan()
+        assertFolder("Medical")
+        app.compose.onNodeWithText("Cancel").performClick()
+        app.restartApp()
+        app.finishScan()
+        assertFolder("Insurance")
+    }
+
     @Test
     fun anotherFolder_changesTheNumberOfTheNameUntilItIsTyped() {
         app.openSampleArchive()

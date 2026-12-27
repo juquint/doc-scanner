@@ -303,8 +303,11 @@ class AcceptanceRule : TestRule {
         }
     }
 
-    /** Chooses the location of the archive in the settings, by default the one it has, and closes them. */
-    fun chooseOtherLocation(uri: Uri = archive.uri) {
+    /** Chooses the location again that the archive has, which loads it anew. */
+    fun chooseSameLocation() = chooseLocation(archive.uri)
+
+    /** Chooses the location of the archive in the settings and closes them. */
+    fun chooseLocation(uri: Uri) {
         compose.onNodeWithContentDescription(text(R.string.settings)).performClick()
         pickDirectory(R.string.archive, uri)
         compose.onNodeWithContentDescription(text(R.string.back)).performClick()
@@ -336,7 +339,7 @@ class AcceptanceRule : TestRule {
     /** Like [reloadArchive], but the storage provider keeps the disturbances set in [archive]. */
     fun reloadDisturbedArchive() {
         archive.makeSlow()
-        chooseOtherLocation()
+        chooseSameLocation()
         waitForSlowListing()
         archive.endSlowListing()
         waitUntilLoaded()

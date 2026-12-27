@@ -10,7 +10,6 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -313,7 +311,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startScan() {
-        if (archiveViewModel.uiState.selectedFolder == null) {
+        if (archiveViewModel.uiState.scanFolder == null) {
             archiveViewModel.showMessage(UiText(R.string.scan_needs_folder))
             return
         }
@@ -406,6 +404,7 @@ fun ArchiveScreen(
     // Opened through the notice. The settings open the page themselves, because it leads back to them.
     var whatsNewOpen by rememberSaveable { mutableStateOf(false) }
     val busy = state.isLoading || isScannerOpening
+    val showsScanButton = destination == ArchiveDestination.DOCUMENTS && state.scanFolder != null
     val snackbarHostState = remember { SnackbarHostState() }
     val resources = LocalResources.current
 
@@ -488,7 +487,7 @@ fun ArchiveScreen(
                 }
             },
             floatingActionButton = {
-                if (destination == ArchiveDestination.DOCUMENTS && state.selectedFolder != null) {
+                if (showsScanButton) {
                     ExtendedFloatingActionButton(
                         onClick = onScan,
                         expanded = !busy,
@@ -518,8 +517,8 @@ fun ArchiveScreen(
                 if (state.archiveLoadFailed) {
                     ArchiveReconnectContent(
                         onChooseRoot = onChooseRoot,
-                        // The button for the next scan is in front of the page.
-                        bottomSpace = if (state.selectedFolder != null) 88.dp else 0.dp
+                        // The button is in front of the page.
+                        bottomSpace = if (showsScanButton) 88.dp else 0.dp
                     )
                 } else when (destination) {
                     // An open filter and what is chosen in it belong to one archive.
@@ -1337,7 +1336,7 @@ private fun DocumentNameDialog(
                 ) {
                     if (isNamingScan) {
                         ScanFolderField(
-                            folder = state.selectedFolder,
+                            folder = state.scanFolder,
                             folders = state.folders,
                             onChoose = onChooseScanFolder,
                             onNewFolder = onNewFolder,

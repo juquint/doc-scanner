@@ -3,8 +3,6 @@ package com.quint.docscanner.acceptance
 import android.graphics.Color as AndroidColor
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -36,9 +34,6 @@ import com.quint.docscanner.R
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.FolderColor
-import com.quint.docscanner.ui.theme.PaperDark
-import com.quint.docscanner.ui.theme.PaperLight
-import com.quint.docscanner.ui.theme.folderAccentColor
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -175,7 +170,7 @@ class DocumentListWalkthroughTest {
     fun reloadingTheArchive_keepsTheSheetAndTheChips() {
         app.openSampleArchive()
         app.archive.makeSlow()
-        app.chooseOtherLocation()
+        app.chooseSameLocation()
         app.waitForSlowListing()
         chooseWithoutSender()
 
@@ -191,7 +186,7 @@ class DocumentListWalkthroughTest {
     fun anArchiveThatCannotBeRead_closesTheSheet() {
         app.openSampleArchive()
         app.archive.makeSlow()
-        app.chooseOtherLocation()
+        app.chooseSameLocation()
         app.waitForSlowListing()
         app.openFilterSheet()
 
@@ -260,12 +255,11 @@ class DocumentListWalkthroughTest {
         }
         app.reloadArchive()
         app.screenshot("list-symbols-$screenshots")
-        val card = if (dark) PaperDark.surfaceContainerLow else PaperLight.surfaceContainerLow
         FolderColor.entries.forEach { color ->
             val name = "In ${color.name.lowercase()}"
             app.compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(name))
-            val expected = folderAccentColor(color, dark).copy(alpha = 0.28f).compositeOver(card)
-            assertSameColor(name, expected.toArgb(), tileColor(name))
+            val (inLight, inDark) = TILE_COLORS.getValue(color)
+            assertSameColor(name, (if (dark) inDark else inLight).toInt(), tileColor(name))
         }
     }
 
@@ -320,5 +314,19 @@ class DocumentListWalkthroughTest {
 
     private fun click(@StringRes name: Int) {
         app.compose.onNode(hasText(app.text(name)) and hasClickAction()).performClick()
+    }
+
+    private companion object {
+        /** In light and dark: 28 % of the folder's colour on a card in "Paper and ink". */
+        val TILE_COLORS = mapOf(
+            FolderColor.BLUE to (0xFFB5C7D7 to 0xFF3E4D56),
+            FolderColor.TEAL to (0xFFAFCCC0 to 0xFF3A4D47),
+            FolderColor.GREEN to (0xFFBCCDB0 to 0xFF44503F),
+            FolderColor.YELLOW to (0xFFF4D9AC to 0xFF5D5335),
+            FolderColor.ORANGE to (0xFFF1C9A2 to 0xFF5D4D34),
+            FolderColor.RED to (0xFFE6B6AD to 0xFF583F3C),
+            FolderColor.PURPLE to (0xFFD1B3CF to 0xFF4F3D4D),
+            FolderColor.PINK to (0xFFE5B1BB to 0xFF5A3C42)
+        )
     }
 }

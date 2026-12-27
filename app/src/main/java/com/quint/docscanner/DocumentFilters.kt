@@ -115,14 +115,14 @@ fun FilterSheet(
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).semantics { heading() }
             )
-            val none = stringResource(R.string.filter_all)
+            val all = stringResource(R.string.filter_all)
             DocumentFilterField.entries.forEach { field ->
                 val value = when (field) {
                     DocumentFilterField.DATE -> filter.dateFilter?.displayLabel()
                     DocumentFilterField.KIND -> filter.kinds.valuesText(kinds, R.string.without_kind)
                     DocumentFilterField.SENDER -> filter.senders.valuesText(senders, R.string.without_sender)
                 }
-                SettingsRow(stringResource(field.label), value ?: none, onClick = { onOpenFilter(field) })
+                SettingsRow(stringResource(field.label), value ?: all, onClick = { onOpenFilter(field) })
             }
             SortOrderRow(filter.sortOrder, onSortOrderChange)
         }

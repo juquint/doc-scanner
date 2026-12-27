@@ -99,7 +99,7 @@ class ArchiveViewModelTest {
 
         assertSame(rootUri, viewModel.uiState.rootUri)
         assertEquals("My archive", viewModel.uiState.rootName)
-        assertEquals(insurance, viewModel.uiState.selectedFolder)
+        assertEquals(insurance, viewModel.uiState.scanFolder)
         assertEquals(listOf(document), viewModel.uiState.documents)
         assertFalse(viewModel.uiState.isLoading)
     }
@@ -137,7 +137,7 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
 
             assertFalse(viewModel.uiState.isLoading)
-            assertEquals(insurance, viewModel.uiState.selectedFolder)
+            assertEquals(insurance, viewModel.uiState.scanFolder)
             assertSame(scanUri, viewModel.uiState.pendingScanUri)
             assertEquals("Rechnung", viewModel.uiState.recognizedDocument.kind)
         }
@@ -276,16 +276,16 @@ class ArchiveViewModelTest {
             viewModel.updateFolderFilter("Taxes")
             scanAndSave(viewModel)
             viewModel.updateFolderFilter(null)
-            assertEquals(taxes, viewModel.uiState.selectedFolder)
+            assertEquals(taxes, viewModel.uiState.scanFolder)
 
             val restarted = viewModel()
             advanceUntilIdle()
-            assertEquals(taxes, restarted.uiState.selectedFolder)
+            assertEquals(taxes, restarted.uiState.scanFolder)
 
             repository.folders = listOf(insurance)
             restarted.reloadQuietly()
             advanceUntilIdle()
-            assertEquals(insurance, restarted.uiState.selectedFolder)
+            assertEquals(insurance, restarted.uiState.scanFolder)
         }
 
     @Test
@@ -298,11 +298,11 @@ class ArchiveViewModelTest {
 
         viewModel.selectArchiveRoot(other)
         advanceUntilIdle()
-        assertEquals(insurance, viewModel.uiState.selectedFolder)
+        assertEquals(insurance, viewModel.uiState.scanFolder)
 
         viewModel.selectArchiveRoot(rootUri)
         advanceUntilIdle()
-        assertEquals(taxes, viewModel.uiState.selectedFolder)
+        assertEquals(taxes, viewModel.uiState.scanFolder)
     }
 
     @Test
@@ -322,7 +322,7 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
 
             assertEquals("Taxes", repository.lastSavedFolder)
-            assertEquals(insurance, viewModel.uiState.selectedFolder)
+            assertEquals(insurance, viewModel.uiState.scanFolder)
         }
 
     @Test
@@ -337,16 +337,16 @@ class ArchiveViewModelTest {
             repository.folders = listOf(accounts, insurance, taxes)
             viewModel.reloadQuietly()
             advanceUntilIdle()
-            assertEquals(insurance, viewModel.uiState.selectedFolder)
+            assertEquals(insurance, viewModel.uiState.scanFolder)
 
             viewModel.chooseScanFolder(taxes)
             viewModel.reloadQuietly()
             advanceUntilIdle()
-            assertEquals(taxes, viewModel.uiState.selectedFolder)
+            assertEquals(taxes, viewModel.uiState.scanFolder)
 
             viewModel.cancelPendingScan()
             viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
-            assertEquals(accounts, viewModel.uiState.selectedFolder)
+            assertEquals(accounts, viewModel.uiState.scanFolder)
         }
 
     @Test
@@ -359,7 +359,7 @@ class ArchiveViewModelTest {
         viewModel.reloadQuietly()
         advanceUntilIdle()
 
-        assertEquals("Taxes", viewModel.uiState.selectedFolder?.name)
+        assertEquals("Taxes", viewModel.uiState.scanFolder?.name)
         assertEquals(listOf(insurance), viewModel.uiState.folders)
     }
 
@@ -374,7 +374,7 @@ class ArchiveViewModelTest {
             viewModel.selectArchiveRoot(mock(Uri::class.java))
             advanceUntilIdle()
 
-            assertEquals("Medical", viewModel.uiState.selectedFolder?.name)
+            assertEquals("Medical", viewModel.uiState.scanFolder?.name)
         }
 
     @Test
@@ -403,13 +403,13 @@ class ArchiveViewModelTest {
             viewModel.savePendingScan("Letter", DocumentDetails(), suggestionSeen = true)
             advanceUntilIdle()
             viewModel.chooseScanFolder(taxes)
-            assertEquals(insurance, viewModel.uiState.selectedFolder)
+            assertEquals(insurance, viewModel.uiState.scanFolder)
             saving.complete(Unit)
             advanceUntilIdle()
             assertTrue(viewModel.uiState.message != null)
 
             viewModel.chooseScanFolder(taxes)
-            assertEquals(taxes, viewModel.uiState.selectedFolder)
+            assertEquals(taxes, viewModel.uiState.scanFolder)
             assertNull(viewModel.uiState.message)
         }
 
@@ -424,12 +424,12 @@ class ArchiveViewModelTest {
             viewModel.createFolder("Travel", FolderColor.PINK)
             advanceUntilIdle()
             assertNull(viewModel.uiState.newFolder)
-            assertEquals(ArchiveFolder("Travel", FolderColor.PINK), viewModel.uiState.selectedFolder)
+            assertEquals(ArchiveFolder("Travel", FolderColor.PINK), viewModel.uiState.scanFolder)
             assertEquals(listOf("Insurance", "Travel"), viewModel.uiState.folders.map { it.name })
 
             listed.complete(Unit)
             advanceUntilIdle()
-            assertEquals("Travel", viewModel.uiState.selectedFolder?.name)
+            assertEquals("Travel", viewModel.uiState.scanFolder?.name)
             assertNull(viewModel.uiState.message)
         }
 
@@ -464,7 +464,7 @@ class ArchiveViewModelTest {
             viewModel.createFolder("Taxes")
             advanceUntilIdle()
 
-            assertEquals(taxes, viewModel.uiState.selectedFolder)
+            assertEquals(taxes, viewModel.uiState.scanFolder)
             assertTrue(viewModel.uiState.folders.contains(taxes))
             assertEquals("Folder 'Taxes' ready", viewModel.shownMessage())
         }
@@ -528,7 +528,7 @@ class ArchiveViewModelTest {
         assertEquals("Folder name cannot contain / or \\", viewModel.newFolderError())
         assertEquals("Car/House", viewModel.uiState.newFolder?.name)
         assertEquals(FolderColor.PINK, viewModel.uiState.newFolder?.color)
-        assertEquals(insurance, viewModel.uiState.selectedFolder)
+        assertEquals(insurance, viewModel.uiState.scanFolder)
         assertNull(viewModel.uiState.message)
         assertFalse(viewModel.uiState.isLoading)
     }
@@ -545,7 +545,7 @@ class ArchiveViewModelTest {
 
             assertEquals("There is already a folder 'Taxes'", viewModel.newFolderError())
             assertTrue(viewModel.uiState.folders.contains(taxes))
-            assertEquals(insurance, viewModel.uiState.selectedFolder)
+            assertEquals(insurance, viewModel.uiState.scanFolder)
         }
 
     @Test
@@ -608,7 +608,7 @@ class ArchiveViewModelTest {
     @Test
     fun `renaming document forwards target refreshes list and closes dialog`() =
         runTest(mainDispatcherRule.dispatcher) {
-            val document = ArchiveDocument("Old.pdf", documentUri, 1L)
+            val document = ArchiveDocument("Old.pdf", documentUri, 1L, insurance.name)
             repository.folders = listOf(insurance)
             repository.documents[insurance.name] = listOf(document)
             repository.root.value = rootUri
@@ -629,7 +629,7 @@ class ArchiveViewModelTest {
     @Test
     fun `failed rename with blank exception message keeps dialog and reports exception type`() =
         runTest(mainDispatcherRule.dispatcher) {
-            val document = ArchiveDocument("Old.pdf", documentUri, 1L)
+            val document = ArchiveDocument("Old.pdf", documentUri, 1L, insurance.name)
             repository.folders = listOf(insurance)
             repository.documents[insurance.name] = listOf(document)
             repository.renameFailure = IOException()
@@ -849,7 +849,7 @@ class ArchiveViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf("Insurance"), viewModel.uiState.folders.map { it.name })
-        assertEquals("Medical", viewModel.uiState.selectedFolder?.name)
+        assertEquals("Medical", viewModel.uiState.scanFolder?.name)
         assertEquals("Medical", viewModel.uiState.searchFilter.folderName)
     }
 
@@ -985,7 +985,7 @@ class ArchiveViewModelTest {
 
             assertTrue(repository.folders.any { it.name == "Phone" })
             assertTrue(viewModel.uiState.archiveLoadFailed)
-            assertNull(viewModel.uiState.selectedFolder)
+            assertNull(viewModel.uiState.scanFolder)
         }
 
     @Test
@@ -1022,7 +1022,7 @@ class ArchiveViewModelTest {
             viewModel.selectArchiveRoot(mock(Uri::class.java))
             advanceUntilIdle()
 
-            assertEquals("Medical", viewModel.uiState.selectedFolder?.name)
+            assertEquals("Medical", viewModel.uiState.scanFolder?.name)
             assertNull(viewModel.uiState.searchFilter.folderName)
         }
 
@@ -1393,7 +1393,7 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
 
             assertFalse(viewModel.uiState.isLoading)
-            assertEquals(taxes, viewModel.uiState.selectedFolder)
+            assertEquals(taxes, viewModel.uiState.scanFolder)
             assertEquals(
                 DocumentSearchFilter("policy", "Taxes", dateFilter, DocumentSortOrder.NAME_ASCENDING),
                 viewModel.uiState.searchFilter
@@ -1414,7 +1414,7 @@ class ArchiveViewModelTest {
             documentsRead.complete(Unit)
             advanceUntilIdle()
 
-            assertEquals(taxes, viewModel.uiState.selectedFolder)
+            assertEquals(taxes, viewModel.uiState.scanFolder)
             assertEquals("Taxes", viewModel.uiState.searchFilter.folderName)
         }
 
@@ -1423,20 +1423,18 @@ class ArchiveViewModelTest {
         runTest(mainDispatcherRule.dispatcher) {
             repository.folders = listOf(insurance, taxes)
             val viewModel = viewModelWithDocument()
-            viewModel.selectFolder(taxes)
             val documentsRead = CompletableDeferred<Unit>()
             repository.beforeListingDocuments = { documentsRead.await() }
             viewModel.updateFolderColor(insurance, FolderColor.RED)
             advanceUntilIdle()
 
             viewModel.createFolder("Phone")
-            // Also when it is the one that was selected before.
             viewModel.selectFolder(taxes)
             documentsRead.complete(Unit)
             advanceUntilIdle()
 
             assertTrue(viewModel.uiState.folders.any { it.name == "Phone" })
-            assertEquals(taxes, viewModel.uiState.selectedFolder)
+            assertEquals(taxes, viewModel.uiState.scanFolder)
         }
 
     @Test
@@ -1453,7 +1451,7 @@ class ArchiveViewModelTest {
         documentsRead.complete(Unit)
         advanceUntilIdle()
 
-        assertEquals(insurance, viewModel.uiState.selectedFolder)
+        assertEquals(insurance, viewModel.uiState.scanFolder)
         assertNull(viewModel.uiState.searchFilter.folderName)
     }
 
@@ -1524,7 +1522,7 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
 
             assertEquals(FolderColor.PURPLE, viewModel.uiState.folders.single().color)
-            assertEquals(FolderColor.PURPLE, viewModel.uiState.selectedFolder?.color)
+            assertEquals(FolderColor.PURPLE, viewModel.uiState.scanFolder?.color)
             assertEquals("Folder color updated", viewModel.shownMessage())
         }
 

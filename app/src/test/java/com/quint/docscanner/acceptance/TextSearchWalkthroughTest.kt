@@ -246,7 +246,7 @@ class TextSearchWalkthroughTest {
         app.backupLocation.file("Letters").mkdir()
         app.backupLocation.file("Letters/Letter.pdf").writeBytes(samplePdf("Other letter"))
 
-        app.chooseOtherLocation(app.backupLocation.uri)
+        app.chooseLocation(app.backupLocation.uri)
         waitUntil { app.documentNames() == listOf("Letter.pdf") }
         app.waitForText(app.text(R.string.no_matches))
         letReadingStart()
@@ -379,7 +379,7 @@ class TextSearchWalkthroughTest {
 
         app.backupLocation.file("Letters").mkdir()
         app.backupLocation.file("Letters/Letter.pdf").writeBytes(samplePdf("Other letter"))
-        app.chooseOtherLocation(app.backupLocation.uri)
+        app.chooseLocation(app.backupLocation.uri)
         waitUntil { app.documentNames() == listOf("Letter.pdf") }
         openSettings()
         showProgress("0 of 1 document read")

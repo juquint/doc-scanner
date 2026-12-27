@@ -5,6 +5,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -71,7 +73,7 @@ class FirstStartWalkthroughTest {
         app.waitForText("Insurance")
         // The folder of the next scan is known, so the button for it covers a part of the page.
         app.archive.makeUnlistable()
-        app.chooseOtherLocation()
+        app.chooseSameLocation()
         app.waitForText(app.text(R.string.reconnect_title))
         // Until the message in front of the page is gone.
         app.compose.mainClock.advanceTimeBy(15_000)
@@ -84,6 +86,23 @@ class FirstStartWalkthroughTest {
             app.compose.onNodeWithText(app.text(R.string.reconnect_choose)).getUnclippedBoundsInRoot().bottom <
                 scan.getUnclippedBoundsInRoot().top
         )
+    }
+
+    /** The button for scanning is only on the page with the documents. */
+    @Test
+    fun thePageForReconnecting_isCentredOnTheFolderPage() {
+        app.openSampleArchive()
+        app.archive.makeUnlistable()
+        app.chooseSameLocation()
+        app.waitForText(app.text(R.string.reconnect_title))
+        fun top() = app.compose.onNodeWithText(app.text(R.string.reconnect_title)).getUnclippedBoundsInRoot().top
+        val withButton = top()
+
+        app.compose.onNode(hasText(app.text(R.string.folders)) and hasClickAction()).performClick()
+
+        app.compose.onNodeWithContentDescription(app.text(R.string.scan)).assertDoesNotExist()
+        assertEquals(44f, (top() - withButton).value, 1f)
+        app.screenshot("reconnect-folders")
     }
 
     @Test
@@ -150,7 +169,7 @@ class FirstStartWalkthroughTest {
         app.compose.onNodeWithText("Create first folder").assertIsDisplayed()
 
         app.archive.makeUnlistable()
-        app.chooseOtherLocation()
+        app.chooseSameLocation()
         app.waitForText("Reconnect your archive")
         app.compose.onNodeWithText("Create first folder").assertDoesNotExist()
     }
