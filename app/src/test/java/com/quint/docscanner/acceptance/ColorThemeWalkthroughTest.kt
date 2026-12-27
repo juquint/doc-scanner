@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.quint.docscanner.ColorTheme
 import com.quint.docscanner.R
@@ -29,6 +30,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.fakes.RoboSplashScreen
 
 /** The colour themes and the rows of the settings. */
 @RunWith(AndroidJUnit4::class)
@@ -74,6 +76,23 @@ class ColorThemeWalkthroughTest {
     fun theStartWindow_hasTheBackgroundOfTheTheme_inDark() {
         assertStartWindows(paper = 0xFF14130F, plum = 0xFF151114, phone = dynamicDarkColorScheme(app.compose.activity).background)
     }
+
+    @Test
+    fun onANewPhone_theTransferredThemeIsHandedToAndroid() {
+        clickIcon(R.string.settings)
+        app.chooseSetting(R.string.color_theme, "Plum")
+        // The transfer brings the app's data, but not what Android stored about the app.
+        app.compose.activityRule.scenario.recreate()
+        assertEquals(ColorTheme.PLUM.windowTheme, themeKnownToAndroid().splashScreenTheme)
+
+        // Android ignores it as long as it does not count the activity as running, which can last until onCreate is over.
+        app.compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        themeKnownToAndroid().setSplashScreenTheme(0)
+        app.compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        assertEquals(ColorTheme.PLUM.windowTheme, themeKnownToAndroid().splashScreenTheme)
+    }
+
+    private fun themeKnownToAndroid() = app.compose.activity.splashScreen as RoboSplashScreen
 
     @Test
     fun theArchiveLocation_isChangedInTheSettings() {

@@ -21,7 +21,10 @@ enum class ColorTheme(
         handToAndroid(activity)
     }
 
-    /** Android remembers the theme of the start window, which it shows before the app runs. */
+    /**
+     * Android remembers the theme of the start window, which it shows before the app runs. Not in onCreate:
+     * Android 17 accepts it there, but that is not confirmed for the versions before.
+     */
     fun handToAndroid(activity: Activity) = activity.splashScreen.setSplashScreenTheme(windowTheme)
 
     companion object {

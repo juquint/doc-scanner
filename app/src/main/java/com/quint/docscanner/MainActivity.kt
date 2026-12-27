@@ -214,9 +214,8 @@ class MainActivity : ComponentActivity() {
             BackupViewModel.Factory(ArchiveBackup(applicationContext), archiveViewModel::showMessage, archiveViewModel::reloadQuietly)
         )[BackupViewModel::class.java]
         appearance = Appearance.current(this)
-        // On a new phone the choices have been transferred, but Android does not know them yet.
+        // On a new phone the choice has been transferred, but Android does not know it yet.
         appearance.handToAndroid(this)
-        colorTheme.handToAndroid(this)
         installedVersion = InstalledVersion(applicationContext)
         enableEdgeToEdge()
         val backupActions = BackupActions(
@@ -299,6 +298,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // Like the appearance. Android ignores it as long as it does not count the activity as running.
+        colorTheme.handToAndroid(this)
         backupViewModel.appOpened()
         archiveViewModel.appOpened()
     }
