@@ -139,7 +139,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete "$TAG" --yes 2>/dev/null || true
+          # Failed runs can have left drafts of this version. A published release is never deleted.
+          DRAFTS=$(gh api "repos/{owner}/{repo}/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id")
+          for ID in $DRAFTS; do
+            gh api --silent --method DELETE "repos/{owner}/{repo}/releases/$ID"
+          done
           gh release create "$TAG" "$APK" "$MAPPING" --draft --title "DocScanner $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
       - name: Commit changelog and tag
         if: ${{ !inputs.trial }}
@@ -167,7 +171,7 @@ jobs:
                 exit 0
               fi
             done
-            echo "::error::The push of $TAG failed. See \"Releasing\" in README.md."
+            echo "::error::Could not confirm that $TAG was pushed. Start the workflow again. If the push did arrive, it stops and names the draft to publish."
             exit 1
           }
       - name: Publish release

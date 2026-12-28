@@ -26,6 +26,9 @@ class RequirePublishedTest(CiRepositoryTest):
         with self.assertRaisesRegex(SystemExit, "v1.1.0 .*still a draft.*Publish"):
             require_published(lambda: [release("v1.1.0", True), release("v1.0.0", False)])
 
+    def test_ignores_a_draft_left_over_beside_the_published_release(self):
+        require_published(lambda: [release("v1.1.0", True), release("v1.1.0", False)])
+
     def test_stops_when_github_does_not_answer(self):
         def fail():
             raise subprocess.CalledProcessError(1, "gh")
