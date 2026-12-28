@@ -26,6 +26,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 - Im Querformat und mit sehr großer Schrift erreichst du im Datumsfilter jetzt alle Monate und beide Daten eines eigenen Zeitraums. Auch im Kalender, in dem du ein Datum auswählst, sind im Querformat alle Tage erreichbar
 - Lässt sich ein Dokument nicht löschen, zum Beispiel weil es am PC geöffnet ist oder die Verbindung abbricht, sagt die App das jetzt. Datum, Art und Absender bleiben erhalten
 - Scheitert das Umbenennen eines Dokuments, das am PC geöffnet ist, bleibt keine Kopie mehr unbemerkt im Ordner
+- Tippst du bei Art oder Absender etwas ein, beginnt die Auswahl darunter jetzt immer beim ersten Treffer, auch wenn du vorher darin gescrollt hast
 
 ## 1.8.0 - 2026-12-27
 

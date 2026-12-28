@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -1524,6 +1525,8 @@ private fun DetailField(
     var open by remember { mutableStateOf(false) }
     // A field that is already filled still shows every entry when it is opened.
     var narrowed by remember { mutableStateOf(false) }
+    // Typing replaces it, so that the matches start at the first one.
+    var scrollState by remember { mutableStateOf(ScrollState(0)) }
     val entries = remember(selection, value, narrowed) {
         if (narrowed) selection.narrowedTo(value) else selection.entries
     }
@@ -1543,6 +1546,7 @@ private fun DetailField(
                 onValueChange(it)
                 open = true
                 narrowed = true
+                scrollState = ScrollState(0)
             },
             label = { Text(stringResource(label)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = isOpen) },
@@ -1554,7 +1558,7 @@ private fun DetailField(
                 .onFocusChanged { if (!it.isFocused) open = false }
                 .fillMaxWidth()
         )
-        ExposedDropdownMenu(expanded = isOpen, onDismissRequest = { open = false }) {
+        ExposedDropdownMenu(expanded = isOpen, onDismissRequest = { open = false }, scrollState = scrollState) {
             entries.forEach { entry ->
                 DropdownMenuItem(
                     text = { Text(entry) },
