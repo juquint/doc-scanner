@@ -130,10 +130,7 @@ class BackupWalkthroughTest {
         assertTrue(runs(WorkManagerBackupScheduler.CLEANUP_NAME).isEmpty())
         app.compose.onNodeWithContentDescription(app.text(R.string.back)).performClick()
 
-        app.compose.onNodeWithContentDescription(app.text(R.string.document_options, "Car policy.pdf")).performClick()
-        app.compose.onNodeWithText(app.text(R.string.delete)).performClick()
-        app.waitForText(app.text(R.string.delete_title))
-        app.compose.onNode(hasText(app.text(R.string.delete)) and hasAnyAncestor(isDialog())).performClick()
+        app.deleteDocument("Car policy")
         app.waitForText(app.text(R.string.document_deleted))
         connect()
 

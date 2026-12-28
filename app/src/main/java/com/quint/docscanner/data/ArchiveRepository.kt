@@ -297,8 +297,6 @@ class ArchiveRepository(
             return@withContext changeCase(archiveFolder, before.entries, rename)
         }
 
-        val original = DocumentFile.fromSingleUri(appContext, document.uri)
-            ?: throw ArchiveException(R.string.cause_document_gone)
         val renamedUri = renameNatively(document.uri, fileName) ?: run {
             // If rename actually succeeded despite reporting failure, the refreshed folder reveals it.
             val listing = runCatching { listFolder(archiveFolder) }.getOrNull()
@@ -307,7 +305,7 @@ class ArchiveRepository(
                 ?.takeIf { listing.isComplete || it.name == fileName }
             if (renamed == null && listing?.isComplete != true) {
                 unconfirmedRenames += rename
-                throw DocumentChangedException(UiText(R.string.cause_rename_unconfirmed))
+                throw ChangeUnconfirmedException(UiText(R.string.cause_rename_unconfirmed))
             }
             if (renamed == null && listing.entries.none { it.uri == document.uri }) {
                 throw DocumentChangedException(UiText(R.string.cause_document_moved))
@@ -316,7 +314,7 @@ class ArchiveRepository(
         }
         // Some document providers allow create/read/delete but do not implement native rename.
         val renamedTarget = renamedUri?.let { DocumentFile.fromSingleUri(appContext, it) }
-            ?: copyDocumentAndDeleteOriginal(archiveFolder.uri, document.uri, original, fileName)
+            ?: copyDocumentAndDeleteOriginal(archiveFolder, rename)
 
         val renamedName = renamedTarget.name ?: fileName
         updateMetadataAfterRename(
@@ -330,12 +328,16 @@ class ArchiveRepository(
         folder: ArchiveFolder,
         document: ArchiveDocument
     ) = withContext(Dispatchers.IO) {
-        val target = listFolder(resolveFolder(rootUri, folder)).entries
-            .firstOrNull { it.uri == document.uri }
-            ?.let { DocumentFile.fromSingleUri(appContext, it.uri) }
-            ?: throw ArchiveException(R.string.cause_document_gone)
-        if (!target.delete()) throw ArchiveException(R.string.cause_document_not_deleted)
-        metadataDao.deleteByUri(rootUri.toString(), document.uri.toString())
+        val archiveFolder = resolveFolder(rootUri, folder)
+        if (listFolder(archiveFolder).entries.none { it.uri == document.uri }) {
+            throw ArchiveException(R.string.cause_document_gone)
+        }
+        when (deleteFile(archiveFolder, document.uri)) {
+            Deletion.DONE -> metadataDao.deleteByUri(rootUri.toString(), document.uri.toString())
+            Deletion.FAILED -> throw ArchiveException(R.string.cause_document_not_deleted)
+            // The details stay. If the document is gone, the next complete load deletes them.
+            Deletion.UNCONFIRMED -> throw ChangeUnconfirmedException(UiText(R.string.cause_deletion_unconfirmed))
+        }
     }
 
     override suspend fun updateDocumentDetails(
@@ -464,11 +466,34 @@ class ArchiveRepository(
         if (!hasNewDetails) metadataDao.updateReplacing(existing.copy(documentUri = renamedUri.toString()))
     }
 
-    /** Null if the storage provider cannot create it. */
+    /** Null if the storage provider reports no success. The file can be there all the same. */
     private fun createPdf(folderUri: Uri, fileName: String): DocumentFile? =
         runCatching { DocumentsContract.createDocument(contentResolver, folderUri, PDF_MIME_TYPE, fileName) }
             .getOrNull()
             ?.let { DocumentFile.fromSingleUri(appContext, it) }
+
+    /**
+     * The answer of the storage provider is not trusted: CIFS Documents Provider reports success even if
+     * the file is still there, and the answer to a deletion that has worked can get lost.
+     */
+    private suspend fun deleteFile(folder: ListedEntry, file: Uri): Deletion {
+        try {
+            DocumentsContract.deleteDocument(contentResolver, file)
+        } catch (error: Exception) {
+            Log.w(TAG, "Deleting a file was reported as failed: ${error.javaClass.simpleName}")
+        }
+        val entries = listAllOrNull(folder) ?: return Deletion.UNCONFIRMED
+        return if (entries.none { it.uri == file }) Deletion.DONE else Deletion.FAILED
+    }
+
+    /** Null if the folder cannot be read completely right now. */
+    private suspend fun listAllOrNull(folder: ListedEntry): List<ListedEntry>? = try {
+        contentResolver.listAllEntriesIn(folder.uri)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        null
+    }
 
     /** The URI the document has then, or null if the storage provider reports no success. */
     private fun renameNatively(documentUri: Uri, fileName: String): Uri? =
@@ -534,7 +559,7 @@ class ArchiveRepository(
                 reportedUri = uri,
                 copiedDetails = copyMetadata(requested.archiveUri, from = confirmed.uri, to = uri)
             )
-            throw DocumentChangedException(UiText(R.string.cause_rename_unconfirmed))
+            throw ChangeUnconfirmedException(UiText(R.string.cause_rename_unconfirmed))
         }
         return when {
             confirmed.name == fileName -> fileName
@@ -544,8 +569,8 @@ class ArchiveRepository(
     }
 
     /**
-     * For a document that is probably at [to] now. Unlike the noted rename, the copy is still there
-     * after the app was closed. The next complete load deletes the row that turns out to be wrong.
+     * For a document that is probably at [to] now, or a copy of it. Unlike the noted rename, this is still
+     * there after the app was closed. The next complete load deletes the row of a file that is not there.
      */
     private suspend fun copyMetadata(archiveUri: String, from: Uri, to: Uri): DocumentDetails? {
         val existing = metadataDao.findByUri(archiveUri, from.toString()) ?: return null
@@ -553,35 +578,73 @@ class ArchiveRepository(
         return existing.details()
     }
 
-    private fun copyDocumentAndDeleteOriginal(
-        folderUri: Uri,
-        sourceUri: Uri,
-        source: DocumentFile,
-        fileName: String
-    ): DocumentFile {
-        val destination = createPdf(folderUri, fileName)
-            ?: throw ArchiveException(R.string.cause_rename_unsupported)
+    private suspend fun copyDocumentAndDeleteOriginal(folder: ListedEntry, rename: Rename): DocumentFile {
+        val copy = createPdf(folder.uri, rename.requestedName) ?: removeEmptyCopyAndFail(folder, rename)
+        // The storage provider may have adjusted it.
+        val copyName = copy.name ?: rename.requestedName
 
         try {
             // Never shown: the exception below replaces these two.
-            contentResolver.openInputStream(sourceUri).use { input ->
-                contentResolver.openOutputStream(destination.uri).use { output ->
+            contentResolver.openInputStream(rename.documentUri).use { input ->
+                contentResolver.openOutputStream(copy.uri).use { output ->
                     requireNotNull(input) { "Could not open the original PDF" }
                     requireNotNull(output) { "Could not open the renamed PDF" }
                     input.copyTo(output)
                 }
             }
         } catch (error: Exception) {
-            destination.delete()
-            throw ArchiveException(UiText(R.string.cause_rename_copy_failed), error)
+            val failure = ArchiveException(UiText(R.string.cause_rename_copy_failed), error)
+            removeCopyAndFail(folder, copy.uri, copyName, failure)
         }
 
-        if (!source.delete()) {
-            destination.delete()
-            throw ArchiveException(R.string.cause_rename_original_kept)
+        val deletion = deleteFile(folder, rename.documentUri)
+        if (deletion == Deletion.DONE) return copy
+        // One that is still listed but cannot be read any more may go once a program on a PC closes it.
+        if (deletion == Deletion.FAILED && canRead(rename.documentUri)) {
+            removeCopyAndFail(folder, copy.uri, copyName, ArchiveException(R.string.cause_rename_original_kept))
         }
+        // The copy may be all that is left, so it stays, and both have the details. A complete load deletes
+        // those of the original if that is gone.
+        unconfirmedRenames += rename.copy(
+            reportedUri = copy.uri,
+            copiedDetails = copyMetadata(rename.archiveUri, from = rename.documentUri, to = copy.uri)
+        )
+        throw ChangeUnconfirmedException(
+            UiText(R.string.cause_rename_original_unconfirmed, rename.nameBefore, copyName)
+        )
+    }
 
-        return destination
+    private fun canRead(file: Uri): Boolean =
+        runCatching { contentResolver.openInputStream(file).use { it != null && it.read() >= 0 } }.getOrDefault(false)
+
+    /** Fails with [failure], or with the [name] of the [copy] if that may still be there. */
+    private suspend fun removeCopyAndFail(
+        folder: ListedEntry,
+        copy: Uri,
+        name: String,
+        failure: ArchiveException
+    ): Nothing {
+        if (deleteFile(folder, copy) == Deletion.DONE) throw failure
+        failWithCopyLeft(name, failure)
+    }
+
+    /** The user learns about the copy, which matters more to them than the [failure] before. */
+    private fun failWithCopyLeft(name: String, failure: ArchiveException): Nothing {
+        val cause = failure.cause?.javaClass?.simpleName ?: "the storage provider refused it"
+        Log.w(TAG, "A copy may be left after a failed rename: $cause")
+        throw DocumentChangedException(UiText(R.string.cause_rename_copy_left, name))
+    }
+
+    /** The storage provider has reported that it could not create the copy, but only the answer may be lost. */
+    private suspend fun removeEmptyCopyAndFail(folder: ListedEntry, rename: Rename): Nothing {
+        val failure = ArchiveException(R.string.cause_rename_unsupported)
+        val name = rename.requestedName
+        val entries = listAllOrNull(folder)
+            ?: failWithCopyLeft(name, failure)
+        // The name was free just before.
+        val created = entries.find { it.name == name } ?: throw failure
+        if (created.size == 0L) removeCopyAndFail(folder, created.uri, name, failure)
+        failWithCopyLeft(name, failure)
     }
 
     private suspend fun metadataFor(
@@ -667,6 +730,16 @@ class ArchiveRepository(
     private fun DocumentMetadataEntity.details() =
         DocumentDetails(documentDateEpochDay?.let(LocalDate::ofEpochDay), kind, sender)
 
+    private enum class Deletion {
+        DONE,
+
+        /** The file is still listed. It may go once a program on a PC closes it. */
+        FAILED,
+
+        /** The folder cannot be read, so the file may be there or not. */
+        UNCONFIRMED
+    }
+
     private data class Rename(
         val archiveUri: String,
         val folderName: String,
@@ -677,7 +750,7 @@ class ArchiveRepository(
         /** The other documents that were in the folder before. */
         val otherUris: Set<Uri>,
         val startedAt: Long,
-        /** Where the storage provider says the document is now, if it has said so. */
+        /** Where the document is now according to the storage provider, or its copy, if there is one. */
         val reportedUri: Uri? = null,
         /** What was stored for [reportedUri] then. */
         val copiedDetails: DocumentDetails? = null

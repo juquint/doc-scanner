@@ -7,6 +7,7 @@ import com.quint.docscanner.data.ArchiveDataSource
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveException
 import com.quint.docscanner.data.ArchiveFolder
+import com.quint.docscanner.data.ChangeUnconfirmedException
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.FolderUnconfirmedException
@@ -784,6 +785,30 @@ class ArchiveViewModelTest {
                 "Could not delete document: provider refused",
                 viewModel.shownMessage()
             )
+        }
+
+    @Test
+    fun `an unconfirmed deletion loads the archive again and closes the confirmation`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            repository.deleteFailure = ChangeUnconfirmedException(UiText(R.string.cause_deletion_unconfirmed))
+            fun delete(message: String) {
+                viewModel.requestDelete(viewModel.uiState.documents.single())
+                viewModel.confirmDelete()
+                advanceUntilIdle()
+                assertNull(viewModel.uiState.documentPendingDeletion)
+                assertEquals(message, viewModel.shownMessage())
+            }
+
+            delete("Could not delete document: It is still there. It may be open on a computer")
+            assertFalse(viewModel.uiState.archiveLoadFailed)
+
+            repository.archiveUnreadable = true
+            delete(
+                "Could not delete document: The connection was lost, " +
+                    "so it is not certain whether the document was deleted"
+            )
+            assertTrue(viewModel.uiState.archiveLoadFailed)
         }
 
     @Test
