@@ -15,6 +15,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.quint.docscanner.R
 import com.quint.docscanner.acceptance.SamplePdfOpener.Companion.shown
+import com.quint.docscanner.data.ArchiveDatabase
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -33,6 +35,13 @@ class MoveWalkthroughTest {
     @Test
     fun aDocument_isMovedToTheChosenFolderWithItsDetails() {
         app.openSampleArchive()
+        val dao = ArchiveDatabase.getInstance(app.compose.activity).documentMetadataDao()
+        runBlocking {
+            dao.change(app.archive.uri.toString(), app.document("Car policy.pdf").uri.toString()) {
+                it.copy(kind = "Versicherungsschein", sender = "Musterversicherung")
+            }
+        }
+        app.reloadArchive()
         val before = app.document("Car policy.pdf")
         openDialog()
         confirmButton().assertIsNotEnabled()
@@ -50,6 +59,8 @@ class MoveWalkthroughTest {
         val after = app.document("Car policy.pdf")
         assertEquals(before.metadataId, after.metadataId)
         assertEquals(before.createdAt, after.createdAt)
+        assertEquals("Versicherungsschein", after.kind)
+        assertEquals("Musterversicherung", after.sender)
     }
 
     @Test
@@ -99,8 +110,19 @@ class MoveWalkthroughTest {
         app.openSampleArchive()
         app.archive.openOnPc(CAR_POLICY)
         move("Taxes")
-        app.waitForTextPart("storage did not move it")
+        app.waitForTextPart("storage provider did not move it")
         app.screenshot("move-refused")
+        app.compose.onNodeWithText("Cancel").performClick()
+        app.reloadArchive()
+        assertKept()
+    }
+
+    @Test
+    fun aStorageThatOnlyPretendsToMove_isReportedAndTheDocumentStays() {
+        app.openSampleArchive()
+        app.archive.storage.pretendsMoving = true
+        move("Taxes")
+        app.waitForTextPart("storage provider did not move it")
         app.compose.onNodeWithText("Cancel").performClick()
         app.reloadArchive()
         assertKept()
@@ -131,7 +153,7 @@ class MoveWalkthroughTest {
         app.archive.openOnPc(CAR_POLICY)
         app.archive.loseConnectionBrieflyOnceMoving()
         move("Taxes")
-        app.waitForTextPart("storage did not move it")
+        app.waitForTextPart("storage provider did not move it")
         assertKept()
     }
 
@@ -155,13 +177,39 @@ class MoveWalkthroughTest {
     }
 
     @Test
-    fun aConnectionLostAfterMoving_keepsTheDetailsAlsoWhenTheAppIsClosed() {
+    fun aMoveWithoutAnAnswerOrAListing_keepsTheDetailsAlsoWhenTheAppIsClosed() {
         app.openSampleArchive()
+        app.archive.storage.failsAfterMoving = true
         app.archive.makeUnlistableOnceMoving("Taxes")
         move("Taxes")
         app.waitForTextPart("not certain whether the document was moved")
         app.archive.makeReadable()
         app.restartApp()
+        assertMoved()
+    }
+
+    /** The archive could be read otherwise, and the details would be taken for those of a deleted document. */
+    @Test
+    fun aLoadThatCannotSettleTheMove_deletesNoDetails() {
+        app.openSampleArchive()
+        app.archive.storage.failsAfterMoving = true
+        app.archive.makeUnlistableOnceMoving("Insurance")
+        move("Taxes")
+        app.waitForTextPart("not certain whether the document was moved")
+        app.reloadDisturbedArchive()
+        app.reloadArchive()
+        assertMoved()
+    }
+
+    @Test
+    fun aMoveWithoutAnAnswer_isSettledAlsoWhenTheOldFolderIsGone() {
+        app.openSampleArchive()
+        app.archive.storage.failsAfterMoving = true
+        app.archive.makeUnlistableOnceMoving("Taxes")
+        move("Taxes")
+        app.waitForTextPart("not certain whether the document was moved")
+        app.archive.file("Insurance").deleteRecursively()
+        app.reloadArchive()
         assertMoved()
     }
 

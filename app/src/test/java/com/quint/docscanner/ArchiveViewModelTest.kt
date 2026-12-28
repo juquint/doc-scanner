@@ -745,6 +745,21 @@ class ArchiveViewModelTest {
         }
 
     @Test
+    fun `the second of two quick taps does not move the document again`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithDocument()
+        repository.folders += ArchiveFolder("Taxes")
+        viewModel.beginMove(viewModel.uiState.documents.single())
+        viewModel.chooseMoveTarget(ArchiveFolder("Taxes"))
+
+        viewModel.moveDocument()
+        viewModel.moveDocument()
+        advanceUntilIdle()
+
+        assertEquals(1, repository.moves)
+        assertEquals("Document moved to 'Taxes'", viewModel.shownMessage())
+    }
+
+    @Test
     fun `confirming deletion removes document refreshes list and closes dialog`() =
         runTest(mainDispatcherRule.dispatcher) {
             val document = ArchiveDocument("Old.pdf", documentUri, 1L, insurance.name)
@@ -902,7 +917,7 @@ class ArchiveViewModelTest {
                 assertEquals(name, "Could not open archive: The archive could not be read", viewModel.shownMessage())
                 assertTrue(name, viewModel.uiState.archiveLoadFailed)
                 assertNull(name, viewModel.uiState.documentBeingRenamed)
-                assertNull(name, viewModel.uiState.documentBeingMoved)
+                assertNull(name, viewModel.uiState.move)
                 assertNull(name, viewModel.uiState.documentBeingEdited)
                 assertNull(name, viewModel.uiState.documentPendingDeletion)
             }
@@ -2075,6 +2090,7 @@ class ArchiveViewModelTest {
         var fateOfScan = ScanFate.UNSAVED
         var lastRenamedDocument: ArchiveDocument? = null
         var lastDeletedDocument: ArchiveDocument? = null
+        var moves = 0
 
         override suspend fun selectArchiveRoot(uri: Uri) {
             root.value = uri
@@ -2176,7 +2192,10 @@ class ArchiveViewModelTest {
         ) {
             documents[folder.name] = documents[folder.name].orEmpty().filterNot { it.uri == document.uri }
             documents[target.name] = documents[target.name].orEmpty() + document.copy(folderName = target.name)
+            moves++
         }
+
+        override suspend fun settleMove(rootUri: Uri) = Unit
 
         override suspend fun deleteDocument(
             rootUri: Uri,

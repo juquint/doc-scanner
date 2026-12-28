@@ -80,9 +80,8 @@ data class ArchiveUiState(
     /** What is in the dialog for a new folder, or null if it is closed. */
     val newFolder: NewFolder? = null,
     val documentBeingRenamed: ArchiveDocument? = null,
-    val documentBeingMoved: ArchiveDocument? = null,
-    /** The folder the user has chosen for [documentBeingMoved], or null if none yet. */
-    val moveTarget: ArchiveFolder? = null,
+    /** What is in the dialog for moving a document, or null if it is closed. */
+    val move: DocumentMove? = null,
     val documentBeingEdited: ArchiveDocument? = null,
     val documentPendingDeletion: ArchiveDocument? = null,
     /** The document in the viewer, or null if that is closed. */
@@ -263,8 +262,8 @@ class ArchiveViewModel(
 
     /**
      * Held by each load, and by each change together with its reload. A load deletes the details of
-     * every document that was known when it began and that it has not listed, so nothing may be saved
-     * or renamed while it runs. A backup that restores documents does not hold it: those are new.
+     * every document that was known when it began and that it has not listed, so nothing may be saved,
+     * renamed or moved while it runs. A backup that restores documents does not hold it: those are new.
      */
     private val archiveAccess = Mutex()
 
@@ -402,19 +401,18 @@ class ArchiveViewModel(
                 }
                 // Before the reload, which can take long or fail.
                 if (rootUri == uiState.rootUri) {
-                    val isMoving = uiState.documentBeingMoved != null
                     uiState = uiState.copy(
                         newFolder = null,
-                        moveTarget = folder.takeIf { isMoving },
+                        move = uiState.move?.copy(target = folder),
                         folders = (uiState.folders.filterNot { it.name == folder.name } + folder)
                             .sortedBy { it.name.lowercase() },
                         // A scan that waits for the archive keeps the folder it was meant for, if any.
-                        chosenScanFolder = if (isMoving || uiState.isScanWaiting) uiState.chosenScanFolder else folder
+                        chosenScanFolder = if (uiState.move != null || uiState.isScanWaiting) uiState.chosenScanFolder else folder
                     )
                 }
                 finishAndReload(rootUri) {
                     // The dialog after a scan or for a move shows the folder itself, and a message there as an error.
-                    if (it.pendingScanUri != null || it.documentBeingMoved != null) it
+                    if (it.pendingScanUri != null || it.move != null) it
                     else it.copy(message = UiText(R.string.folder_ready, folder.name))
                 }
             }
@@ -475,8 +473,7 @@ class ArchiveViewModel(
             // What was chosen for an earlier scan does not count.
             chosenScanFolder = uiState.copy(chosenScanFolder = null).scanFolder,
             documentBeingRenamed = null,
-            documentBeingMoved = null,
-            moveTarget = null,
+            move = null,
             documentBeingEdited = null,
             scannedAt = scannedAt,
             suggestedDocumentName = null,
@@ -641,23 +638,25 @@ class ArchiveViewModel(
     }
 
     fun beginMove(document: ArchiveDocument) {
-        uiState = uiState.copy(documentBeingMoved = document, moveTarget = null, message = null)
+        uiState = uiState.copy(move = DocumentMove(document), message = null)
     }
 
     /** Has the document moved to [folder]. While it is being moved, that is settled already. */
     fun chooseMoveTarget(folder: ArchiveFolder) {
-        if (uiState.documentBeingMoved == null || uiState.isLoading) return
+        val move = uiState.move?.takeUnless { uiState.isLoading } ?: return
         // An error, such as a taken name, was about the folder before.
-        uiState = uiState.copy(moveTarget = folder, message = null)
+        uiState = uiState.copy(move = move.copy(target = folder), message = null)
     }
 
     fun moveDocument() {
         val rootUri = uiState.rootUri ?: return
-        val document = uiState.documentBeingMoved ?: return
-        val target = uiState.moveTarget ?: return
+        // The second of two quick taps finds it moving already.
+        val (document, target) = uiState.move?.takeUnless { uiState.isLoading } ?: return
+        if (target == null) return
         val folder = uiState.folderOf(document) ?: return
         val done = UiText(R.string.document_moved, target.name)
 
+        uiState = uiState.copy(isLoading = true)
         viewModelScope.launch {
             runOperation(R.string.failed_move_document) {
                 changeAndReload(
@@ -677,13 +676,13 @@ class ArchiveViewModel(
                             else -> null
                         }
                     }
-                ) { it.copy(documentBeingMoved = null, moveTarget = null) }
+                ) { it.copy(move = null) }
             }
         }
     }
 
     fun cancelMove() {
-        uiState = uiState.copy(documentBeingMoved = null, moveTarget = null, message = null)
+        uiState = uiState.copy(move = null, message = null)
     }
 
     fun beginEditDetails(document: ArchiveDocument) {
@@ -831,8 +830,7 @@ class ArchiveViewModel(
         documents = emptyList(),
         newFolder = null,
         documentBeingRenamed = null,
-        documentBeingMoved = null,
-        moveTarget = null,
+        move = null,
         documentBeingEdited = null,
         documentPendingDeletion = null,
         // Without a previous archive, the app has just started, and the document and the filters belong to this one.
@@ -873,8 +871,7 @@ class ArchiveViewModel(
             // Read the state only now: a scan may have returned while the archive was loading.
             uiState = uiState.withArchive(archive).copy(
                 documentBeingRenamed = null,
-                documentBeingMoved = null,
-                moveTarget = null,
+                move = null,
                 documentBeingEdited = null,
                 documentPendingDeletion = null,
                 isLoading = false
@@ -970,6 +967,7 @@ class ArchiveViewModel(
      * Call it before `uiState.copy(...)`, not inside, or what changes meanwhile is overwritten.
      */
     private suspend fun readArchive(rootUri: Uri): LoadedArchive {
+        repository.settleMove(rootUri)
         val knownBefore = repository.knownDocumentIds(rootUri)
         val folders = repository.listFolders(rootUri)
         val rootName = repository.rootName(rootUri)

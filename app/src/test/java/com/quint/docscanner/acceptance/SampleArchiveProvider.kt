@@ -232,6 +232,9 @@ class SampleStorage(val directory: File) {
     /** Whether moving reports a failure although the file is in its new folder. */
     var failsAfterMoving = false
 
+    /** Whether moving reports success although the file stays where it is. */
+    var pretendsMoving = false
+
     /** Whether moving a file sets its date to now. */
     var changesDateWhenMoving = false
 
@@ -380,6 +383,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         val target = File(existing(targetParentDocumentId), source.name)
         check(sourceDocumentId !in storage.undeletable) { "In use" }
         check(sameFile(target) == null) { "Exists" }
+        if (storage.pretendsMoving) return idOf(target)
         check(source.renameTo(target)) { "Could not move $sourceDocumentId" }
         if (storage.changesDateWhenMoving) target.setLastModified(System.currentTimeMillis())
         failIf(fails)

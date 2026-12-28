@@ -13,7 +13,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
+
+/** A document that the user wants to move, and the folder they have chosen for it, or null if none yet. */
+data class DocumentMove(val document: ArchiveDocument, val target: ArchiveFolder? = null)
 
 class MoveActions(
     val onChooseFolder: (ArchiveFolder) -> Unit,
@@ -23,7 +27,7 @@ class MoveActions(
 
 @Composable
 fun MoveDocumentDialog(state: ArchiveUiState, busy: Boolean, actions: MoveActions, onNewFolder: () -> Unit) {
-    val document = state.documentBeingMoved ?: return
+    val (document, target) = state.move ?: return
     AlertDialog(
         onDismissRequest = { if (!busy) actions.onCancel() },
         title = { Text(stringResource(R.string.move_title)) },
@@ -36,7 +40,7 @@ fun MoveDocumentDialog(state: ArchiveUiState, busy: Boolean, actions: MoveAction
                 ) {
                     Text(stringResource(R.string.move_text, document.name, document.folderName.orEmpty()))
                     FolderField(
-                        folder = state.moveTarget,
+                        folder = target,
                         folders = state.folders.filterNot { it.name == document.folderName },
                         onChoose = actions.onChooseFolder,
                         onNewFolder = onNewFolder,
@@ -47,7 +51,7 @@ fun MoveDocumentDialog(state: ArchiveUiState, busy: Boolean, actions: MoveAction
             }
         },
         confirmButton = {
-            Button(onClick = actions.onMove, enabled = state.moveTarget != null && !busy) {
+            Button(onClick = actions.onMove, enabled = target != null && !busy) {
                 Text(stringResource(R.string.move))
             }
         },

@@ -551,7 +551,7 @@ class BackupRunner(
             resolver.openInputStream(document.documentUri.toUri())
                 ?: throw IllegalStateException("The storage provider did not open the document")
         } catch (error: Exception) {
-            // Renamed or deleted since the run has started. The change itself starts another one.
+            // Renamed, moved or deleted since the run has started. The change itself starts another one.
             val current = database.documentMetadataDao().findByUri(location.archiveUri, document.documentUri)
             throw if (current == null) DocumentGoneException() else DocumentNotReadableException(error)
         }

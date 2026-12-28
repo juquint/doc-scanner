@@ -126,7 +126,7 @@ class DocumentReader(
             }
             // Without the archive, each of thousands of documents would have to time out.
             val isArchiveGone = !isReachable(archiveUri)
-            // Or it was not found under its address because the app has renamed it.
+            // Or it was not found under its address because the app has renamed or moved it.
             val hasMoved = texts.inReading(next.documentId)?.documentUri != next.documentUri
             if (isArchiveGone || hasMoved) texts.endTryUncounted(next.documentId)
             else texts.noteFailure(next.documentId, currentTimeMillis())

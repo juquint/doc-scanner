@@ -81,6 +81,12 @@ interface ArchiveDataSource {
     )
 
     /**
+     * Takes the details of a document to its new folder if a move was interrupted before. Call it before
+     * each load, which could take them for those of a deleted document. If it fails, do not load.
+     */
+    suspend fun settleMove(rootUri: Uri)
+
+    /**
      * After a [ChangeUnconfirmedException] it is not certain whether the document is gone, and the archive
      * has to be loaded again. After any other [ArchiveException] this has deleted nothing.
      */

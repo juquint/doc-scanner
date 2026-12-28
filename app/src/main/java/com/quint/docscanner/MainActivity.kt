@@ -471,7 +471,7 @@ fun ArchiveScreen(
 
     LaunchedEffect(state.message) {
         state.message
-            ?.takeUnless { state.scanToName != null || state.documentBeingRenamed != null || state.documentBeingMoved != null }
+            ?.takeUnless { state.scanToName != null || state.documentBeingRenamed != null || state.move != null }
             ?.let {
                 snackbarHostState.showSnackbar(it.resolve(resources))
                 onMessageShown()

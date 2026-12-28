@@ -37,7 +37,7 @@ abstract class DocumentTextDao {
     }
 
     /**
-     * Call it before the app renames a document, which was [listed] just now. Renaming can change the
+     * Call it before the app renames or moves a document, which was [listed] just now. This can change the
      * date of the file, on a network drive for example, and that is no reason to read it again.
      */
     @Transaction
