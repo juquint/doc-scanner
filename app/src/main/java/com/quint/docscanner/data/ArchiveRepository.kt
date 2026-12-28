@@ -254,7 +254,7 @@ class ArchiveRepository(
         folder: ArchiveFolder,
         document: ArchiveDocument,
         requestedName: String
-    ): String = withContext(Dispatchers.IO + NonCancellable) {
+    ): ArchiveDocument = withContext(Dispatchers.IO + NonCancellable) {
         val fileName = DocumentNamePolicy.normalizePdfName(requestedName)
         val archiveFolder = resolveFolder(rootUri, folder)
         val before = settleRenamesAndCheckName(rootUri, archiveFolder, fileName, document.uri)
@@ -273,7 +273,8 @@ class ArchiveRepository(
             startedAt = currentTimeMillis()
         )
         if (fileName.equals(nameBefore, ignoreCase = true)) {
-            return@withContext changeCase(archiveFolder, before.entries, rename)
+            val renamed = changeCase(archiveFolder, before.entries, rename)
+            return@withContext document.copy(name = renamed.name, uri = renamed.uri)
         }
 
         val original = DocumentFile.fromSingleUri(appContext, document.uri)
@@ -301,7 +302,7 @@ class ArchiveRepository(
         updateMetadataAfterRename(
             rename, renamedTarget.uri, renamedName, renamedTarget.lastModified().takeIf { it > 0L }
         )
-        renamedName
+        document.copy(name = renamedName, uri = renamedTarget.uri)
     }
 
     override suspend fun deleteDocument(
@@ -331,8 +332,8 @@ class ArchiveRepository(
                 sender = if (details.sender == document.sender) existing.sender else details.sender,
                 updatedAt = currentTimeMillis()
             )
-        } ?: throw ArchiveException(R.string.cause_metadata_missing)
-        Unit
+        }?.toArchiveDocument(document.uri, document.lastModified)
+            ?: throw ArchiveException(R.string.cause_metadata_missing)
     }
 
     override suspend fun knownDocumentIds(rootUri: Uri): Set<Long> = withContext(Dispatchers.IO) {
@@ -466,7 +467,7 @@ class ArchiveRepository(
         archiveFolder: ListedEntry,
         entriesBefore: List<ListedEntry>,
         requested: Rename
-    ): String {
+    ): ListedEntry {
         val fileName = requested.requestedName
         var entries = entriesBefore
         var lastRename = requested
@@ -516,7 +517,7 @@ class ArchiveRepository(
             throw DocumentChangedException(UiText(R.string.cause_rename_unconfirmed))
         }
         return when {
-            confirmed.name == fileName -> fileName
+            confirmed.name == fileName -> confirmed
             isUnchanged -> throw ArchiveException(R.string.cause_rename_not_applied)
             else -> throw DocumentChangedException(UiText(R.string.cause_rename_halfway, confirmed.name))
         }

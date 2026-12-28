@@ -8,6 +8,7 @@ import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.FileVersion
 import com.quint.docscanner.data.UnreadDocument
+import com.quint.docscanner.data.copyWhole
 import com.quint.docscanner.data.entryAt
 import com.quint.docscanner.data.rootOf
 import kotlinx.coroutines.CancellationException
@@ -227,28 +228,11 @@ class DocumentReader(
 
     private suspend fun copyWhole(uri: Uri, version: FileVersion, target: File) {
         if ((version.size ?: 0) > freeSpace() - SPACE_TO_LEAVE) throw IOException("The PDF does not fit on the phone")
-        copy(uri, target)
-        // Not the PDF's fault: it is still arriving at the network drive, or was just changed.
-        val isWhole = version.size == null || version.size == target.length()
-        if (!isWhole || versionOf(uri) != version) throw IOException("The PDF has changed meanwhile")
+        // Not the PDF's fault if this fails: it is still arriving at the network drive, or was just changed.
+        target.outputStream().use { resolver.copyWhole(uri, version, it) }
     }
 
     private fun versionOf(document: Uri): FileVersion = resolver.entryAt(document).version
-
-    private suspend fun copy(document: Uri, target: File) {
-        val input = resolver.openInputStream(document) ?: throw IOException("The storage provider returned no content")
-        input.use {
-            target.outputStream().use { output ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    output.write(buffer, 0, count)
-                }
-            }
-        }
-    }
 
     private companion object {
         const val TAG = "DocumentReader"

@@ -45,7 +45,7 @@ interface ArchiveDataSource {
     fun readingProgress(rootUri: Uri): Flow<ReadingProgress>
 
     /**
-     * Returns the name the document has then. After a [DocumentChangedException] the archive has to
+     * Returns the document as it is then. After a [DocumentChangedException] the archive has to
      * be loaded again; after any other failure the document is as it was.
      */
     suspend fun renameDocument(
@@ -53,7 +53,7 @@ interface ArchiveDataSource {
         folder: ArchiveFolder,
         document: ArchiveDocument,
         requestedName: String
-    ): String
+    ): ArchiveDocument
 
     suspend fun deleteDocument(
         rootUri: Uri,
@@ -61,12 +61,15 @@ interface ArchiveDataSource {
         document: ArchiveDocument
     )
 
-    /** Stores each detail that differs from the one in [document], so an empty one is cleared. The file keeps its name. */
+    /**
+     * Stores each detail that differs from the one in [document], so an empty one is cleared. The file
+     * keeps its name. Returns the document as it is then.
+     */
     suspend fun updateDocumentDetails(
         rootUri: Uri,
         document: ArchiveDocument,
         details: DocumentDetails
-    )
+    ): ArchiveDocument
 
     /** The documents whose details are stored. Ask before listing the archive for [reconcileArchive]. */
     suspend fun knownDocumentIds(rootUri: Uri): Set<Long>

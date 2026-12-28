@@ -1288,7 +1288,7 @@ private fun TestArchiveScreen(
         onUpdateFolderColor = onUpdateFolderColor,
         onScan = {},
         documentActions = DocumentActions({ _, _ -> }, {}, {}, onBeginRename, onBeginEditDetails, onRequestDelete),
-        openPdf = PdfContent.Loading,
+        pdfContent = PdfContent.Loading,
         onRetryOpening = {},
         onCloseDocument = {},
         onChooseScanFolder = {},

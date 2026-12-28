@@ -32,6 +32,9 @@ class SampleArchive(parent: File) {
 
     fun file(path: String) = File(directory, path)
 
+    /** The address of the document at [path], as the storage provider gives it out. */
+    fun documentUri(path: String): Uri = DocumentsContract.buildDocumentUriUsingTree(uri, path)
+
     /** From now on the storage provider fails to list the content of [folder], or of the archive. */
     fun makeUnlistable(folder: String = SampleArchiveProvider.ROOT_ID) {
         storage.unlistable += folder

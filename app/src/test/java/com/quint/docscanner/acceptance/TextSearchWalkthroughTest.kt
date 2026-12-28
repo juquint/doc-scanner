@@ -53,7 +53,7 @@ class TextSearchWalkthroughTest {
         search("zahlernummer")
         app.waitForText(app.text(R.string.no_matches))
 
-        letReadingStart()
+        app.letReadingStart()
         app.waitForText("Found in the text (1)")
         app.compose.onNodeWithText("Letter").assertExists()
         app.screenshot("text-search-only-in-text")
@@ -87,7 +87,7 @@ class TextSearchWalkthroughTest {
         )
         app.openSampleArchive()
         saveScan("Letter")
-        letReadingStart()
+        app.letReadingStart()
 
         search("stromrechnung")
         waitForPassage("Found on page 2: erhalten Sie die Strom- rechnung für den Zähler 12 345 6 in der Großen Straße 5. Bitte prüfen Sie")
@@ -115,7 +115,7 @@ class TextSearchWalkthroughTest {
         app.pdfs.put("Scan", "Guten Tag,\nanbei erhalten Sie die Kraftfahrzeugversicherungspolice für Ihren Wagen")
         app.openSampleArchive()
         saveScan("Letter")
-        letReadingStart()
+        app.letReadingStart()
 
         search("versicherung")
         waitForPassage("Found on page 1: ")
@@ -132,7 +132,7 @@ class TextSearchWalkthroughTest {
         app.pdfs.put("Scan", "Kabel")
         app.openSampleArchive()
         saveScan("Letter")
-        letReadingStart()
+        app.letReadingStart()
         search("kabel")
         app.waitForText("Found in the text (1)")
 
@@ -149,7 +149,7 @@ class TextSearchWalkthroughTest {
         saveScan("Letter")
         app.compose.runOnUiThread { app.compose.activity.viewModelStore.clear() }
 
-        letReadingStart()
+        app.letReadingStart()
         waitUntil { runs().all { it.state == WorkInfo.State.SUCCEEDED } }
         assertEquals(listOf("Scan" to 1, "Scan" to 2), app.pdfs.read)
 
@@ -166,7 +166,7 @@ class TextSearchWalkthroughTest {
         val pageRead = CompletableDeferred<Unit>()
         app.pdfs.beforeReading = { _, _ -> pageRead.await() }
         saveScan("First")
-        letReadingStart()
+        app.letReadingStart()
         waitUntil { runs().any { it.state == WorkInfo.State.RUNNING } }
         saveScan("Second")
         assertEquals(
@@ -180,7 +180,7 @@ class TextSearchWalkthroughTest {
         app.pdfs.beforeReading = { _, _ -> }
         saveScan("Third")
         assertEquals(0, runs().single { !it.state.isFinished }.initialDelayMillis)
-        letReadingStart()
+        app.letReadingStart()
         search("kabel")
         app.waitForText("Found in the text (3)")
     }
@@ -196,7 +196,7 @@ class TextSearchWalkthroughTest {
             // The first page is stored, the second one never comes.
             if (number == 2) throw IOException()
         }
-        letReadingStart()
+        app.letReadingStart()
         waitForRetry()
         search("kabel")
         app.waitForText("Found in the text (1)")
@@ -223,7 +223,7 @@ class TextSearchWalkthroughTest {
         assertEquals(NetworkType.UNMETERED, runs().single().constraints.requiredNetworkType)
         search("tetanus")
         app.waitForText(app.text(R.string.no_matches))
-        letReadingStart()
+        app.letReadingStart()
         app.waitForText("Found in the text (1)")
         app.screenshot("text-search-older-document")
 
@@ -240,7 +240,7 @@ class TextSearchWalkthroughTest {
         app.pdfs.put("Vaccination recordpdf", "Tetanus")
         app.pdfs.put("Other letter", "Tetanus")
         app.openSampleArchive()
-        letReadingStart()
+        app.letReadingStart()
         search("tetanus")
         app.waitForText("Found in the text (1)")
         app.backupLocation.file("Letters").mkdir()
@@ -249,7 +249,7 @@ class TextSearchWalkthroughTest {
         app.chooseLocation(app.backupLocation.uri)
         waitUntil { app.documentNames() == listOf("Letter.pdf") }
         app.waitForText(app.text(R.string.no_matches))
-        letReadingStart()
+        app.letReadingStart()
         app.waitForText("Found in the text (1)")
         app.compose.onNodeWithText("Letter").assertExists()
         app.compose.onNodeWithText("Vaccination record").assertDoesNotExist()
@@ -260,7 +260,7 @@ class TextSearchWalkthroughTest {
         app.pdfs.put("Scan", "Kabel")
         app.openSampleArchive()
         saveScan("Letter")
-        letReadingStart()
+        app.letReadingStart()
         app.compose.onNode(hasSetTextAction()).performClick()
         search("kabel")
 
@@ -369,7 +369,7 @@ class TextSearchWalkthroughTest {
     @Test
     fun theSettingsStillShowTheNumbers_whenTheArchiveCannotBeRead_andThoseOfAnotherAfterwards() {
         app.openSampleArchive()
-        letReadingStart()
+        app.letReadingStart()
         waitUntil { runs().all { it.state.isFinished } }
         app.archive.makeUnlistable()
         app.reloadDisturbedArchive()
@@ -430,7 +430,7 @@ class TextSearchWalkthroughTest {
 
     /** A second run confirms that the locked PDF is unreadable. */
     private fun letReadingReachTheLastPage() {
-        letReadingStart()
+        app.letReadingStart()
         waitForRetry()
         letRetryStart()
     }
@@ -459,7 +459,7 @@ class TextSearchWalkthroughTest {
         app.pdfs.put("Scan", "Kabel")
         app.openSampleArchive()
         saveScan("Brief")
-        letReadingStart()
+        app.letReadingStart()
         search("kabel")
 
         app.waitForText("Im Text gefunden (1)")
@@ -497,14 +497,6 @@ class TextSearchWalkthroughTest {
     private fun runs(): List<WorkInfo> = WorkManager.getInstance(RuntimeEnvironment.getApplication())
         .getWorkInfosForUniqueWork(WorkManagerReadingScheduler.NAME).get()
 
-    /** Tells Android's scheduler that the battery is not low and the network has no data limit. */
-    private fun letReadingStart() {
-        waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED } }
-        val run = runs().first { it.state == WorkInfo.State.ENQUEUED }
-        assertTrue(run.constraints.requiresBatteryNotLow())
-        WorkManagerTestInitHelper.getTestDriver(RuntimeEnvironment.getApplication())!!.setAllConstraintsMet(run.id)
-    }
-
     private fun waitForRetry() =
         waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED && it.initialDelayMillis > 0 } }
 
@@ -513,7 +505,7 @@ class TextSearchWalkthroughTest {
         app.readingClockAhead += 10 * 60_000L
         val retry = runs().single { it.state == WorkInfo.State.ENQUEUED }
         WorkManagerTestInitHelper.getTestDriver(RuntimeEnvironment.getApplication())!!.setInitialDelayMet(retry.id)
-        letReadingStart()
+        app.letReadingStart()
     }
 
     private fun waitUntil(condition: () -> Boolean) = app.compose.waitUntil(10_000) {

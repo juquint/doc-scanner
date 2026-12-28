@@ -1,5 +1,6 @@
 package com.quint.docscanner.viewer
 
+import android.net.Uri
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,6 +12,7 @@ import com.quint.docscanner.OpenDocument
 import com.quint.docscanner.reading.UnreadablePdfException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** What the viewer has of the PDF. */
@@ -30,13 +32,20 @@ class ViewerViewModel(private val loader: PdfLoader) : ViewModel() {
     private var shownId: String? = null
     private var content by mutableStateOf<PdfContent>(PdfContent.Loading)
     private var loading: Job? = null
+    private var loadedFrom: Uri? = null
 
     /** What there is to show of [document]. Nothing yet while the one before is still here. */
     fun contentOf(document: OpenDocument?): PdfContent = content.takeIf { document?.id == shownId } ?: PdfContent.Loading
 
-    /** Loads [document] unless it is here already, and lets go of the one before. */
+    /**
+     * Loads [document] unless it is here already, and lets go of the one before. Tries again if loading has
+     * failed and the document turns out to be somewhere else, after a rename for example.
+     */
     fun show(document: OpenDocument?) {
-        if (document?.id == shownId) return
+        if (document?.id == shownId) {
+            if (document != null && document.document.uri != loadedFrom) retry(document)
+            return
+        }
         letGo()
         shownId = document?.id
         if (document != null) load(document)
@@ -48,8 +57,9 @@ class ViewerViewModel(private val loader: PdfLoader) : ViewModel() {
 
     private fun load(document: OpenDocument) {
         content = PdfContent.Loading
+        loadedFrom = document.document.uri
         loading = viewModelScope.launch {
-            content = try {
+            val loaded = try {
                 PdfContent.Shown(loader.load(document.document.uri, document.id))
             } catch (error: CancellationException) {
                 throw error
@@ -61,6 +71,9 @@ class ViewerViewModel(private val loader: PdfLoader) : ViewModel() {
                 Log.w(TAG, "Could not load a PDF: ${error.javaClass.simpleName}")
                 PdfContent.NotLoaded
             }
+            // If it was cancelled, it can still fail with another error, and another document is open by now.
+            ensureActive()
+            content = loaded
         }
     }
 

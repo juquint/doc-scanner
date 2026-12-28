@@ -3,6 +3,7 @@ package com.quint.docscanner.viewer
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.os.RemoteException
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,7 +31,12 @@ class AndroidPdfOpener(context: Context) : PdfOpener {
         } catch (error: CancellationException) {
             copy.close()
             throw error
+        } catch (error: RemoteException) {
+            // The process of the viewer has ended, for example for lack of memory. That is not the PDF's fault.
+            copy.close()
+            throw error
         } catch (error: Exception) {
+            // The viewer reports most damaged PDFs as an unknown error, so everything else counts.
             copy.close()
             throw UnreadablePdfException(error)
         }
@@ -58,8 +64,15 @@ internal class ViewedPdf(private val document: PdfDocument) : OpenPdf {
             onFirstContentLoad = {
                 // The document can have fewer pages than when it was read.
                 val index = (firstPage - 1).coerceIn(0, document.pageCount - 1)
-                if (!hasBegun && index > 0) scope.launch { state.scrollToPage(index) }
-                hasBegun = true
+                if (!hasBegun) scope.launch {
+                    // Only afterwards, or a screen that is recreated in between would stay on the first page.
+                    // Also if the user is already scrolling, which cancels this.
+                    try {
+                        if (index > 0) state.scrollToPage(index)
+                    } finally {
+                        hasBegun = true
+                    }
+                }
             }
         )
     }

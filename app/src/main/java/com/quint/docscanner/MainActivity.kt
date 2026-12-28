@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -253,8 +254,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val openDocument = archiveViewModel.uiState.openDocument
+            val pdfContent = viewerViewModel.contentOf(openDocument)
             // After the pages have left the screen, so that nothing draws a closed PDF.
-            LaunchedEffect(openDocument?.id) { viewerViewModel.show(openDocument) }
+            LaunchedEffect(openDocument?.id, openDocument?.document?.uri, pdfContent) {
+                viewerViewModel.show(openDocument)
+                // The document may have been renamed or deleted on a PC.
+                if (viewerViewModel.contentOf(openDocument) == PdfContent.NotLoaded) archiveViewModel.reloadQuietly()
+            }
             DocScannerTheme(colorTheme) {
                 ArchiveScreen(
                     state = archiveViewModel.uiState,
@@ -265,8 +271,11 @@ class MainActivity : ComponentActivity() {
                     onUpdateFolderColor = archiveViewModel::updateFolderColor,
                     onScan = ::startScan,
                     documentActions = documentActions,
-                    openPdf = viewerViewModel.contentOf(openDocument),
-                    onRetryOpening = viewerViewModel::retry,
+                    pdfContent = pdfContent,
+                    onRetryOpening = {
+                        viewerViewModel.retry(it)
+                        archiveViewModel.reloadIfMissed()
+                    },
                     onCloseDocument = archiveViewModel::closeDocument,
                     onChooseScanFolder = archiveViewModel::chooseScanFolder,
                     onSavePendingScan = archiveViewModel::savePendingScan,
@@ -366,7 +375,7 @@ class MainActivity : ComponentActivity() {
             clipData = ClipData.newRawUri(null, document.uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        startActivity(Intent.createChooser(intent, null))
+        handOver(Intent.createChooser(intent, null))
     }
 
     private fun openElsewhere(document: ArchiveDocument) {
@@ -374,10 +383,19 @@ class MainActivity : ComponentActivity() {
             setDataAndType(document.uri, "application/pdf")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+        handOver(intent)
+    }
+
+    /** Starts another app with an [intent] that lets it read a document. */
+    private fun handOver(intent: Intent) {
         try {
             startActivity(intent)
         } catch (_: ActivityNotFoundException) {
             archiveViewModel.showMessage(UiText(R.string.no_pdf_viewer))
+        } catch (error: SecurityException) {
+            // The app itself has lost access to the archive.
+            Log.w("MainActivity", "Could not hand over a document: ${error.javaClass.simpleName}")
+            archiveViewModel.showMessage(UiText(R.string.document_not_handed_over))
         }
     }
 }
@@ -396,7 +414,7 @@ fun ArchiveScreen(
     onScan: () -> Unit,
     documentActions: DocumentActions,
     /** What there is to show of the document in the viewer. */
-    openPdf: PdfContent,
+    pdfContent: PdfContent,
     onRetryOpening: (OpenDocument) -> Unit,
     onCloseDocument: () -> Unit,
     onChooseScanFolder: (ArchiveFolder) -> Unit,
@@ -475,9 +493,10 @@ fun ArchiveScreen(
         WhatsNewScreen(snackbarHostState, onClose = { whatsNewOpen = false }, modifier = modifier)
     } else if (state.openDocument != null) {
         ViewerScreen(
-            document = state.openDocument,
-            content = openPdf,
+            openDocument = state.openDocument,
+            content = pdfContent,
             canChange = state.canChangeOpenDocument,
+            isGone = state.isOpenDocumentGone,
             actions = documentActions,
             onRetry = { onRetryOpening(state.openDocument) },
             onClose = onCloseDocument,
@@ -565,10 +584,10 @@ fun ArchiveScreen(
                             // The button is in front of the page.
                             bottomSpace = if (showsScanButton) 88.dp else 0.dp
                         )
-                    } else when (destination) {
-                        // An open filter and what is chosen in it belong to one archive.
-                        ArchiveDestination.DOCUMENTS -> key(state.rootUri) {
-                            DocumentsContent(
+                    } else key(state.rootUri) {
+                        // The place, an open filter and what is chosen in it belong to one archive.
+                        when (destination) {
+                            ArchiveDestination.DOCUMENTS -> DocumentsContent(
                                 state = state,
                                 filter = state.searchFilter,
                                 onQueryChange = onSearchQueryChange,
@@ -589,15 +608,15 @@ fun ArchiveScreen(
                                 },
                                 onDismissUpdate = onUpdateSeen
                             )
+                            ArchiveDestination.FOLDERS -> FolderContent(
+                                state = state,
+                                onSelectFolder = { folder ->
+                                    onSelectFolder(folder)
+                                    destination = ArchiveDestination.DOCUMENTS
+                                },
+                                onUpdateFolderColor = onUpdateFolderColor
+                            )
                         }
-                        ArchiveDestination.FOLDERS -> FolderContent(
-                            state = state,
-                            onSelectFolder = { folder ->
-                                onSelectFolder(folder)
-                                destination = ArchiveDestination.DOCUMENTS
-                            },
-                            onUpdateFolderColor = onUpdateFolderColor
-                        )
                     }
                     if (busy) {
                         LinearProgressIndicator(

@@ -1,6 +1,7 @@
 package com.quint.docscanner.acceptance
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -16,12 +17,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
-import androidx.work.testing.WorkManagerTestInitHelper
 import com.quint.docscanner.R
 import com.quint.docscanner.acceptance.SamplePdfOpener.Companion.shown
-import com.quint.docscanner.reading.WorkManagerReadingScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -132,7 +129,7 @@ class ViewerWalkthroughTest {
         app.compose.onNodeWithText("PDF name").performTextReplacement("Letter")
         app.compose.onNodeWithText("Save").performClick()
         app.waitForText("Letter")
-        letReadingStart()
+        app.letReadingStart()
         app.compose.onNode(hasSetTextAction()).performTextReplacement("zahlernummer")
         app.waitForText("Found in the text (1)")
         open("Letter")
@@ -243,7 +240,7 @@ class ViewerWalkthroughTest {
     }
 
     @Test
-    fun theMenuInTheViewer_offersWhatTheIssueAsksFor_inGermanAndDark() {
+    fun theMenuInTheViewer_changesDeletesAndHandsOverTheDocument_inGermanAndDark() {
         app.openSampleArchive()
         open("Assessment with a deliberately long name to check wrapping")
         app.waitForText(shown("Assessment with a deliberately long name to check wrappingpdf"))
@@ -254,6 +251,151 @@ class ViewerWalkthroughTest {
             app.compose.onNodeWithText(it).assertIsDisplayed()
         }
         app.screenshot("viewer-de-dark-menu")
+    }
+
+    @Test
+    fun theSearch_isStillThere_ifAndroidEndsTheAppWhileADocumentIsOpen() {
+        app.openSampleArchive()
+        app.compose.onNode(hasSetTextAction()).performTextReplacement("policy")
+        open("Car policy")
+        app.waitForText(shown("Car policypdf"))
+        app.restartApp()
+        Espresso.pressBack()
+
+        app.waitForText("Car policy")
+        app.compose.onNode(hasSetTextAction() and hasText("policy")).assertIsDisplayed()
+        app.compose.onNodeWithText("Home contents").assertDoesNotExist()
+    }
+
+    @Test
+    fun aLoadThatFailsAfterItWasStopped_leavesTheNextDocumentAlone() {
+        app.openSampleArchive()
+        val connectionIsLost = CountDownLatch(1)
+        val hasFailed = CountDownLatch(1)
+        app.archive.storage.onRead = {
+            connectionIsLost.await(10, TimeUnit.SECONDS)
+            app.archive.storage.unreadable += it
+            hasFailed.countDown()
+        }
+        open("Car policy")
+        app.waitForText(app.text(R.string.pdf_loading))
+        Espresso.pressBack()
+        app.waitForText("Home contents")
+        app.archive.storage.onRead = {}
+        open("Home contents")
+        app.waitForText(shown("Home contentspdf"))
+        connectionIsLost.countDown()
+        assertTrue(hasFailed.await(5, TimeUnit.SECONDS))
+        letFailuresArrive()
+
+        app.compose.onNodeWithText(shown("Home contentspdf")).assertIsDisplayed()
+    }
+
+    @Test
+    fun aDocumentRenamedJustBeforeTheConnectionIsLost_canStillBeSharedAndChanged() {
+        app.openSampleArchive()
+        open("Car policy")
+        app.waitForText(shown("Car policypdf"))
+        app.archive.makeUnlistableOnceRenaming(SampleArchiveProvider.ROOT_ID)
+        renameInViewer("Car policy", "Car insurance")
+        app.waitForText("Car insurance")
+        app.archive.makeReadable()
+
+        app.compose.onNodeWithContentDescription(app.text(R.string.share)).performClick()
+        assertShared("Car insurance", app.archive.documentUri("Insurance/Car insurance.pdf"))
+        renameInViewer("Car insurance", "Car")
+        app.waitForText("Car")
+        assertTrue("Car.pdf" in app.archive.fileNames("Insurance"))
+    }
+
+    @Test
+    fun changedDetails_areShown_evenIfTheArchiveCannotBeReadAfterwards() {
+        app.openSampleArchive()
+        open("Car policy")
+        app.waitForText(shown("Car policypdf"))
+        app.archive.makeUnlistable()
+        chooseInViewer("Car policy", R.string.edit_details)
+        app.compose.onNodeWithText(app.text(R.string.sender)).performTextReplacement("Musterfunk")
+        app.compose.onNodeWithText(app.text(R.string.save)).performClick()
+        app.compose.waitUntil(10_000) {
+            app.compose.onAllNodesWithText(app.text(R.string.save)).fetchSemanticsNodes().isEmpty()
+        }
+
+        chooseInViewer("Car policy", R.string.edit_details)
+        app.compose.onNodeWithText("Musterfunk").assertExists()
+    }
+
+    @Test
+    fun aDocumentDeletedOnAPc_isReportedAsGone() {
+        app.openSampleArchive()
+        assertTrue(app.archive.file("Insurance/Car policy.pdf").delete())
+        open("Car policy")
+        app.waitForText(app.text(R.string.pdf_gone))
+        app.screenshot("viewer-gone")
+
+        app.compose.onNodeWithText(app.text(R.string.back_to_documents)).performClick()
+        app.waitForText("Home contents")
+        app.compose.onNodeWithText("Car policy").assertDoesNotExist()
+    }
+
+    @Test
+    fun theMatch_isFoundInTheNextDocument_ifTheRestoredOneCouldNotBeLoaded() {
+        app.pdfs.put("Scan", "Musterfunk GmbH", "Zählernummer 12 345 6")
+        app.openSampleArchive()
+        app.finishScan()
+        app.compose.onNodeWithText("PDF name").performTextReplacement("Letter")
+        app.compose.onNodeWithText("Save").performClick()
+        app.waitForText("Letter")
+        app.letReadingStart()
+        open("Home contents")
+        app.waitForText(shown("Home contentspdf"))
+        app.archive.storage.isStillArriving = true
+        app.compose.runOnUiThread { app.compose.activity.viewModelStore.clear() }
+        app.compose.activityRule.scenario.recreate()
+        app.waitForText(app.text(R.string.pdf_not_loaded))
+        Espresso.pressBack()
+        app.archive.storage.isStillArriving = false
+        app.waitForText("Car policy")
+        app.compose.onNode(hasSetTextAction()).performTextReplacement("zahlernummer")
+        app.waitForText("Found in the text (1)")
+        open("Letter")
+
+        app.waitForText(shown("Scan", firstPage = 2))
+    }
+
+    @Test
+    fun tryingAgain_alsoLoadsTheArchive_ifItCouldNotBeReached() {
+        app.openSampleArchive()
+        open("Car policy")
+        app.waitForText(shown("Car policypdf"))
+        app.archive.storage.isUnreachable = true
+        app.restartApp()
+        app.waitForText(app.text(R.string.pdf_not_loaded))
+        // Loading the archive fails too, more than once.
+        letFailuresArrive()
+        app.archive.storage.isUnreachable = false
+        app.compose.onNodeWithText(app.text(R.string.retry)).performClick()
+        app.waitForText(shown("Car policypdf"))
+
+        app.compose.waitUntil(10_000) { "Car policy.pdf" in app.documentNames() }
+        renameInViewer("Car policy", "Car")
+        app.waitForText("Car")
+    }
+
+    @Test
+    fun aPdfThatIsReplacedWhileItIsCopied_isNotShown() {
+        app.openSampleArchive()
+        app.archive.storage.onRead = { app.archive.file(it).setLastModified(1_000_000L) }
+        open("Car policy")
+
+        app.waitForText(app.text(R.string.pdf_not_loaded))
+        assertEquals(0, app.viewer.openings)
+    }
+
+    /** From the storage provider to the screen, where they need not show. */
+    private fun letFailuresArrive() = repeat(20) {
+        Thread.sleep(20)
+        app.compose.waitForIdle()
     }
 
     /** Taps the card of the document in the list. */
@@ -278,33 +420,24 @@ class ViewerWalkthroughTest {
         assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
     }
 
-    private fun assertShared(document: String) {
+    private fun assertShared(document: String, uri: Uri = app.document("$document.pdf").uri) {
         val chooser = shadowOf(app.compose.activity).nextStartedActivity
         assertEquals(Intent.ACTION_CHOOSER, chooser.action)
         val intent = chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
         assertEquals(Intent.ACTION_SEND, intent.action)
         assertEquals("application/pdf", intent.type)
-        assertEquals(app.document("$document.pdf").uri, intent.clipData!!.getItemAt(0).uri)
+        assertEquals(uri, intent.clipData!!.getItemAt(0).uri)
         assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
     }
 
     private fun assertNoCopyIsLeft() {
-        val copies = File(RuntimeEnvironment.getApplication().cacheDir, "viewing")
-        assertEquals(emptyList<String>(), copies.list().orEmpty().toList())
+        val files = RuntimeEnvironment.getApplication().run { cacheDir.walk() + filesDir.walk() }
+        assertEquals(emptyList<File>(), files.filter { it.extension == "pdf" }.toList())
     }
 
     private fun assertClosed() {
         app.compose.waitForIdle()
         assertEquals(0, app.viewer.open)
         assertNoCopyIsLeft()
-    }
-
-    private fun letReadingStart() {
-        val context = RuntimeEnvironment.getApplication()
-        fun waiting() = WorkManager.getInstance(context)
-            .getWorkInfosForUniqueWork(WorkManagerReadingScheduler.NAME).get()
-            .firstOrNull { it.state == WorkInfo.State.ENQUEUED }
-        app.compose.waitUntil(10_000) { waiting() != null }
-        WorkManagerTestInitHelper.getTestDriver(context)!!.setAllConstraintsMet(waiting()!!.id)
     }
 }

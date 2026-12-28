@@ -11,10 +11,14 @@ import java.util.UUID
 data class OpenDocument(
     val document: ArchiveDocument,
     /** Where the viewer begins, counted from 1. */
-    val firstPage: Int = 1,
+    val firstPage: Int,
     /** Stays the same while the document is open, even if it is renamed. */
     val id: String = UUID.randomUUID().toString()
 ) {
+    /** Whether this is [other], perhaps as it was before or after a change. */
+    fun shows(other: ArchiveDocument): Boolean =
+        other.uri == document.uri || other.metadataId != null && other.metadataId == document.metadataId
+
     /** The same document as it is in [documents] now, after a rename for example, or as it was if it is not there. */
     fun updatedFrom(documents: List<ArchiveDocument>): OpenDocument {
         val current = documents.find { it.metadataId != null && it.metadataId == document.metadataId }

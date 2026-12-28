@@ -174,6 +174,10 @@
     <string name="pdf_not_loaded">Das Dokument konnte nicht geladen werden</string>
     <string name="pdf_not_loaded_text">Prüfe, ob das Archiv erreichbar ist und das Handy noch Platz hat, und versuche es noch einmal.</string>
     <string name="retry">Erneut versuchen</string>
+    <string name="pdf_gone">Das Dokument ist nicht mehr da</string>
+    <string name="pdf_gone_text">Es wurde außerhalb der App gelöscht, verschoben oder umbenannt. Die Dokumentenliste ist auf dem neuesten Stand.</string>
+    <string name="back_to_documents">Zurück zu den Dokumenten</string>
+    <string name="document_not_handed_over">Das Dokument konnte nicht weitergegeben werden. Die App hat keinen Zugriff auf das Archiv</string>
     <string name="pdf_unreadable">Dieses PDF lässt sich hier nicht anzeigen</string>
     <string name="pdf_unreadable_text">Vielleicht hat es ein Passwort oder ist beschädigt. Eine andere App kann es möglicherweise öffnen.</string>
     <string name="edit_details">Details bearbeiten</string>

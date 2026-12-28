@@ -2019,13 +2019,13 @@ class ArchiveViewModelTest {
             folder: ArchiveFolder,
             document: ArchiveDocument,
             requestedName: String
-        ): String {
+        ): ArchiveDocument {
             renameFailure?.let { throw it }
             lastRenamedDocument = document
             lastRequestedRenameName = requestedName
-            val renamedName = "$requestedName.pdf"
-            documents[folder.name] = listOf(document.copy(name = renamedName))
-            return renamedName
+            val renamed = document.copy(name = "$requestedName.pdf")
+            documents[folder.name] = listOf(renamed)
+            return renamed
         }
 
         override suspend fun deleteDocument(
@@ -2043,15 +2043,11 @@ class ArchiveViewModelTest {
             rootUri: Uri,
             document: ArchiveDocument,
             details: DocumentDetails
-        ) {
+        ): ArchiveDocument {
             val folderName = requireNotNull(document.folderName)
-            documents[folderName] = documents[folderName].orEmpty().map {
-                if (it.uri == document.uri) {
-                    it.copy(documentDate = details.date, kind = details.kind, sender = details.sender)
-                } else {
-                    it
-                }
-            }
+            val updated = document.copy(documentDate = details.date, kind = details.kind, sender = details.sender)
+            documents[folderName] = documents[folderName].orEmpty().map { if (it.uri == document.uri) updated else it }
+            return updated
         }
 
         override suspend fun knownDocumentIds(rootUri: Uri): Set<Long> = storedDetails.map(::idOf).toSet()

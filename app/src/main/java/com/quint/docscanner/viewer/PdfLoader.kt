@@ -3,6 +3,7 @@ package com.quint.docscanner.viewer
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import com.quint.docscanner.data.copyWhole
 import com.quint.docscanner.data.entryAt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -47,24 +48,10 @@ class PdfLoader(context: Context, private val opener: PdfOpener) {
     }
 
     private suspend fun copyOf(document: Uri): ParcelFileDescriptor {
-        directory.mkdirs()
-        val file = File.createTempFile("document", ".pdf", directory)
-        val output = try {
-            file.outputStream()
-        } catch (error: IOException) {
-            file.delete()
-            throw error
-        }
+        val (output, copy) = openNamelessFile()
         return output.use {
-            val copy = try {
-                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-            } finally {
-                // Its content stays until the last access to it is closed, even if that is because the app
-                // was killed. So no copy is ever left over.
-                file.delete()
-            }
             try {
-                copyWhole(document, output)
+                resolver.copyWhole(document, resolver.entryAt(document).version, output)
                 copy
             } catch (error: Throwable) {
                 copy.close()
@@ -73,21 +60,28 @@ class PdfLoader(context: Context, private val opener: PdfOpener) {
         }
     }
 
-    private suspend fun copyWhole(document: Uri, output: OutputStream) {
-        val size = resolver.entryAt(document).version.size
-        val input = resolver.openInputStream(document) ?: throw IOException("The storage provider returned no content")
-        var copied = 0L
-        input.use {
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val count = input.read(buffer)
-                if (count < 0) break
-                output.write(buffer, 0, count)
-                copied += count
+    /**
+     * The same new file to write and to read. It is deleted already, and its content stays until the last
+     * access to it is closed, even if that is because the app was killed. So no copy is ever left over. If
+     * the app is killed right in here, an empty file is, which the next call uses and deletes.
+     */
+    private fun openNamelessFile(): Pair<OutputStream, ParcelFileDescriptor> = synchronized(FILE_LOCK) {
+        directory.mkdirs()
+        val file = File(directory, "document.pdf")
+        try {
+            val output = file.outputStream()
+            try {
+                output to ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            } catch (error: IOException) {
+                output.close()
+                throw error
             }
+        } finally {
+            file.delete()
         }
-        // A lost connection can look like the end of the file, and the PDF then like a damaged one.
-        if (size != null && size != copied) throw IOException("The PDF did not arrive completely")
+    }
+
+    private companion object {
+        val FILE_LOCK = Any()
     }
 }

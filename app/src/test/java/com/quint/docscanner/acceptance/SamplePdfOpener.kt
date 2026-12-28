@@ -3,6 +3,7 @@ package com.quint.docscanner.acceptance
 import android.os.ParcelFileDescriptor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import com.quint.docscanner.reading.UnreadablePdfException
 import com.quint.docscanner.viewer.OpenPdf
@@ -31,7 +32,11 @@ class SamplePdfOpener : PdfOpener {
         opened.incrementAndGet()
         return object : OpenPdf {
             @Composable
-            override fun Pages(firstPage: Int, modifier: Modifier) = Text(shown(title, firstPage), modifier)
+            override fun Pages(firstPage: Int, modifier: Modifier) {
+                // As the place in the real one: once begun, it is restored.
+                val page = rememberSaveable { firstPage }
+                Text(shown(title, page), modifier)
+            }
 
             override fun close() {
                 closed.incrementAndGet()
