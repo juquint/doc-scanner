@@ -161,13 +161,31 @@ class BackupPageTest {
         assertEquals(
             setOf(BackupData.FILE_NAME, BackupPage.FILE_NAME, "DocScanner (2).html"), filesNextToTheFolders()
         )
+    }
 
-        // Not a second page that would stay behind.
+    @Test
+    fun aPageWithANumber_keepsItsNameWhenTheOtherFileIsGone() = runBlocking {
+        page().writeText("<!doctype html><title>Mine</title>")
+        backUpEverything()
         page().delete()
-        saveScan("Another letter")
+        saveScan("Letter")
+
         assertTrue(run())
+
         assertEquals(setOf(BackupData.FILE_NAME, "DocScanner (2).html"), filesNextToTheFolders())
-        assertEquals(7, location.pageData("DocScanner (2).html").getJSONArray("documents").length())
+        assertEquals(6, location.pageData("DocScanner (2).html").getJSONArray("documents").length())
+    }
+
+    @Test
+    fun anUnreadableFileWithASimilarName_doesNotHoldUpThePage() = runBlocking {
+        backUpEverything()
+        location.file("DocScanner (2).html").writeText("locked on the PC")
+        location.storage.unreadable += "DocScanner (2).html"
+        saveScan("Letter")
+
+        assertTrue(run())
+
+        assertEquals(6, documents().size)
     }
 
     @Test

@@ -10,7 +10,7 @@ The app writes the **Backup page**, `DocScanner.html`, next to the PDFs in the b
 
 ## Consequences
 
-- The app replaces every page that has its mark, also one that someone has edited. That is an exception to ADR-0003, which keeps changed copies.
+- The app replaces its page even if someone has edited it. That is an exception to ADR-0003, which keeps changed copies.
 - The page only reads. Changes from a PC (#116) need another way back to the phone.
 - The search of the page repeats the rules of the app in JavaScript. Both are tested with the same cases, in `search-cases.json`.
 - The page works where the browser can open files from the backup location, which means PCs, not phones or tablets.

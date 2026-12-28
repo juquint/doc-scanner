@@ -81,7 +81,7 @@ internal class BackupPage(context: Context) {
             documents = listOf(
                 BackupDocument(
                     id = 1, folder = "Folder", name = "Name.pdf", path = "Folder/Name (2).pdf", size = 1,
-                    documentDate = LocalDate.EPOCH, kind = "Invoice", sender = "Sender",
+                    documentDate = LocalDate.ofEpochDay(0), kind = "Invoice", sender = "Sender",
                     addedAt = 1, updatedAt = 2, fileModifiedAt = 3
                 )
             )

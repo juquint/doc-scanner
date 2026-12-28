@@ -110,8 +110,9 @@ li{content-visibility:auto;contain-intrinsic-size:auto 66px}
 <script type="application/json" id="data">{{data}}</script>
 <script id="search">
 /*
- * Searching, filtering and sorting by the rules of the app: SearchComparison.kt, DocumentSearch.kt and
- * DetailFilter.kt. Nothing here touches the page, so that scripts/backup_page.test.mjs can run it.
+ * Searching, filtering and sorting by the rules of the app: SearchComparison.kt, DocumentSearch.kt,
+ * DetailFilter.kt and DetailSelection.kt. ArchiveViewModel.kt puts the newest file first, and
+ * ArchiveRepository.kt has the order of the folders. Nothing here touches the page, so that scripts/backup_page.test.mjs can run it.
  */
 const Search = terms => {
   const fold = text => text.normalize("NFD").replace(/[\p{Mn}\u00AD]/gu, "")
@@ -169,8 +170,14 @@ const Search = terms => {
    */
   const newestFirst = documents => documents.toSorted(ORDERS.fileNewest);
   const foldersInOrder = folders => folders.toSorted(byName(1));
-  /** Two kinds or senders with the same key are one entry of a filter. Unlike in the search, "ß" is not "ss". */
-  const keyOf = value => Array.from(value || "", letter => letter === "ß" ? letter : letter.toUpperCase().toLowerCase()).join("");
+  /**
+   * Two kinds or senders with the same key are one entry of a filter. As in the app, each letter stays
+   * one letter, so "ß" is not "ss" here, unlike in the search.
+   */
+  const keyOf = value => Array.from(value || "", letter => {
+    const upper = letter.toUpperCase();
+    return Array.from((upper.length === letter.length ? upper : letter).toLowerCase())[0];
+  }).join("");
   /** The address of a file relative to the page. A name may contain "#" or "%". */
   const addressOf = path => path.split("/").map(encodeURIComponent).join("/");
   return { fold, wordsOf, fieldsOf, matches, isWithin, ORDERS, newestFirst, foldersInOrder, keyOf, addressOf };
@@ -240,6 +247,7 @@ for (const entry of data.documents) {
 }
 
 const keyOf = search.keyOf;
+/** The app sorts these entries the German way in both languages. */
 const alphabetical = new Intl.Collator("de").compare;
 /** The entries of a filter, each in the spelling of the newest document. */
 const fill = (id, property, shown, without) => {
@@ -253,6 +261,7 @@ const fill = (id, property, shown, without) => {
   $(id).querySelector(".menu").replaceChildren(...sorted.map(option => {
     const label = element("label"), box = element("input");
     box.type = "checkbox";
+    box.autocomplete = "off";
     box.value = option.key;
     box.onchange = show;
     label.append(box, element("span", "", option.name), element("small", "", option.count));

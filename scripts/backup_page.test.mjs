@@ -45,6 +45,9 @@ test("names are in the order of the app, whatever their case", () => {
 test("an entry of a filter ignores case, but not whether it is ß or ss", () => {
   assert.equal(search.keyOf("ADAC Süd"), search.keyOf("adac SÜD"));
   assert.notEqual(search.keyOf("Straße"), search.keyOf("Strasse"));
+  assert.equal(search.keyOf("İ"), "i");
+  assert.notEqual(search.keyOf("ﬁ"), search.keyOf("fi"));
+  assert.notEqual(search.keyOf("🚗"), search.keyOf("🚕"));
   assert.equal(search.keyOf(null), "");
 });
 

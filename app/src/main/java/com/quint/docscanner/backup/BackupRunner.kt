@@ -186,7 +186,8 @@ class BackupRunner(
             if (!isLocationStillChosen()) return true
             saveData(folders, documents)
             savePage()
-            // An older page may still link to the old copies. The next run deletes them.
+            // An older page may still link to the old copies. The next run deletes them at its start, even if
+            // it cannot save the page either: a document that has an old copy is not sent again.
             if (isPageSaved == true) deletePreviousCopies()
             backupDao.setSavedFolderColors(location.archiveUri, location.locationUri, folderColors.signature())
             if (failure != null) throw failure

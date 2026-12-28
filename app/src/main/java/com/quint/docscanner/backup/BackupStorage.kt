@@ -87,11 +87,13 @@ internal class BackupStorage(
      */
     suspend fun savePage(page: String) {
         val entries = entriesIn(ROOT)
-        val marks = entries.filter { !it.isDirectory && BackupPage.FILE_NAMES.matches(it.name) }.sortedBy { it.name.length }
-            .associate { it.name to pageMarkOf(it) }
-        val earlier = marks.entries.firstOrNull { it.value != null }
-        if (earlier?.value == BackupPage.markOf(page)) return
-        replace(earlier?.key ?: uniqueName(BackupPage.FILE_NAME, entries.map { it.name }), page)
+        // Opens no more files than needed, because one that is locked on a PC would hold up the page.
+        val earlier = entries.asSequence()
+            .filter { !it.isDirectory && BackupPage.FILE_NAMES.matches(it.name) }
+            .sortedBy { it.name.length }
+            .firstNotNullOfOrNull { file -> pageMarkOf(file)?.let { file.name to it } }
+        if (earlier?.second == BackupPage.markOf(page)) return
+        replace(earlier?.first ?: uniqueName(BackupPage.FILE_NAME, entries.map { it.name }), page)
     }
 
     private fun pageMarkOf(file: ListedEntry): String? = resolver.openInputStream(file.uri).use { input ->
