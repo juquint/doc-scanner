@@ -395,7 +395,7 @@ class RenameWalkthroughTest {
         openArchiveWithLetter()
         app.archive.openOnPc("Insurance/letter.pdf")
         app.renameDocument("letter", "Notice")
-        assertRefusedAndUnchanged("the original was preserved")
+        assertRefusedAndUnchanged("can neither be renamed nor deleted")
     }
 
     /** The copy cannot be deleted either, for example because a virus scanner on the PC reads it. */
@@ -463,6 +463,39 @@ class RenameWalkthroughTest {
     }
 
     @Test
+    fun aConnectionLostForAMomentAfterDeletingTheOriginal_isSettledByTheReload() {
+        openArchiveWithLetter()
+        app.archive.refuseRenaming()
+        app.archive.loseConnectionBrieflyOnceDeleting()
+        app.renameDocument("letter", "Notice")
+        app.waitForText("Document renamed to Notice.pdf")
+        assertLetterIsNow("Notice")
+    }
+
+    @Test
+    fun aConnectionLostForAMomentAfterRenaming_isSettledByTheReload() {
+        openArchiveWithLetter()
+        app.archive.failAfterRenaming()
+        app.archive.loseConnectionBrieflyOnceRenaming()
+        app.renameDocument("letter", "Notice")
+        app.waitForText("Document renamed to Notice.pdf")
+        assertLetterIsNow("Notice")
+    }
+
+    /** The network drive only marks the original, and deletes it when the PC closes it. */
+    @Test
+    fun anOriginalThatIsDeletedOnlyLater_leavesTheCopyWithTheDetails() {
+        openArchiveWithLetter()
+        app.archive.deleteOnlyOnceClosedOnPc("Insurance/letter.pdf")
+        app.renameDocument("letter", "Notice")
+        app.waitForTextPart("may be in the folder twice")
+
+        app.archive.file("Insurance/letter.pdf").delete()
+        app.reloadArchive()
+        assertLetterIsNow("Notice")
+    }
+
+    @Test
     fun aConnectionLostWhileCopying_isReportedWithTheCopyThatMayBeLeft() {
         openArchiveWithLetter()
         app.archive.refuseRenaming()
@@ -480,7 +513,7 @@ class RenameWalkthroughTest {
     fun aCopyCreatedWithoutAnAnswer_isRemoved() {
         openArchiveWithLetter()
         app.archive.refuseRenaming()
-        app.archive.storage.losesCreatedFiles = true
+        app.archive.storage.failsAfterCreating = true
         app.renameDocument("letter", "Notice")
         assertRefusedAndUnchanged("neither renaming nor creating a replacement PDF")
     }

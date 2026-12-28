@@ -1,11 +1,8 @@
 package com.quint.docscanner.acceptance
 
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.quint.docscanner.R
 import com.quint.docscanner.acceptance.SamplePdfOpener.Companion.shown
@@ -58,6 +55,9 @@ class DeleteWalkthroughTest {
         app.screenshot("delete-open-on-pc-viewer-german")
         app.compose.onNodeWithText(app.text(R.string.cancel)).performClick()
         app.waitForText(shown("Car policypdf"))
+        Espresso.pressBack()
+        app.waitForText("Home contents")
+        app.reloadArchive()
         assertKeptWithDetails()
     }
 
@@ -92,13 +92,32 @@ class DeleteWalkthroughTest {
         assertFalse("Car policy.pdf" in app.documentNames())
     }
 
-    private fun delete() {
-        app.compose.waitForIdle()
-        app.openDocumentMenu("Car policy")
-        app.compose.onNodeWithText(app.text(R.string.delete)).performClick()
-        app.compose.onNode(hasText(app.text(R.string.delete)) and hasClickAction() and hasAnyAncestor(isDialog()))
-            .performClick()
+    @Test
+    fun aConnectionLostForAMomentAfterDeleting_isSettledByTheReload_andClosesTheViewer() {
+        app.openSampleArchive()
+        app.archive.loseConnectionBrieflyOnceDeleting()
+        app.compose.onNodeWithText("Car policy").performClick()
+        app.waitForText(shown("Car policypdf"))
+        delete()
+        app.waitForText("Document deleted")
+        app.waitForText("Home contents")
+        assertFalse("Car policy.pdf" in app.documentNames())
     }
+
+    @Test
+    fun aConnectionLostForAMomentBeforeDeleting_isSettledByTheReload_andLeavesTheViewerOpen() {
+        app.openSampleArchive()
+        app.archive.openOnPc(CAR_POLICY)
+        app.archive.loseConnectionBrieflyOnceDeleting()
+        app.compose.onNodeWithText("Car policy").performClick()
+        app.waitForText(shown("Car policypdf"))
+        delete()
+        app.waitForTextPart("It is still there")
+        app.waitForText(shown("Car policypdf"))
+        assertKeptWithDetails()
+    }
+
+    private fun delete() = app.deleteDocument("Car policy")
 
     private fun assertKeptWithDetails() {
         assertTrue(app.archive.file(CAR_POLICY).exists())

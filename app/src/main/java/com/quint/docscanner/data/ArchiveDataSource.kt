@@ -70,8 +70,8 @@ interface ArchiveDataSource {
     ): String
 
     /**
-     * After a [DocumentChangedException] it is not certain whether the document is gone, and the archive has
-     * to be loaded again; after any other failure the document is as it was.
+     * After a [ChangeUnconfirmedException] it is not certain whether the document is gone, and the archive
+     * has to be loaded again. After any other failure this has deleted nothing.
      */
     suspend fun deleteDocument(
         rootUri: Uri,

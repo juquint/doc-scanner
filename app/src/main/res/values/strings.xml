@@ -302,9 +302,9 @@
     <string name="cause_rename_unconfirmed">The storage provider did not confirm the new name</string>
     <string name="cause_rename_unsupported">This storage provider supports neither renaming nor creating a replacement PDF</string>
     <string name="cause_rename_copy_failed">Could not copy the PDF while renaming</string>
-    <string name="cause_rename_original_kept">The provider cannot rename or delete the original PDF; the original was preserved</string>
+    <string name="cause_rename_original_kept">The PDF can neither be renamed nor deleted. It may be open on a computer. It is unchanged</string>
     <string name="cause_rename_copy_left">The document is unchanged, but a copy named \'%1$s\' may be left in the folder. It may be incomplete</string>
-    <string name="cause_rename_original_unconfirmed">The connection was lost while the original was being deleted. The document may be in the folder twice, as \'%1$s\' and \'%2$s\'</string>
+    <string name="cause_rename_original_unconfirmed">It is not certain whether the original was deleted. The document may be in the folder twice, as \'%1$s\' and \'%2$s\'</string>
     <string name="cause_no_archive">No archive has been selected</string>
     <string name="cause_backup_not_usable">It cannot be reached right now, or the app cannot save anything there</string>
     <string name="cause_backup_archive_changed">You have switched to another archive meanwhile. Choose the folder again</string>

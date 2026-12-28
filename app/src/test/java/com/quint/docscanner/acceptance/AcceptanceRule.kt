@@ -275,6 +275,13 @@ class AcceptanceRule : TestRule {
         compose.onNode(hasText("Rename") and hasClickAction()).performClick()
     }
 
+    /** Deletes through the menu of the [document], which is without ".pdf", and confirms it. */
+    fun deleteDocument(document: String) {
+        openDocumentMenu(document)
+        compose.onNodeWithText(text(R.string.delete)).performClick()
+        compose.onNode(hasText(text(R.string.delete)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+    }
+
     /** Creates a folder through the dialog that the folder page opens. Blue stays chosen without a [color]. */
     fun createFolder(name: String, @StringRes color: Int? = null) {
         openNewFolder()

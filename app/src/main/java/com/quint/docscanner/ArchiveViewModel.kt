@@ -13,9 +13,12 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveDataSource
+import com.quint.docscanner.data.ArchiveException
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
+import com.quint.docscanner.data.ChangeUnconfirmedException
 import com.quint.docscanner.data.DocumentChangedException
+import com.quint.docscanner.data.DocumentNamePolicy
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.FolderExistsException
@@ -597,21 +600,20 @@ class ArchiveViewModel(
 
         viewModelScope.launch {
             runOperation(R.string.failed_rename_document) {
-                var isRenamed = false
-                val message = try {
-                    val newName = repository.renameDocument(rootUri, folder, document, requestedName)
-                    isRenamed = true
-                    UiText(R.string.document_renamed, newName)
-                } catch (error: DocumentChangedException) {
-                    failureText(R.string.failed_rename_document, error)
-                }
-                finishAndReload(rootUri, keepsMessage = !isRenamed) {
-                    it.copy(
-                        documentBeingRenamed = null,
-                        suggestedDocumentName = null,
-                        message = message
-                    )
-                }
+                changeAndReload(
+                    rootUri,
+                    R.string.failed_rename_document,
+                    change = {
+                        UiText(R.string.document_renamed, repository.renameDocument(rootUri, folder, document, requestedName))
+                    },
+                    outcomeIn = { archive ->
+                        val isOldGone = archive.isComplete && archive.documents.none { it.uri == document.uri }
+                        archive.documents
+                            .find { it.metadataId != null && it.metadataId == document.metadataId }
+                            ?.takeIf { isOldGone && it.name == DocumentNamePolicy.normalizePdfName(requestedName) }
+                            ?.let { Outcome(isDone = true, UiText(R.string.document_renamed, it.name)) }
+                    }
+                ) { it.copy(documentBeingRenamed = null, suggestedDocumentName = null) }
             }
         }
     }
@@ -721,20 +723,29 @@ class ArchiveViewModel(
 
         viewModelScope.launch {
             runOperation(R.string.failed_delete_document) {
-                var isDeleted = false
-                val message = try {
-                    repository.deleteDocument(rootUri, folder, document)
-                    isDeleted = true
-                    UiText(R.string.document_deleted)
-                } catch (error: DocumentChangedException) {
-                    failureText(R.string.failed_delete_document, error)
-                }
-                finishAndReload(rootUri, keepsMessage = !isDeleted) {
-                    it.copy(
-                        documentPendingDeletion = null,
-                        openDocument = it.openDocument?.takeUnless { open -> isDeleted && open.shows(document) },
-                        message = message
-                    )
+                val isDeleted = changeAndReload(
+                    rootUri,
+                    R.string.failed_delete_document,
+                    change = {
+                        repository.deleteDocument(rootUri, folder, document)
+                        UiText(R.string.document_deleted)
+                    },
+                    outcomeIn = { archive ->
+                        when {
+                            archive.documents.any { it.uri == document.uri } -> Outcome(
+                                isDone = false,
+                                failureText(
+                                    R.string.failed_delete_document,
+                                    ArchiveException(R.string.cause_document_not_deleted)
+                                )
+                            )
+                            archive.isComplete -> Outcome(isDone = true, UiText(R.string.document_deleted))
+                            else -> null
+                        }
+                    }
+                ) { it.copy(documentPendingDeletion = null) }
+                if (isDeleted) {
+                    uiState = uiState.copy(openDocument = uiState.openDocument?.takeUnless { it.shows(document) })
                 }
             }
         }
@@ -826,36 +837,69 @@ class ArchiveViewModel(
     /**
      * Loads the archive again after a change and applies [finish] to the state. If loading fails, the
      * user learns that, and not that the change itself has failed. If it has, [keepsMessage] lets the
-     * message of [finish] say so instead.
+     * message of [finish] say so instead. Returns what was loaded, or null.
      */
     private suspend fun finishAndReload(
         rootUri: Uri,
         keepsMessage: Boolean = false,
         finish: (ArchiveUiState) -> ArchiveUiState
-    ) {
+    ): LoadedArchive? {
         if (rootUri != uiState.rootUri) {
             // The user has chosen another archive meanwhile, which is about to be loaded.
             uiState = finish(uiState)
-            return
+            return null
         }
-        uiState = try {
+        return try {
             val archive = readArchive(rootUri)
-            finish(uiState).withArchive(archive)
+            uiState = finish(uiState).withArchive(archive)
+            archive
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             val finished = finish(uiState)
             val failed = finished.withLoadFailure(error)
-            if (keepsMessage) failed.copy(message = finished.message) else failed
+            uiState = if (keepsMessage) failed.copy(message = finished.message) else failed
+            null
         }
+    }
+
+    /**
+     * Makes a [change] to a document, which returns the message for it, and loads the archive again, also
+     * if the change has failed but may have had an effect. If it is not confirmed, [outcomeIn] looks for it
+     * in what was loaded, and returns null if that does not show it either. Returns whether it is done.
+     */
+    private suspend fun changeAndReload(
+        rootUri: Uri,
+        @StringRes whatFailed: Int,
+        change: suspend () -> UiText,
+        outcomeIn: (LoadedArchive) -> Outcome?,
+        finish: (ArchiveUiState) -> ArchiveUiState
+    ): Boolean {
+        var failure: DocumentChangedException? = null
+        val message = try {
+            change()
+        } catch (error: DocumentChangedException) {
+            failure = error
+            failureText(whatFailed, error)
+        }
+        val archive = finishAndReload(rootUri, keepsMessage = failure != null) { finish(it).copy(message = message) }
+        if (failure == null) return true
+        val outcome = archive?.takeIf { failure is ChangeUnconfirmedException }?.let(outcomeIn) ?: return false
+        uiState = uiState.copy(message = outcome.message)
+        return outcome.isDone
     }
 
     private class LoadedArchive(
         val rootName: String?,
         val lastScanFolder: String?,
         val folders: Listing<ArchiveFolder>,
-        val documents: List<ArchiveDocument>
+        val documents: List<ArchiveDocument>,
+        /** Whether a document that is not among [documents] is really gone. */
+        val isComplete: Boolean
     )
+
+    /** What a reload has shown about a change that was not confirmed. */
+    private class Outcome(val isDone: Boolean, val message: UiText)
 
     /**
      * Always lists the folders anew: details of documents in a folder that is not listed are deleted.
@@ -869,12 +913,13 @@ class ArchiveViewModel(
         // `assets/backup-page.html` begins with the same order.
         val documents = listings.flatMap { it.entries }.sortedByDescending(ArchiveDocument::lastModified)
         // While the storage provider is still loading, a missing document need not be deleted.
-        if (folders.isComplete && listings.all { it.isComplete }) {
+        val isComplete = folders.isComplete && listings.all { it.isComplete }
+        if (isComplete) {
             repository.reconcileArchive(rootUri, documents.map { it.uri.toString() }.toSet(), knownBefore)
         }
         // A scan whose reading could not be scheduled, or on a phone the app has just moved to.
         repository.readUnreadDocuments(rootUri)
-        return LoadedArchive(rootName, repository.lastScanFolder(rootUri), folders, documents)
+        return LoadedArchive(rootName, repository.lastScanFolder(rootUri), folders, documents, isComplete)
     }
 
     /** Keeps the folder filter unless it is gone from [archive]. A scan that came before the folders gets its folder now. */
