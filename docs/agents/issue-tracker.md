@@ -38,7 +38,13 @@ Set the status with `gh api --method PATCH repos/juquint/doc-scanner/issues/<n> 
 - **Severe, or described in detail**: a sub-issue of its own, with `bug` and its likelihood, or `enhancement`. If it is severe, its body begins with `**Severe**: <what is lost>`. Judge likelihood and severity as if the setup it needs were supported.
 - **Anything else**: a comment on the sub-issue "Collected: …" for its topic, or on a new one if no topic fits.
 
-Every sub-issue gets the label `before-publishing` in place of a triage label. The dispatcher skips sub-issues, so to do one now, which only the user decides, also remove it from #74. List them all with `gh api "repos/juquint/doc-scanner/issues?labels=before-publishing&state=open&per_page=100"`.
+Every sub-issue gets the label `before-publishing` in place of a triage label. List them with `gh api "repos/juquint/doc-scanner/issues?labels=before-publishing&state=all&per_page=100"`: a case closed as disproved counts as known.
+
+**Taking a case out**: do this when it has happened in real use, or when the user wants it done now.
+
+1. If it is only a comment, open an issue for it and link that from the comment. Otherwise remove the issue from #74, because the dispatcher skips sub-issues: `gh api -X DELETE repos/juquint/doc-scanner/issues/74/sub_issue -F sub_issue_id=<database id>`.
+2. Replace `before-publishing` with a triage label, and the likelihood with `occurred` if it has happened.
+3. If it has happened, the supported setup may be described wrongly: ask the user whether to correct it.
 
 ## Pull requests as a triage surface
 

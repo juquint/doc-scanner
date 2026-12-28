@@ -89,10 +89,11 @@ jobs:
               fix does not hold. Also leave out what issue #73 already lists, unless the PR's issue
               is about it or the PR makes it worse.
             - List bugs outside the supported setup at the end of the report, without mark and
-              number, and say which are severe. Leave out those that are known already: read
-              `gh issue list --label before-publishing --limit 200 --json number,title,body,comments`
-              and the comments of #74. If the PR's issue is about such a bug, treat it like any
-              other.
+              number, and say which are severe. Leave out those that are known already, unless
+              the PR makes them worse: read
+              `gh issue list --label before-publishing --state all --limit 200 --json number,title,state,body,comments`
+              and the comments of #74. A closed case is known if it was disproved, not if it was
+              fixed. If the PR's issue is about such a bug, treat it like any other.
             - Build, tests and lint run in CI. Do not run them.
             - Search with the Grep tool. `git grep` is not allowed.
 

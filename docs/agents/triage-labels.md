@@ -10,7 +10,7 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 | `ready-for-human`          | `ready-for-human`    | Requires human work, or the user's check |
 | `wontfix`                  | `wontfix`            | Will not be actioned                     |
 
-`ready-for-agent` starts work: the dispatcher (skill `dispatch`) picks up such an issue by itself, 15 minutes after it was labelled at the earliest. For a spec, label the parent issue only once its tickets and their blockers are in place.
+`ready-for-agent` starts work: the dispatcher (skill `dispatch`) picks up such an issue by itself, 15 minutes after it was labelled at the earliest, unless it is a sub-issue. For a spec, label the parent issue only once its tickets and their blockers are in place.
 
 ## Category and likelihood
 
@@ -25,9 +25,9 @@ Set these when you create an issue, next to its triage label. An issue outside t
 | `realistic` | Only found so far, for example by a review, and realistic                  |
 | `rare`      | Only found so far, and rare                                                |
 
-"Realistic" and "rare" are defined in `failure-cases.md`. When the user reports a bug from real use that already has an issue, open or closed, replace its label with `occurred`, and reopen it if it is closed.
+"Realistic" and "rare" are defined in `failure-cases.md`. When the user reports a bug from real use that already has an issue, open or closed, replace its label with `occurred`, and reopen it if it is closed. If it has the label `before-publishing`, or is only a comment below #74, also take it out as described under "Before publishing" in `issue-tracker.md`.
 
-#73, #74 and the sub-issues "Collected: …" get none of these labels.
+#73, #74 and the sub-issues "Collected: …" get neither category nor likelihood.
 
 ## Priority
 

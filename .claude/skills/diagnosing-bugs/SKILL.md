@@ -9,7 +9,7 @@ A discipline for hard bugs. Skip phases only when explicitly justified.
 
 When exploring the codebase, read `GLOSSARY.md` (if it exists) to get a clear mental model of the relevant modules, and check ADRs in the area you're touching.
 
-Read the comments of issue #73, "Known rare bugs": reviews collect bugs there that were left unfixed. A match is a candidate for Phase 3 and tells you what to reproduce. If the bug turns out to be one of them, link its issue from there, and open one if it has none.
+Read the comments of issue #73, "Known rare bugs": reviews collect bugs there that were left unfixed. Do the same with the issues labelled `before-publishing` and their comments, which need a setup the users normally do not have. A match is a candidate for Phase 3 and tells you what to reproduce. If the bug turns out to be one of them, link its issue from there, and open one if it has none; for a `before-publishing` case, follow "Taking a case out" in `docs/agents/issue-tracker.md`.
 
 ## Redact
 

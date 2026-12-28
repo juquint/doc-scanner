@@ -9,11 +9,11 @@ What can go wrong around files, stored data and background work, and how likely 
 The app has two users. The supported setup is how they use it:
 
 - **Phones**: Pixel 9 Pro XL and Pixel 10 Pro XL with current Android, about 448 dp wide, in portrait and landscape, light and dark, with a font scale up to about 1.3.
-- **Language**: German. English texts are maintained too, but a bug seen only in English is at most a **hint** in a review.
+- **Language**: German. English texts are maintained too, but bugs seen only in English come after the others.
 - **Archive**: one per phone, on the phone's own storage.
 - **Backup**: on the user's FRITZ!Box, each phone in a folder of its own. The app reaches it through Android's folder picker and the app CIFS Documents Provider, over Wi-Fi, mobile data or a VPN. A slow connection, and one that drops at any point, belong to this setup.
 - **PC**: Windows 10 with Chrome, for the backup page and the PDFs in the backup location. A PDF can be open there while the app wants to change it.
-- **New phone**: a restore, after which the old phone is no longer used.
+- **New phone**: a restore, during and after which the old phone is not used.
 
 CIFS Documents Provider returns a whole folder listing or fails, and never marks one as still loading. Its document IDs contain the path, so renaming changes a document's URI. (Checked in its source, commit `edb2cab`, December 2026.)
 
