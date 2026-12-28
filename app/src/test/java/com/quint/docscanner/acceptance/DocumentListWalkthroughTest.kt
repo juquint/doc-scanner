@@ -3,6 +3,8 @@ package com.quint.docscanner.acceptance
 import android.graphics.Color as AndroidColor
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -23,6 +26,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -31,8 +35,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.quint.docscanner.DateFormats
 import com.quint.docscanner.R
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
@@ -45,6 +52,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.time.LocalDate
+import java.time.Month
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 /** The list with its search field, the button for filters and order, and the chips of the active filters. */
 @RunWith(AndroidJUnit4::class)
@@ -321,6 +333,78 @@ class DocumentListWalkthroughTest {
     }
 
     @Test
+    @Config(qualifiers = "+w800dp-h360dp-land")
+    fun theDateFilterInLandscape_leavesEverythingInReach() {
+        app.openSampleArchive()
+        chooseDates("list-landscape-date")
+    }
+
+    @Test
+    @Config(qualifiers = "+de-rDE-w360dp-h640dp")
+    fun theDateFilterInALargeFont_leavesEverythingInReach() {
+        app.openSampleArchive()
+        RuntimeEnvironment.setFontScale(2f)
+        recreate("+w360dp-h640dp")
+        chooseDates("list-large-font-date")
+    }
+
+    /** Filters by the last month, then by a range with a new start and end. */
+    private fun chooseDates(screenshots: String) {
+        val dates = DateFormats(app.compose.activity.resources)
+        app.openFilterSheet()
+        row(R.string.filter_date).performClick()
+        row(R.string.date_filter_month).performClick()
+        app.screenshot("$screenshots-months")
+        app.compose.onNodeWithText(dates.format(Month.DECEMBER)).assertIsNotDisplayed()
+        Month.entries.forEach { row(dates.format(it)) }
+        row(dates.format(Month.DECEMBER)).performClick()
+        app.screenshot("$screenshots-months-end")
+        button(R.string.cancel).assertIsDisplayed()
+        button(R.string.apply).assertIsDisplayed().performClick()
+
+        row(R.string.filter_date).performClick()
+        row(R.string.date_filter_custom_range).performClick()
+        val december = YearMonth.of(LocalDate.now().year, Month.DECEMBER)
+        val (first, last) = december.atDay(1) to december.atEndOfMonth()
+        // The range is the whole month. Its start moves to the last day and back, its end to the next year.
+        row(dates.format(first)).performClick()
+        pickDay(last, dates, "$screenshots-last-day")
+        app.compose.onAllNodesWithText(dates.format(last))[1].performScrollTo().performClick()
+        // The years have a list of their own that scrolls.
+        val end = first.plusYears(1)
+        app.compose.onNodeWithText(DateTimeFormatter.ofPattern("LLLL yyyy", dates.locale).format(december)).performClick()
+        val year = app.compose.onNodeWithText(end.year.toString(), substring = true).assertIsDisplayed()
+        app.screenshot("$screenshots-years")
+        year.performClick()
+        pickDay(end, dates, "$screenshots-end")
+        row(dates.format(last)).performClick()
+        pickDay(first, dates, "$screenshots-start")
+        button(R.string.apply).assertIsDisplayed().performClick()
+        row(R.string.filter_date).assertTextContains(dates.format(first), substring = true)
+            .assertTextContains(dates.format(end), substring = true)
+    }
+
+    /** In the open calendar, which shows the month of the [day]. */
+    private fun pickDay(day: LocalDate, dates: DateFormats, screenshot: String) {
+        val name = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(dates.locale).format(day)
+        val node = app.compose.onNode(hasText(name, substring = true) and hasClickAction())
+        val ok = button(R.string.ok).assertIsDisplayed().getUnclippedBoundsInRoot()
+        fun isAboveTheButtons() = node.getUnclippedBoundsInRoot().bottom <= ok.top
+        if (!isAboveTheButtons()) {
+            // By touch: scrolling to the day would turn to its month and not move the calendar up.
+            app.compose.onNode(
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
+                    hasAnyDescendant(hasText(name, substring = true))
+            ).performTouchInput { swipeUp() }
+        }
+        app.screenshot(screenshot)
+        node.assertIsDisplayed()
+        assertTrue(name, isAboveTheButtons())
+        node.performClick()
+        button(R.string.ok).performClick()
+    }
+
+    @Test
     fun theSymbolOfADocument_hasTheColourOfItsFolder() = assertSymbols("light", dark = false)
 
     @Test
@@ -387,8 +471,10 @@ class DocumentListWalkthroughTest {
         row(name).assertTextEquals(app.text(name), value)
     }
 
-    private fun row(@StringRes name: Int): SemanticsNodeInteraction =
-        app.compose.onNode(hasText(app.text(name)) and hasClickAction() and hasAnyAncestor(isDialog()))
+    private fun row(@StringRes name: Int): SemanticsNodeInteraction = row(app.text(name))
+
+    private fun row(name: String): SemanticsNodeInteraction =
+        app.compose.onNode(hasText(name) and hasClickAction() and hasAnyAncestor(isDialog()))
             .performScrollTo().assertIsDisplayed()
 
     private fun chip(name: String) = app.compose.onNode(hasText(name) and isSelectable())
@@ -397,8 +483,10 @@ class DocumentListWalkthroughTest {
         app.compose.onNodeWithContentDescription(app.text(R.string.filter_remove, name)).performClick()
 
     private fun click(@StringRes name: Int) {
-        app.compose.onNode(hasText(app.text(name)) and hasClickAction()).performClick()
+        button(name).performClick()
     }
+
+    private fun button(@StringRes name: Int) = app.compose.onNode(hasText(app.text(name)) and hasClickAction())
 
     private companion object {
         /** In light and dark: 28 % of the folder's colour on a card in "Paper and ink". */
