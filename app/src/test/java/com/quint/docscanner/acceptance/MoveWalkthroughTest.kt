@@ -77,6 +77,7 @@ class MoveWalkthroughTest {
     @Config(qualifiers = "+de-rDE-night")
     fun anOpenDocument_staysOpenWhenItIsMovedToANewFolder_inGermanAndDark() {
         app.openSampleArchive()
+        id = app.document("Car policy.pdf").metadataId
         app.compose.onNodeWithText("Car policy").performClick()
         app.waitForText(shown("Car policypdf"))
         app.openDocumentMenu("Car policy")
@@ -252,6 +253,8 @@ class MoveWalkthroughTest {
     fun aMoveThatStillGoesOn_isNotSettledByAnotherScreen() {
         app.openSampleArchive()
         val document = app.document("Car policy.pdf")
+        id = document.metadataId
+        app.archive.storage.failsAfterMoving = true
         // Each screen has one of its own.
         val (first, second) = List(2) { ArchiveRepository(app.compose.activity) }
         val hasBegun = CountDownLatch(1)
@@ -259,19 +262,24 @@ class MoveWalkthroughTest {
         app.archive.storage.beforeMoving = {
             hasBegun.countDown()
             mayMove.await(10, TimeUnit.SECONDS)
+            // From now on, only the note says where the document is.
+            app.archive.storage.unlistable += "Taxes"
         }
         runBlocking {
             val move = launch(Dispatchers.IO) {
-                first.moveDocument(app.archive.uri, ArchiveFolder("Insurance"), document, ArchiveFolder("Taxes"))
+                runCatching {
+                    first.moveDocument(app.archive.uri, ArchiveFolder("Insurance"), document, ArchiveFolder("Taxes"))
+                }
             }
             withContext(Dispatchers.IO) { assertTrue(hasBegun.await(10, TimeUnit.SECONDS)) }
-            val settling = launch(Dispatchers.IO) { second.settleMove(app.archive.uri) }
-            delay(300)
-            assertTrue(settling.isActive)
+            val settling = launch(Dispatchers.IO) { runCatching { second.settleMove(app.archive.uri) } }
+            // Without waiting, it would forget the note by now.
+            delay(500)
             mayMove.countDown()
             move.join()
             settling.join()
         }
+        app.archive.makeReadable()
         app.reloadArchive()
         assertMoved()
     }
@@ -371,7 +379,7 @@ class MoveWalkthroughTest {
         val document = app.document("Car policy.pdf")
         assertEquals(folder, document.folderName)
         assertEquals(LocalDate.of(2026, 3, 1), document.documentDate)
-        if (id != null) assertEquals(id, document.metadataId)
+        assertEquals(checkNotNull(id), document.metadataId)
     }
 
     private companion object {

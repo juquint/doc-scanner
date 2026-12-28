@@ -483,7 +483,14 @@ class ArchiveRepository(
             val moved = inTarget.find { it.uri == move.documentUri || it.uri == reportedUri }
                 ?: inTarget.find { !it.isDirectory && it.name.equals(move.name, ignoreCase = true) }
             if (moved == null) MoveOutcome.GONE else {
-                changeAddress(rootUri.toString(), move.documentUri, moved.uri, moved.name, move.to, moved.lastModified)
+                changeAddress(
+                    rootUri.toString(),
+                    from = move.documentUri,
+                    to = moved.uri,
+                    name = moved.name,
+                    folderName = move.to,
+                    fileLastModifiedAt = moved.lastModified
+                )
                 MoveOutcome.MOVED
             }
         }
@@ -638,7 +645,6 @@ class ArchiveRepository(
     }
 
     private suspend fun moveMetadata(rename: Rename, renamedUri: Uri) {
-        val existing = metadataDao.findByUri(rename.archiveUri, rename.documentUri.toString()) ?: return
         val new = metadataDao.findByUri(rename.archiveUri, renamedUri.toString())
         // An older row is left over from a deleted document. In a newer one the user has entered the
         // details, unless they are the copied ones.
@@ -883,7 +889,12 @@ class ArchiveRepository(
         fileLastModifiedAt: Long?
     ) {
         val isKnown = changeAddress(
-            rename.archiveUri, rename.documentUri, renamedUri, renamedName, rename.folderName, fileLastModifiedAt
+            rename.archiveUri,
+            from = rename.documentUri,
+            to = renamedUri,
+            name = renamedName,
+            folderName = rename.folderName,
+            fileLastModifiedAt = fileLastModifiedAt
         )
         if (!isKnown) {
             metadataFor(
