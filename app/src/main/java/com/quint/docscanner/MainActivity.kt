@@ -901,8 +901,9 @@ private fun DateFilterDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.date_filter_title)) },
         text = {
+            // In landscape or with a large font, not everything fits.
             Column(
-                modifier = Modifier.heightIn(max = 560.dp),
+                modifier = Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(stringResource(R.string.date_field), style = MaterialTheme.typography.labelLarge)
@@ -1697,7 +1698,12 @@ private fun SingleDatePickerDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     ) {
-        DatePicker(state = pickerState, dateFormatter = pickerFormatter)
+        // In landscape, the calendar does not fit.
+        DatePicker(
+            state = pickerState,
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            dateFormatter = pickerFormatter
+        )
     }
 }
 
