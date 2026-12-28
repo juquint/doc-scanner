@@ -106,7 +106,7 @@ class SampleStorage(val directory: File) {
     @Volatile
     var writesLeft: Int? = null
 
-    /** The id of a file that loses the connection as soon as it is opened for writing. */
+    /** How the id of a file begins that loses the connection as soon as it is opened for writing. */
     var losesConnectionAt: String? = null
 
     /** Ids of files that cannot be opened for reading. */
@@ -308,7 +308,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
             failIf(documentId in storage.unreadable)
         }
         if (isWrite) {
-            if (documentId == storage.losesConnectionAt) storage.isUnreachable = true
+            if (storage.losesConnectionAt?.let(documentId::startsWith) == true) storage.isUnreachable = true
             failIf(storage.isUnreachable)
             storage.writes++
             storage.onWrite()

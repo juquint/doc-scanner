@@ -1313,7 +1313,7 @@ class DocumentReaderTest {
         content: String = name
     ): String {
         val scan = File(temporaryFolder.root, "$content-source.pdf").apply { writeBytes(samplePdf(content)) }
-        return repository.savePdf(Uri.fromFile(scan), archive.uri, ArchiveFolder("Insurance"), name, details)
+        return repository.savePdf(Uri.fromFile(scan), archive.uri, ArchiveFolder("Insurance"), name, details).name
     }
 
     private suspend fun rename(from: String, to: String) =

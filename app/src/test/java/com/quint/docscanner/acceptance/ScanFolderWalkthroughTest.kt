@@ -72,8 +72,8 @@ class ScanFolderWalkthroughTest {
     @Test
     fun aFolderThatCannotBeRemembered_isNoErrorForTheSavedScan() {
         app.openSampleArchive()
-        // DataStore writes to this file first.
-        File(app.compose.activity.filesDir, "datastore/archive_settings.preferences_pb.tmp").mkdirs()
+        // DataStore writes to this file first, and deletes it after a failure unless something is in it.
+        File(app.compose.activity.filesDir, "datastore/archive_settings.preferences_pb.tmp/kept").mkdirs()
         app.finishScan()
         choose("Medical")
         save("Letter")

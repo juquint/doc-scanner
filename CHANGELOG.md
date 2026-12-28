@@ -14,11 +14,13 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ### Geändert
 
+- Beim Speichern eines Scans lässt die App Zeichen weg oder ersetzt sie, die Netzlaufwerke nicht erlauben: Aus „Rechnung 12:30?“ wird „Rechnung 12-30“
 - Eine andere PDF-App, zum Beispiel zum Drucken oder Unterschreiben, erreichst du über „In anderer App öffnen“ im Menü des Dokuments
 - Kommst du aus einem Dokument oder den Einstellungen zurück, steht die Dokumentenliste noch an derselben Stelle
 
 ### Behoben
 
+- Bricht beim Speichern eines Scans die Verbindung ab oder beendet Android die App, bleibt im Archiv kein abgeschnittenes PDF mehr zurück, das wie gespeichert aussieht. Du kannst den Scan danach unter demselben Namen noch einmal speichern. Auf der FRITZ!Box kann es länger dauern, bis die App das Speichern meldet, weil sie wartet, bis alles angekommen ist
 - Ein Scan geht nicht mehr aus Versehen verloren, bevor er gespeichert ist: Ein Tippen neben das Fenster nach dem Scannen ändert nichts mehr, und bei „Zurück“ fragt die App, ob sie den Scan verwerfen soll. „Abbrechen“ verwirft ihn wie bisher sofort
 - Wechselst du nach dem Scannen in eine andere App und Android beendet DocScanner inzwischen, kannst du den Scan danach trotzdem noch speichern. Ordner, Angaben und Name stehen noch so im Fenster nach dem Scannen, wie du sie eingegeben hast
 - Im Querformat und mit sehr großer Schrift erreichst du im Datumsfilter jetzt alle Monate und beide Daten eines eigenen Zeitraums. Auch im Kalender, in dem du ein Datum auswählst, sind im Querformat alle Tage erreichbar

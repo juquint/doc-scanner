@@ -82,8 +82,10 @@ class AcceptanceRule : TestRule {
     lateinit var backupLocation: SampleBackupLocation
         private set
 
-    /** The file that the scanner returns. */
-    val scan: File get() = File(temporaryFolder.root, "scan.pdf")
+    private var scans = 0
+
+    /** The file that the scanner returned last. It gives every scan a file of its own. */
+    val scan: File get() = File(temporaryFolder.root, "scan-$scans.pdf")
 
     /** Reads the pages of saved PDFs in place of the recognition, which needs a device. */
     val pdfs = SamplePdfTextReader()
@@ -160,6 +162,7 @@ class AcceptanceRule : TestRule {
 
     /** Like [finishScan], but does not expect the dialog that names the scan. */
     fun returnScan(readPages: suspend () -> List<String> = { emptyList() }) {
+        scans++
         scan.writeBytes(samplePdf("Scan"))
         compose.runOnUiThread {
             val viewModel = ViewModelProvider(compose.activity)[ArchiveViewModel::class.java]

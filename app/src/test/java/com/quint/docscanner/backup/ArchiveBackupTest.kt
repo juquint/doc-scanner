@@ -140,7 +140,7 @@ class ArchiveBackupTest {
     fun whatAStoppedAppLeftBehind_isReplaced() = runBlocking {
         backup.chooseLocation(location.uri)
         location.file("Insurance").mkdir()
-        location.file(BackupStorage.unfinishedPath("Insurance/Car policy.pdf")).writeText("%PDF half")
+        location.file("Insurance/old" + BackupStorage.UNFINISHED).writeText("%PDF half")
 
         assertTrue(run())
 
@@ -661,16 +661,16 @@ class ArchiveBackupTest {
     }
 
     @Test
-    fun aLeftoverThatCannotBeDeleted_holdsUpOnlyItsDocument() = runBlocking {
+    fun aLeftoverThatCannotBeDeleted_holdsUpNothing() = runBlocking {
         backup.chooseLocation(location.uri)
         location.file("Insurance").mkdir()
-        val leftover = BackupStorage.unfinishedPath("Insurance/Car policy.pdf")
+        val leftover = "Insurance/old" + BackupStorage.UNFINISHED
         location.file(leftover).writeText("%PDF half")
         location.storage.undeletable += leftover
 
-        assertFalse(run())
+        assertTrue(run())
 
-        assertEquals(ARCHIVED_FILES - "Insurance/Car policy.pdf" + leftover, location.files())
+        assertEquals(ARCHIVED_FILES + leftover, location.files())
     }
 
     @Test
@@ -848,7 +848,7 @@ class ArchiveBackupTest {
     fun aDocumentThatEndsEveryRun_doesNotKeepOthersWaiting() = runBlocking {
         backUpEverything()
         listOf("A large one", "Second", "Third").forEach { saveScan(it) }
-        location.storage.losesConnectionAt = BackupStorage.unfinishedPath("Insurance/A large one.pdf")
+        location.storage.losesConnectionAt = BackupStorage.unfinishedPrefix("Insurance/A large one.pdf")
 
         repeat(3) { attempt ->
             assertFalse(run(attempt))

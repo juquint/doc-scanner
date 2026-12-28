@@ -12,6 +12,7 @@ import com.quint.docscanner.data.CopiedFile
 import com.quint.docscanner.data.DocumentMetadataEntity
 import com.quint.docscanner.data.FolderMetadataEntity
 import com.quint.docscanner.data.ListedEntry
+import com.quint.docscanner.data.haveSameContent
 import com.quint.docscanner.data.UnrestoredState
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -83,23 +84,7 @@ internal class BackupRestorer(
             .filter { it.size != null && it.size == source.size && it.uri.toString() !in taken }
             // The one with the very same name first: its numbered neighbour may be a document of its own.
             .sortedByDescending { it.name.equals(document.name, ignoreCase = true) }
-            .firstOrNull { hasSameContent(it.uri, source.uri) }
-    }
-
-    private suspend fun hasSameContent(first: Uri, second: Uri): Boolean = open(first).use { one ->
-        open(second).use { other ->
-            val a = ByteArray(BLOCK)
-            val b = ByteArray(BLOCK)
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val count = one.readNBytes(a, 0, BLOCK)
-                if (count != other.readNBytes(b, 0, BLOCK)) return false
-                if (count == 0) return true
-                if (!a.contentEquals(b)) return false
-            }
-            @Suppress("UNREACHABLE_CODE")
-            false
-        }
+            .firstOrNull { resolver.haveSameContent(it.uri, source.uri) }
     }
 
     /** The details and the copy at once, so that the document counts as restored only with both. */
