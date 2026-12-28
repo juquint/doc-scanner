@@ -7,12 +7,13 @@ import com.quint.docscanner.recognition.RECOGNIZED_KINDS
 import java.text.Collator
 import java.util.Locale
 
-/** The order of kinds and senders in every list. English sorts umlauts the same way as German. */
+/** The order of kinds and senders in every list, also in `assets/backup-page.html`. English sorts umlauts the same way as German. */
 val ALPHABETICAL: Comparator<Any> = Collator.getInstance(Locale.GERMAN)
 
 /**
  * The same for spellings that differ only in case. Unlike `lowercase`, it agrees with
- * `equals(ignoreCase = true)` on every letter, also on the Turkish ı and İ.
+ * `equals(ignoreCase = true)` on every letter, also on the Turkish ı and İ. `keyOf` in
+ * `assets/backup-page.html` does the same.
  */
 fun withoutCase(text: String): String =
     String(CharArray(text.length) { text[it].uppercaseChar().lowercaseChar() })

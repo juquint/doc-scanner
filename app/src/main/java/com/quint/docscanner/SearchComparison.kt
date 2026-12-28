@@ -18,13 +18,16 @@ private const val APOSTROPHES = "'\u2019"
 private const val MIN_LETTERS_TO_TRANSLATE = 3
 
 /** The German and the English term of each kind in the list, and of "document". */
-private val FOLDED_TERMS: List<Pair<String, String>> by lazy {
+internal val TRANSLATED_TERMS: List<Pair<String, String>> by lazy {
     val documentTerms = documentTermIn(TextLanguage.GERMAN) to documentTermIn(TextLanguage.ENGLISH)
-    (RECOGNIZED_KINDS.map { it.german to it.english } + documentTerms)
-        .map { (german, english) -> folded(german) to folded(english) }
+    RECOGNIZED_KINDS.map { it.german to it.english } + documentTerms
 }
 
-/** One word that a search asks for. */
+private val FOLDED_TERMS: List<Pair<String, String>> by lazy {
+    TRANSLATED_TERMS.map { (german, english) -> folded(german) to folded(english) }
+}
+
+/** One word that a search asks for. `assets/backup-page.html` repeats the rules: change both, and `search-cases.json`. */
 class SearchWord private constructor(
     internal val folded: String,
     /**

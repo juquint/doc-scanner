@@ -811,6 +811,7 @@ class ArchiveViewModel(
         val folders = repository.listFolders(rootUri)
         val rootName = repository.rootName(rootUri)
         val listings = folders.entries.map { folder -> repository.listDocuments(rootUri, folder) }
+        // `assets/backup-page.html` begins with the same order.
         val documents = listings.flatMap { it.entries }.sortedByDescending(ArchiveDocument::lastModified)
         // While the storage provider is still loading, a missing document need not be deleted.
         if (folders.isComplete && listings.all { it.isComplete }) {

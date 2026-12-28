@@ -250,8 +250,8 @@ class ArchiveBackupTest {
         backUpEverything()
         repository.renameDocument(archive.uri, ArchiveFolder("Insurance"), document("Car policy"), "Car")
         saveScan("Letter")
-        // Enough for the data file and one of the two PDFs, so the old copy cannot be cleared away yet.
-        location.storage.writesLeft = 2
+        // Enough for the data file, the page and one of the two PDFs, so the old copy cannot be cleared away yet.
+        location.storage.writesLeft = 3
         assertFalse(run())
         assertTrue("Insurance/Car.pdf" in location.files())
         location.storage.writesLeft = null
@@ -314,7 +314,8 @@ class ArchiveBackupTest {
 
         assertTrue(run())
 
-        assertEquals(writesBefore + 1, location.storage.writes)
+        // The data file and the page.
+        assertEquals(writesBefore + 2, location.storage.writes)
         val data = location.data()
         assertEquals(LocalDate.of(2020, 1, 2), data.documents.single { it.name == "Car policy.pdf" }.documentDate)
         assertEquals(FolderColor.PINK, data.folders.single { it.name == "Insurance" }.color)
@@ -531,8 +532,8 @@ class ArchiveBackupTest {
         assertTrue(run())
 
         assertEquals(ARCHIVED_FILES - "Insurance/Car policy.pdf" + "Insurance/Car.pdf", location.files())
-        // The renamed PDF and the data file.
-        assertEquals(2, moved.writes)
+        // The renamed PDF, the data file and the page.
+        assertEquals(3, moved.writes)
         assertUpToDate()
     }
 
@@ -604,7 +605,7 @@ class ArchiveBackupTest {
     @Test
     fun aLocationChosenAgainAfterAnInterruptedFirstRun_getsNoSecondCopies() = runBlocking {
         backup.chooseLocation(location.uri)
-        location.storage.writesLeft = 4
+        location.storage.writesLeft = 5
         assertFalse(run())
         assertEquals(3, location.files().count { it.endsWith(".pdf") })
         location.storage.writesLeft = null
@@ -701,7 +702,7 @@ class ArchiveBackupTest {
     @Test
     fun whatHasArrivedBeforeTheConnectionBroke_isNotSentAgain() = runBlocking {
         backup.chooseLocation(location.uri)
-        location.storage.writesLeft = 4
+        location.storage.writesLeft = 5
         assertFalse(run())
         assertEquals(BackupProblem.NOT_REACHABLE, status().problem)
         val writesBefore = location.storage.writes
@@ -710,15 +711,15 @@ class ArchiveBackupTest {
 
         assertTrue(run())
 
-        // The two missing PDFs, and the data file before and after them.
-        assertEquals(writesBefore + 4, location.storage.writes)
+        // The two missing PDFs, and the data file and the page before and after them.
+        assertEquals(writesBefore + 6, location.storage.writes)
         assertUpToDate()
     }
 
     @Test
     fun detailsChangedAfterThePdfHasArrived_stillWait() = runBlocking {
         backup.chooseLocation(location.uri)
-        location.storage.writesLeft = 4
+        location.storage.writesLeft = 5
         assertFalse(run())
         assertEquals(5, status().waitingDocuments)
         repository.updateDocumentDetails(archive.uri, document("Car policy"), DocumentDetails(kind = "Police"))
@@ -798,7 +799,13 @@ class ArchiveBackupTest {
             var access = 0
             // The access fails, and the look whether the location answers does too.
             location.storage.fails = { ++access in failing..failing + 1 }
-            if (!run()) assertEquals("access $failing", BackupProblem.NOT_REACHABLE, status().problem)
+            if (!run()) {
+                val status = status()
+                // If only the page is missing, every document is backed up and there is nothing to report.
+                val isOnlyThePage = status.outstanding.singleOrNull() is OutstandingChange.Page
+                val expected = if (isOnlyThePage) null else BackupProblem.NOT_REACHABLE
+                assertEquals("access $failing", expected, status.problem)
+            }
         }
     }
 
@@ -811,8 +818,8 @@ class ArchiveBackupTest {
 
         assertEquals(BackupProblem.NOT_WRITABLE, status().problem)
         assertTrue(status().problemDetail!!.contains("Document 1 of 5"))
-        // The data file, once when choosing and once in the run, and three PDFs.
-        assertEquals(5, location.storage.writes)
+        // The data file, once when choosing and once in the run, the page, and three PDFs.
+        assertEquals(6, location.storage.writes)
         val tried = location.storage.writes
         // Only the first two of this run get through.
         location.storage.onWrite = {
