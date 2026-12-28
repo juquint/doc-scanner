@@ -153,10 +153,11 @@ class ViewerWalkthroughTest {
         assertEquals("It is not loaded again", 1, app.viewer.openings)
 
         // As when Android has ended the app while the user was in another one.
-        app.restartApp()
+        app.returnAfterAndroidEndedTheApp()
         app.waitForText(shown("Car policypdf"))
         assertEquals(1, app.viewer.open)
         // Its details have come from the archive again.
+        app.compose.waitUntil(10_000) { "Car policy.pdf" in app.documentNames() }
         chooseInViewer("Car policy", R.string.edit_details)
         app.compose.onNodeWithText("1 Mar 2026").assertExists()
     }
@@ -259,7 +260,7 @@ class ViewerWalkthroughTest {
         app.compose.onNode(hasSetTextAction()).performTextReplacement("policy")
         open("Car policy")
         app.waitForText(shown("Car policypdf"))
-        app.restartApp()
+        app.returnAfterAndroidEndedTheApp()
         Espresso.pressBack()
 
         app.waitForText("Car policy")
@@ -350,8 +351,7 @@ class ViewerWalkthroughTest {
         open("Home contents")
         app.waitForText(shown("Home contentspdf"))
         app.archive.storage.isStillArriving = true
-        app.compose.runOnUiThread { app.compose.activity.viewModelStore.clear() }
-        app.compose.activityRule.scenario.recreate()
+        app.returnAfterAndroidEndedTheApp()
         app.waitForText(app.text(R.string.pdf_not_loaded))
         Espresso.pressBack()
         app.archive.storage.isStillArriving = false
@@ -369,7 +369,7 @@ class ViewerWalkthroughTest {
         open("Car policy")
         app.waitForText(shown("Car policypdf"))
         app.archive.storage.isUnreachable = true
-        app.restartApp()
+        app.returnAfterAndroidEndedTheApp()
         app.waitForText(app.text(R.string.pdf_not_loaded))
         // Loading the archive fails too, more than once.
         letFailuresArrive()

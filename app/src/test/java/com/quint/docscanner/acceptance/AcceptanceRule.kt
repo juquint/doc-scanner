@@ -82,6 +82,9 @@ class AcceptanceRule : TestRule {
     lateinit var backupLocation: SampleBackupLocation
         private set
 
+    /** The file that the scanner returns. */
+    val scan: File get() = File(temporaryFolder.root, "scan.pdf")
+
     /** Reads the pages of saved PDFs in place of the recognition, which needs a device. */
     val pdfs = SamplePdfTextReader()
 
@@ -111,7 +114,7 @@ class AcceptanceRule : TestRule {
     }
 
     /** Each time the activity is created, before it shows anything. */
-    private val useSampleViewer = object : Application.ActivityLifecycleCallbacks {
+    private val useSampleViewer = object : NoActivityCallbacks() {
         override fun onActivityPostCreated(activity: Activity, savedInstanceState: Bundle?) {
             val viewModel = ViewModelProvider(activity as? MainActivity ?: return)[ViewerViewModel::class.java]
             ViewerViewModel::class.java.getDeclaredField("loader").apply {
@@ -119,14 +122,6 @@ class AcceptanceRule : TestRule {
                 set(viewModel, PdfLoader(activity.applicationContext, viewer))
             }
         }
-
-        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
-        override fun onActivityStarted(activity: Activity) = Unit
-        override fun onActivityResumed(activity: Activity) = Unit
-        override fun onActivityPaused(activity: Activity) = Unit
-        override fun onActivityStopped(activity: Activity) = Unit
-        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
-        override fun onActivityDestroyed(activity: Activity) = Unit
     }
 
     override fun apply(base: Statement, description: Description): Statement =
@@ -165,7 +160,7 @@ class AcceptanceRule : TestRule {
 
     /** Like [finishScan], but does not expect the dialog that names the scan. */
     fun returnScan(readPages: suspend () -> List<String> = { emptyList() }) {
-        val scan = File(temporaryFolder.root, "scan.pdf").apply { writeBytes(samplePdf("Scan")) }
+        scan.writeBytes(samplePdf("Scan"))
         compose.runOnUiThread {
             val viewModel = ViewModelProvider(compose.activity)[ArchiveViewModel::class.java]
             val recognizer = DocumentRecognizer({
@@ -330,6 +325,24 @@ class AcceptanceRule : TestRule {
         waitUntilLoaded()
     }
 
+    /**
+     * Android ends the app in the background, and the user returns to it. [afterLeaving] happens once Android
+     * has saved the state of the screen, which is all that is left apart from what is stored.
+     */
+    fun returnAfterAndroidEndedTheApp(afterLeaving: () -> Unit = {}) {
+        val application = RuntimeEnvironment.getApplication()
+        val end = object : NoActivityCallbacks() {
+            override fun onActivityPostSaveInstanceState(activity: Activity, outState: Bundle) {
+                afterLeaving()
+                (activity as MainActivity).viewModelStore.clear()
+            }
+        }
+        application.registerActivityLifecycleCallbacks(end)
+        compose.activityRule.scenario.recreate()
+        application.unregisterActivityLifecycleCallbacks(end)
+        compose.waitForIdle()
+    }
+
     /** Sets what Android says about the installed app, as after a new installation of this [version]. */
     fun installNew(version: String) = install(version, updatedAt = INSTALLED_AT)
 
@@ -412,6 +425,16 @@ class AcceptanceRule : TestRule {
         const val TIMEOUT_MILLIS = 10_000L
         const val INSTALLED_AT = 1_800_000_000_000L
     }
+}
+
+private abstract class NoActivityCallbacks : Application.ActivityLifecycleCallbacks {
+    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+    override fun onActivityStarted(activity: Activity) = Unit
+    override fun onActivityResumed(activity: Activity) = Unit
+    override fun onActivityPaused(activity: Activity) = Unit
+    override fun onActivityStopped(activity: Activity) = Unit
+    override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+    override fun onActivityDestroyed(activity: Activity) = Unit
 }
 
 /** Gives the worker that reads documents [pdfs] and leaves the others to Android. */

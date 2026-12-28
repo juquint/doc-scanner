@@ -168,12 +168,32 @@ class ArchiveRepository(
 
     override suspend fun lastScanFolder(rootUri: Uri): String? = settings.first()[lastScanFolderKey(rootUri)]
 
-    /** The document is saved by then, so a failure only means that the next start suggests another folder. */
-    private suspend fun rememberScanFolder(rootUri: Uri, folderName: String) {
+    /**
+     * The document is saved by then. A failure only means that the next start suggests another folder, or
+     * offers the scan again if Android has ended the app meanwhile.
+     */
+    private suspend fun rememberSavedScan(sourceUri: Uri, rootUri: Uri, folderName: String) {
         try {
-            appContext.archiveDataStore.edit { it[lastScanFolderKey(rootUri)] = folderName }
+            appContext.archiveDataStore.edit {
+                it[lastScanFolderKey(rootUri)] = folderName
+                it[LAST_SAVED_SCAN] = sourceUri.toString()
+            }
         } catch (error: IOException) {
-            Log.w(TAG, "Could not remember the folder of the scan: ${error.javaClass.simpleName}")
+            Log.w(TAG, "Could not remember the saved scan: ${error.javaClass.simpleName}")
+        }
+    }
+
+    override suspend fun fateOfScan(sourceUri: Uri): ScanFate = withContext(Dispatchers.IO) {
+        try {
+            if (settings.first()[LAST_SAVED_SCAN] == sourceUri.toString()) return@withContext ScanFate.SAVED
+            contentResolver.openInputStream(sourceUri).use { input ->
+                if (input == null) ScanFate.GONE else ScanFate.UNSAVED
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not open the unsaved scan: ${error.javaClass.simpleName}")
+            ScanFate.GONE
         }
     }
 
@@ -224,7 +244,7 @@ class ArchiveRepository(
                     sender = details.sender
                 )
             )
-            rememberScanFolder(rootUri, folder.name)
+            rememberSavedScan(sourceUri, rootUri, folder.name)
             readUnreadDocuments(rootUri)
         }
         savedName
@@ -666,6 +686,9 @@ class ArchiveRepository(
     private companion object {
         const val TAG = "ArchiveRepository"
         val ARCHIVE_ROOT_URI = stringPreferencesKey("archive_root_uri")
+
+        /** The URI of the scan that was saved last. The scanner gives every scan a file of its own. */
+        val LAST_SAVED_SCAN = stringPreferencesKey("last_saved_scan")
         const val PDF_MIME_TYPE = "application/pdf"
         const val PDF_EXTENSION = ".pdf"
     }
