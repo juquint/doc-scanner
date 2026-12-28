@@ -139,7 +139,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Failed runs can have left drafts of this version. A published release is never deleted.
+          # Failed runs can have left drafts of this version. Published releases stay.
           DRAFTS=$(gh api "repos/{owner}/{repo}/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id")
           for ID in $DRAFTS; do
             gh api --silent --method DELETE "repos/{owner}/{repo}/releases/$ID"
@@ -171,7 +171,7 @@ jobs:
                 exit 0
               fi
             done
-            echo "::error::Could not confirm that $TAG was pushed. Start the workflow again. If the push did arrive, it stops and names the draft to publish."
+            echo "::error::Could not confirm that $TAG was pushed. Start the workflow again. If the push did arrive, it stops and names the draft to publish. If this happens every time, see \"Releasing\" in README.md."
             exit 1
           }
       - name: Publish release

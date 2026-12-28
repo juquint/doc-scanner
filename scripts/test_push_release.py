@@ -78,7 +78,12 @@ class PushReleaseTest(unittest.TestCase):
         )
 
     def pushed(self):
-        return "refs/tags/v1.0.0" in self.git("ls-remote", "origin")
+        """Whether the release commit has reached both main and the tag. One without the other is an error."""
+        refs = dict(reversed(line.split("\t")) for line in self.git("ls-remote", "origin").splitlines())
+        commit = self.git("rev-parse", "HEAD")
+        main, tag = refs["refs/heads/main"] == commit, refs.get("refs/tags/v1.0.0") == commit
+        self.assertEqual(main, tag)
+        return tag
 
     def test_passes_when_the_push_succeeds(self):
         self.assertEqual(0, self.run_step("accepted").returncode)
