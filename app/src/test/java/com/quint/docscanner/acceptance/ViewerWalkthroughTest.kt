@@ -1,7 +1,6 @@
 package com.quint.docscanner.acceptance
 
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -90,6 +89,9 @@ class ViewerWalkthroughTest {
         app.archive.storage.fails = { true }
         open("Car policy")
         app.waitForText(app.text(R.string.pdf_not_loaded))
+        // Reading the archive fails too, but that is no reason to close the viewer.
+        letFailuresArrive()
+        app.compose.onNodeWithText(app.text(R.string.pdf_not_loaded)).assertIsDisplayed()
         app.screenshot("viewer-not-loaded")
 
         app.archive.storage.isUnreachable = false
@@ -414,13 +416,13 @@ class ViewerWalkthroughTest {
         assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
     }
 
-    private fun assertShared(document: String, uri: Uri = app.document("$document.pdf").uri) {
+    private fun assertShared(document: String) {
         val chooser = shadowOf(app.compose.activity).nextStartedActivity
         assertEquals(Intent.ACTION_CHOOSER, chooser.action)
         val intent = chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
         assertEquals(Intent.ACTION_SEND, intent.action)
         assertEquals("application/pdf", intent.type)
-        assertEquals(uri, intent.clipData!!.getItemAt(0).uri)
+        assertEquals(app.document("$document.pdf").uri, intent.clipData!!.getItemAt(0).uri)
         assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
     }
 

@@ -252,7 +252,7 @@ class ArchiveViewModel(
     private var returningScan: UnsavedScan? = savedState.get<Bundle>(UNSAVED_SCAN)?.let(UnsavedScan::from)
     private val selectionObserver: Job
 
-    /** Whether a backup may have restored documents that are not shown, because loading them failed. */
+    /** Whether the last quiet reload has failed, so that what is shown may be outdated. */
     private var hasMissedReload = false
 
     /**
