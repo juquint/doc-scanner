@@ -29,6 +29,10 @@ Set these when you create an issue, next to its triage label:
 
 The collections #73 and #74 get none of these labels.
 
+## Priority
+
+The dispatcher starts `ready-for-agent` issues in this order: those labelled `prio-1`, then `prio-2`, then those with neither, by number within each group. Category and likelihood do not count, so a feature without a priority stands with the rest. `prio-1` also puts a single issue first. Priorities are the user's decision: set one only when they ask for it.
+
 ## Using the table
 
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.

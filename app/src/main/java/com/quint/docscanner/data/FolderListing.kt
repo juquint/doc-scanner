@@ -10,6 +10,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 
 /** A file or folder as the storage provider lists it. */
 internal data class ListedEntry(
@@ -102,6 +103,28 @@ internal fun ContentResolver.entryAt(document: Uri): ListedEntry {
         if (!cursor.moveToFirst()) throw IOException("The storage provider does not know the document")
         cursor.readEntry(document)
     }
+}
+
+/**
+ * Copies the content of [document], which has this [version]. Fails if it does not arrive completely: a
+ * lost connection can look like the end of the file, and the PDF then like a damaged one. Fails also if
+ * the file changes meanwhile.
+ */
+internal suspend fun ContentResolver.copyWhole(document: Uri, version: FileVersion, output: OutputStream) {
+    val input = openInputStream(document) ?: throw IOException("The storage provider returned no content")
+    var copied = 0L
+    input.use {
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val count = input.read(buffer)
+            if (count < 0) break
+            output.write(buffer, 0, count)
+            copied += count
+        }
+    }
+    val isWhole = version.size == null || version.size == copied
+    if (!isWhole || entryAt(document).version != version) throw IOException("The PDF has changed meanwhile")
 }
 
 /** [tree] is any document of the same tree. */

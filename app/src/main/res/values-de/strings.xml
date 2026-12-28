@@ -168,7 +168,18 @@
     <!-- Documents -->
     <string name="file_date_line">Datei: %1$s</string>
     <string name="document_options">Weitere Optionen für %1$s</string>
-    <string name="open">Öffnen</string>
+    <string name="share">Teilen</string>
+    <string name="open_elsewhere">In anderer App öffnen</string>
+    <string name="pdf_loading">Dokument wird geladen …</string>
+    <string name="pdf_not_loaded">Das Dokument konnte nicht geladen werden</string>
+    <string name="pdf_not_loaded_text">Prüfe, ob das Archiv erreichbar ist und das Handy noch Platz hat, und versuche es noch einmal.</string>
+    <string name="retry">Erneut versuchen</string>
+    <string name="pdf_gone">Das Dokument ist nicht mehr da</string>
+    <string name="pdf_gone_text">Es wurde gelöscht, verschoben oder umbenannt. Die Dokumentenliste ist auf dem neuesten Stand.</string>
+    <string name="back_to_documents">Zurück zu den Dokumenten</string>
+    <string name="document_not_handed_over">Das Dokument konnte nicht weitergegeben werden. Die App hat keinen Zugriff auf das Archiv</string>
+    <string name="pdf_unreadable">Dieses PDF lässt sich hier nicht anzeigen</string>
+    <string name="pdf_unreadable_text">Vielleicht hat es ein Passwort oder ist beschädigt. Eine andere App kann es möglicherweise öffnen.</string>
     <string name="edit_details">Details bearbeiten</string>
     <string name="delete_title">Dokument löschen?</string>
     <string name="delete_text">„%1$s“ endgültig löschen? Das lässt sich nicht rückgängig machen.</string>
@@ -233,7 +244,7 @@
     <string name="scanner_opening">Scanner wird geöffnet …</string>
     <string name="scan_needs_folder">Erstelle oder wähle vor dem Scannen einen Ordner</string>
     <string name="save_needs_folder">Wähle einen Ordner für das Dokument</string>
-    <string name="no_pdf_viewer">Es ist keine App zum Anzeigen von PDFs installiert</string>
+    <string name="no_pdf_viewer">Es ist keine andere App zum Anzeigen von PDFs installiert</string>
     <string name="scanner_no_pdf">Der Scanner hat kein PDF geliefert</string>
 
     <!-- What failed. The cause follows after a colon, see error_with_cause -->
