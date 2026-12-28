@@ -22,5 +22,8 @@ class FolderAttempt(val name: String, private val namesBefore: Set<String>) {
         name.indices.all { name[it] == other[it] || !name[it].isLetterOrDigit() }
 }
 
-/** The operation failed, but the document has changed, so the archive has to be loaded again. */
-class DocumentChangedException(text: UiText) : ArchiveException(text)
+/** The operation failed, but what the archive holds has changed or may have, so it has to be loaded again. */
+open class DocumentChangedException(text: UiText) : ArchiveException(text)
+
+/** It is not certain whether the operation has failed. The archive may show it once it is loaded again. */
+class ChangeUnconfirmedException(text: UiText) : DocumentChangedException(text)

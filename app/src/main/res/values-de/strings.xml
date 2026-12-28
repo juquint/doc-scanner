@@ -278,7 +278,8 @@
     <string name="cause_name_taken">Es gibt bereits ein Dokument mit dem Namen „%1$s“</string>
     <string name="cause_document_gone">Das Dokument gibt es nicht mehr</string>
     <string name="cause_document_moved">Unter diesem Namen gibt es das Dokument nicht mehr</string>
-    <string name="cause_document_not_deleted">Der Speicheranbieter konnte das Dokument nicht löschen</string>
+    <string name="cause_document_not_deleted">Es ist noch da. Vielleicht ist es gerade am PC geöffnet</string>
+    <string name="cause_deletion_unconfirmed">Die Verbindung ist abgebrochen. Deshalb ist nicht sicher, ob das Dokument gelöscht wurde</string>
     <string name="cause_pdf_not_created">Das PDF konnte im Ordner nicht angelegt werden</string>
     <string name="cause_scan_not_readable">Das gescannte PDF konnte nicht geöffnet werden</string>
     <string name="cause_pdf_not_writable">Das neue PDF konnte nicht beschrieben werden</string>
@@ -294,7 +295,9 @@
     <string name="cause_rename_unconfirmed">Der Speicheranbieter hat den neuen Namen nicht bestätigt</string>
     <string name="cause_rename_unsupported">Dieser Speicheranbieter kann PDFs weder umbenennen noch als Ersatz neu anlegen</string>
     <string name="cause_rename_copy_failed">Das PDF konnte beim Umbenennen nicht kopiert werden</string>
-    <string name="cause_rename_original_kept">Der Speicheranbieter kann das ursprüngliche PDF weder umbenennen noch löschen. Es ist unverändert geblieben</string>
+    <string name="cause_rename_original_kept">Das PDF lässt sich weder umbenennen noch löschen. Vielleicht ist es gerade am PC geöffnet. Es ist unverändert</string>
+    <string name="cause_rename_copy_left">Das Dokument ist unverändert, aber im Ordner kann eine Kopie mit dem Namen „%1$s“ geblieben sein. Sie ist vielleicht unvollständig</string>
+    <string name="cause_rename_original_unconfirmed">Es ist nicht sicher, ob das ursprüngliche PDF gelöscht wurde. Das Dokument kann doppelt im Ordner sein, als „%1$s“ und „%2$s“</string>
     <string name="cause_no_archive">Es ist kein Archiv ausgewählt</string>
     <string name="cause_backup_not_usable">Er ist gerade nicht erreichbar, oder die App kann dort nichts speichern</string>
     <string name="cause_backup_archive_changed">Du hast inzwischen ein anderes Archiv gewählt. Wähle den Ordner noch einmal aus</string>
