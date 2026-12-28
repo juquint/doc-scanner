@@ -259,7 +259,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(openDocument?.id, openDocument?.document?.uri, pdfContent) {
                 viewerViewModel.show(openDocument)
                 // The document may have been renamed or deleted on a PC.
-                if (viewerViewModel.contentOf(openDocument) == PdfContent.NotLoaded) archiveViewModel.reloadQuietly()
+                if (viewerViewModel.contentOf(openDocument) is PdfContent.NotLoaded) archiveViewModel.lookForOpenDocument()
             }
             DocScannerTheme(colorTheme) {
                 ArchiveScreen(
@@ -272,10 +272,7 @@ class MainActivity : ComponentActivity() {
                     onScan = ::startScan,
                     documentActions = documentActions,
                     pdfContent = pdfContent,
-                    onRetryOpening = {
-                        viewerViewModel.retry(it)
-                        archiveViewModel.reloadIfMissed()
-                    },
+                    onRetryOpening = viewerViewModel::retry,
                     onCloseDocument = archiveViewModel::closeDocument,
                     onChooseScanFolder = archiveViewModel::chooseScanFolder,
                     onSavePendingScan = archiveViewModel::savePendingScan,

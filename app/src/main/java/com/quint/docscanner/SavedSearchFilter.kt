@@ -25,8 +25,8 @@ fun DocumentSearchFilter.toBundle(): Bundle = bundleOf(
     SENDERS to ArrayList(senders.values)
 )
 
-/** What an earlier version of the app has stored and this one does not know is left out. */
-fun searchFilterFrom(bundle: Bundle) = DocumentSearchFilter(
+/** Null if [bundle] is empty. What another version of the app has stored and this one does not know is left out. */
+fun searchFilterFrom(bundle: Bundle) = if (bundle.isEmpty) null else DocumentSearchFilter(
     query = bundle.getString(QUERY).orEmpty(),
     folderName = bundle.getString(FOLDER),
     dateFilter = DocumentDateField.entries.find { it.name == bundle.getString(DATE_FIELD) }?.let {

@@ -112,6 +112,10 @@ class SampleStorage(val directory: File) {
     /** Ids of files that cannot be opened for reading. */
     val unreadable = mutableSetOf<String>()
 
+    /** How often the archive itself was listed. */
+    @Volatile
+    var rootListings = 0
+
     /** Called with its id whenever a file is opened for reading. */
     @Volatile
     var onRead: (id: String) -> Unit = {}
@@ -254,6 +258,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         sortOrder: String?
     ): Cursor = MatrixCursor(projection ?: COLUMNS).apply {
         failIf(storage.fails())
+        if (parentDocumentId == SampleArchiveProvider.ROOT_ID) storage.rootListings++
         if (parentDocumentId == storage.slowFolder) {
             storage.isListingWaiting = true
             failIf(!storage.listingGate.await(30, TimeUnit.SECONDS))

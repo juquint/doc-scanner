@@ -225,8 +225,8 @@ class ArchiveViewModel(
     private val currentState = mutableStateOf(
         ArchiveUiState(
             isFindingArchive = true,
-            openDocument = savedState.get<Bundle>(OPEN_DOCUMENT)?.takeUnless { it.isEmpty }?.let(OpenDocument::fromBundle),
-            searchFilter = savedState.get<Bundle>(SEARCH_FILTER)?.takeUnless { it.isEmpty }?.let(::searchFilterFrom) ?: DocumentSearchFilter()
+            openDocument = savedState.get<Bundle>(OPEN_DOCUMENT)?.let(OpenDocument::fromBundle),
+            searchFilter = savedState.get<Bundle>(SEARCH_FILTER)?.let(::searchFilterFrom) ?: DocumentSearchFilter()
         )
     )
     var uiState: ArchiveUiState
@@ -241,6 +241,9 @@ class ArchiveViewModel(
     private val shownRoot = MutableStateFlow<Uri?>(null)
 
     private var recognition: Job? = null
+
+    /** Of [lookForOpenDocument]. */
+    private var lookup: Job? = null
 
     /** The images of the pending scan, for the recognition. */
     private var scannedPages = emptyList<Uri>()
@@ -316,31 +319,35 @@ class ArchiveViewModel(
         }
     }
 
-    fun appOpened() = reloadIfMissed()
-
-    /** Tries again if the last quiet reload has failed. */
-    fun reloadIfMissed() {
+    fun appOpened() {
         if (hasMissedReload) reloadQuietly()
     }
 
     /**
-     * Shows what a backup has put into the archive, or what has become of a document that cannot be
-     * opened. The user has not asked for this, so a message and an open dialog stay, and a failure is no reason to tell them that the archive is lost.
+     * Finds out what has become of the open document, which cannot be loaded. Only once at a time, however
+     * often the user tries again.
      */
-    fun reloadQuietly() {
-        viewModelScope.launch {
-            archiveAccess.withLock {
-                val rootUri = uiState.rootUri ?: return@withLock
-                try {
-                    val archive = readArchive(rootUri)
-                    if (rootUri == uiState.rootUri) uiState = uiState.withArchive(archive)
-                    hasMissedReload = false
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    Log.w(TAG, "Could not reload the archive", error)
-                    hasMissedReload = true
-                }
+    fun lookForOpenDocument() {
+        if (lookup?.isActive != true) lookup = reloadQuietly()
+    }
+
+    /**
+     * Shows what a backup has put into the archive, or what has become of a document that cannot be
+     * opened. The user has not asked for this, so a message and an open dialog stay, and a failure is no
+     * reason to tell them that the archive is lost.
+     */
+    fun reloadQuietly(): Job = viewModelScope.launch {
+        archiveAccess.withLock {
+            val rootUri = uiState.rootUri ?: return@withLock
+            try {
+                val archive = readArchive(rootUri)
+                if (rootUri == uiState.rootUri) uiState = uiState.withArchive(archive)
+                hasMissedReload = false
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not reload the archive", error)
+                hasMissedReload = true
             }
         }
     }
@@ -590,16 +597,16 @@ class ArchiveViewModel(
 
         viewModelScope.launch {
             runOperation(R.string.failed_rename_document) {
-                var renamed: ArchiveDocument? = null
+                var isRenamed = false
                 val message = try {
-                    val result = repository.renameDocument(rootUri, folder, document, requestedName)
-                    renamed = result
-                    UiText(R.string.document_renamed, result.name)
+                    val newName = repository.renameDocument(rootUri, folder, document, requestedName)
+                    isRenamed = true
+                    UiText(R.string.document_renamed, newName)
                 } catch (error: DocumentChangedException) {
                     failureText(R.string.failed_rename_document, error)
                 }
-                finishAndReload(rootUri, keepsMessage = renamed == null) {
-                    it.withChanged(document, renamed ?: document).copy(
+                finishAndReload(rootUri, keepsMessage = !isRenamed) {
+                    it.copy(
                         documentBeingRenamed = null,
                         suggestedDocumentName = null,
                         message = message
@@ -631,9 +638,9 @@ class ArchiveViewModel(
         val document = uiState.documentBeingEdited ?: return
         viewModelScope.launch {
             runOperation(R.string.failed_update_details) {
-                val updated = repository.updateDocumentDetails(rootUri, document, details)
+                repository.updateDocumentDetails(rootUri, document, details)
                 finishAndReload(rootUri) {
-                    it.withChanged(document, updated).copy(
+                    it.copy(
                         documentBeingEdited = null,
                         message = UiText(R.string.details_updated)
                     )
@@ -734,12 +741,6 @@ class ArchiveViewModel(
     fun messageShown() {
         uiState = uiState.copy(message = null)
     }
-
-    /** The viewer goes on with what the change has led to even if the archive cannot be read afterwards. */
-    private fun ArchiveUiState.withChanged(before: ArchiveDocument, after: ArchiveDocument) = copy(
-        documents = documents.map { if (it.uri == before.uri) after else it },
-        openDocument = openDocument?.let { if (it.shows(before)) it.copy(document = after) else it }
-    )
 
     /** Another archive starts without anything that belongs to the previous one. A pending scan stays. */
     private fun ArchiveUiState.withRoot(uri: Uri) = if (uri == rootUri) this else copy(
@@ -890,8 +891,10 @@ class ArchiveViewModel(
         state.copy(chosenScanFolder = state.folders.find { it.name == folder?.name } ?: folder)
     }
 
+    /** Closes the viewer: what it knows of the document can be outdated, and the page for reconnecting has to be seen. */
     private fun ArchiveUiState.withLoadFailure(error: Exception) = copy(
         archiveLoadFailed = true,
+        openDocument = null,
         message = failureText(R.string.failed_open_archive, error)
     )
 

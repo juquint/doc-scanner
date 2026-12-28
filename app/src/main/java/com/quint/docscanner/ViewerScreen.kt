@@ -94,7 +94,7 @@ fun ViewerScreen(
                         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     )
                 }
-                PdfContent.NotLoaded ->
+                is PdfContent.NotLoaded ->
                     if (isGone) Hint(R.string.pdf_gone, R.string.pdf_gone_text, R.string.back_to_documents, onClose)
                     else Hint(R.string.pdf_not_loaded, R.string.pdf_not_loaded_text, R.string.retry, onRetry)
                 PdfContent.Unreadable -> Hint(

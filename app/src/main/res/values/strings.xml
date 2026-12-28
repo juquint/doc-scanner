@@ -181,7 +181,7 @@
     <string name="pdf_not_loaded_text">Check that the archive can be reached and the phone has space left, and try again.</string>
     <string name="retry">Try again</string>
     <string name="pdf_gone">The document is no longer there</string>
-    <string name="pdf_gone_text">It was deleted, moved or renamed outside the app. The list of documents is up to date.</string>
+    <string name="pdf_gone_text">It was deleted, moved or renamed. The list of documents is up to date.</string>
     <string name="back_to_documents">Back to the documents</string>
     <string name="document_not_handed_over">Could not hand over the document. The app has no access to the archive</string>
     <string name="pdf_unreadable">This PDF cannot be shown here</string>

@@ -20,8 +20,8 @@ sealed interface PdfContent {
     data object Loading : PdfContent
     data class Shown(val pdf: OpenPdf) : PdfContent
 
-    /** The PDF could not be fetched. It may work later. */
-    data object NotLoaded : PdfContent
+    /** The PDF could not be fetched. It may work later. Each failure is another one, so that each is noticed. */
+    class NotLoaded : PdfContent
 
     /** It is damaged or has a password. */
     data object Unreadable : PdfContent
@@ -52,7 +52,7 @@ class ViewerViewModel(private val loader: PdfLoader) : ViewModel() {
     }
 
     fun retry(document: OpenDocument) {
-        if (document.id == shownId && content == PdfContent.NotLoaded) load(document)
+        if (document.id == shownId && content is PdfContent.NotLoaded) load(document)
     }
 
     private fun load(document: OpenDocument) {
@@ -69,7 +69,7 @@ class ViewerViewModel(private val loader: PdfLoader) : ViewModel() {
             } catch (error: Exception) {
                 // Only the type, because a message can contain the name of the document.
                 Log.w(TAG, "Could not load a PDF: ${error.javaClass.simpleName}")
-                PdfContent.NotLoaded
+                PdfContent.NotLoaded()
             }
             // If it was cancelled, it can still fail with another error, and another document is open by now.
             ensureActive()

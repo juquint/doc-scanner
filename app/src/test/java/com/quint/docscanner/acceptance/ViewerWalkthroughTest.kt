@@ -123,13 +123,7 @@ class ViewerWalkthroughTest {
 
     @Test
     fun aDocumentFoundByItsText_opensOnThePageOfTheMatch() {
-        app.pdfs.put("Scan", "Musterfunk GmbH", "Zählernummer 12 345 6")
-        app.openSampleArchive()
-        app.finishScan()
-        app.compose.onNodeWithText("PDF name").performTextReplacement("Letter")
-        app.compose.onNodeWithText("Save").performClick()
-        app.waitForText("Letter")
-        app.letReadingStart()
+        openArchiveWithReadLetter()
         app.compose.onNode(hasSetTextAction()).performTextReplacement("zahlernummer")
         app.waitForText("Found in the text (1)")
         open("Letter")
@@ -183,15 +177,63 @@ class ViewerWalkthroughTest {
     }
 
     @Test
-    fun aRenamedDocument_hasItsNewName_evenIfTheArchiveCannotBeReadAfterwards() {
+    fun ifTheConnectionIsLostWhileRenaming_theArchiveIsConnectedAgainBeforeTheDocumentIsUsed() {
         app.openSampleArchive()
         open("Car policy")
         app.waitForText(shown("Car policypdf"))
-        app.archive.makeUnlistableOnceRenaming(SampleArchiveProvider.ROOT_ID)
-        renameInViewer("Car policy", "Car insurance")
+        // The file has its new name, but neither the answer nor the listing arrives.
+        app.archive.storage.failsAfterRenaming = true
+        app.archive.makeUnlistableOnceRenaming("Insurance")
+        app.renameDocument("Car policy", "Car insurance")
+        app.waitForText(app.text(R.string.reconnect_choose))
+        app.screenshot("viewer-reconnect")
+        assertClosed()
 
+        app.archive.storage.failsAfterRenaming = false
+        app.archive.makeReadable()
+        app.pickSampleArchive(R.string.reconnect_choose)
         app.waitForText("Car insurance")
-        app.compose.onNodeWithText(shown("Car policypdf")).assertIsDisplayed()
+        open("Car insurance")
+        app.waitForText(shown("Car policypdf"))
+        app.compose.onNodeWithContentDescription(app.text(R.string.share)).performClick()
+        assertShared("Car insurance")
+    }
+
+    @Test
+    fun ifTheArchiveCannotBeReadAfterAndroidHasEndedTheApp_itIsConnectedAgainFirst() {
+        app.openSampleArchive()
+        open("Car policy")
+        app.waitForText(shown("Car policypdf"))
+        // The document itself still arrives.
+        app.returnAfterAndroidEndedTheApp { app.archive.makeUnlistable() }
+
+        app.waitForText(app.text(R.string.reconnect_choose))
+        assertClosed()
+    }
+
+    @Test
+    fun howeverOftenTheUserTriesAgain_theArchiveIsReadOnceAtATime() {
+        app.openSampleArchive()
+        app.archive.storage.isStillArriving = true
+        val storage = app.archive.storage
+        val before = storage.rootListings
+        open("Car policy")
+        app.waitForText(app.text(R.string.pdf_not_loaded))
+        letFailuresArrive()
+        // Reading the archive lists it more than once.
+        val once = storage.rootListings - before
+        assertTrue(once > 0)
+
+        app.archive.makeSlow()
+        repeat(4) {
+            app.compose.onNodeWithText(app.text(R.string.retry)).performClick()
+            app.waitForText(app.text(R.string.pdf_not_loaded))
+            letFailuresArrive()
+        }
+        app.finishSlowListing()
+        letFailuresArrive()
+
+        assertEquals(before + 2 * once, storage.rootListings)
     }
 
     @Test
@@ -241,7 +283,7 @@ class ViewerWalkthroughTest {
     }
 
     @Test
-    fun theMenuInTheViewer_changesDeletesAndHandsOverTheDocument_inGermanAndDark() {
+    fun theMenuInTheViewer_offersToChangeHandOverAndDelete_inGermanAndDark() {
         app.openSampleArchive()
         open("Assessment with a deliberately long name to check wrapping")
         app.waitForText(shown("Assessment with a deliberately long name to check wrappingpdf"))
@@ -293,40 +335,6 @@ class ViewerWalkthroughTest {
     }
 
     @Test
-    fun aDocumentRenamedJustBeforeTheConnectionIsLost_canStillBeSharedAndChanged() {
-        app.openSampleArchive()
-        open("Car policy")
-        app.waitForText(shown("Car policypdf"))
-        app.archive.makeUnlistableOnceRenaming(SampleArchiveProvider.ROOT_ID)
-        renameInViewer("Car policy", "Car insurance")
-        app.waitForText("Car insurance")
-        app.archive.makeReadable()
-
-        app.compose.onNodeWithContentDescription(app.text(R.string.share)).performClick()
-        assertShared("Car insurance", app.archive.documentUri("Insurance/Car insurance.pdf"))
-        renameInViewer("Car insurance", "Car")
-        app.waitForText("Car")
-        assertTrue("Car.pdf" in app.archive.fileNames("Insurance"))
-    }
-
-    @Test
-    fun changedDetails_areShown_evenIfTheArchiveCannotBeReadAfterwards() {
-        app.openSampleArchive()
-        open("Car policy")
-        app.waitForText(shown("Car policypdf"))
-        app.archive.makeUnlistable()
-        chooseInViewer("Car policy", R.string.edit_details)
-        app.compose.onNodeWithText(app.text(R.string.sender)).performTextReplacement("Musterfunk")
-        app.compose.onNodeWithText(app.text(R.string.save)).performClick()
-        app.compose.waitUntil(10_000) {
-            app.compose.onAllNodesWithText(app.text(R.string.save)).fetchSemanticsNodes().isEmpty()
-        }
-
-        chooseInViewer("Car policy", R.string.edit_details)
-        app.compose.onNodeWithText("Musterfunk").assertExists()
-    }
-
-    @Test
     fun aDocumentDeletedOnAPc_isReportedAsGone() {
         app.openSampleArchive()
         assertTrue(app.archive.file("Insurance/Car policy.pdf").delete())
@@ -341,13 +349,7 @@ class ViewerWalkthroughTest {
 
     @Test
     fun theMatch_isFoundInTheNextDocument_ifTheRestoredOneCouldNotBeLoaded() {
-        app.pdfs.put("Scan", "Musterfunk GmbH", "Zählernummer 12 345 6")
-        app.openSampleArchive()
-        app.finishScan()
-        app.compose.onNodeWithText("PDF name").performTextReplacement("Letter")
-        app.compose.onNodeWithText("Save").performClick()
-        app.waitForText("Letter")
-        app.letReadingStart()
+        openArchiveWithReadLetter()
         open("Home contents")
         app.waitForText(shown("Home contentspdf"))
         app.archive.storage.isStillArriving = true
@@ -364,25 +366,6 @@ class ViewerWalkthroughTest {
     }
 
     @Test
-    fun tryingAgain_alsoLoadsTheArchive_ifItCouldNotBeReached() {
-        app.openSampleArchive()
-        open("Car policy")
-        app.waitForText(shown("Car policypdf"))
-        app.archive.storage.isUnreachable = true
-        app.returnAfterAndroidEndedTheApp()
-        app.waitForText(app.text(R.string.pdf_not_loaded))
-        // Loading the archive fails too, more than once.
-        letFailuresArrive()
-        app.archive.storage.isUnreachable = false
-        app.compose.onNodeWithText(app.text(R.string.retry)).performClick()
-        app.waitForText(shown("Car policypdf"))
-
-        app.compose.waitUntil(10_000) { "Car policy.pdf" in app.documentNames() }
-        renameInViewer("Car policy", "Car")
-        app.waitForText("Car")
-    }
-
-    @Test
     fun aPdfThatIsReplacedWhileItIsCopied_isNotShown() {
         app.openSampleArchive()
         app.archive.storage.onRead = { app.archive.file(it).setLastModified(1_000_000L) }
@@ -396,6 +379,17 @@ class ViewerWalkthroughTest {
     private fun letFailuresArrive() = repeat(20) {
         Thread.sleep(20)
         app.compose.waitForIdle()
+    }
+
+    /** With the document "Letter", whose second page has a meter number. */
+    private fun openArchiveWithReadLetter() {
+        app.pdfs.put("Scan", "Musterfunk GmbH", "Zählernummer 12 345 6")
+        app.openSampleArchive()
+        app.finishScan()
+        app.compose.onNodeWithText("PDF name").performTextReplacement("Letter")
+        app.compose.onNodeWithText("Save").performClick()
+        app.waitForText("Letter")
+        app.letReadingStart()
     }
 
     /** Taps the card of the document in the list. */

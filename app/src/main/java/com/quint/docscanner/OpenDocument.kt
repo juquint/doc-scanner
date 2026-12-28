@@ -44,7 +44,8 @@ data class OpenDocument(
         private const val FIRST_PAGE = "first_page"
         private const val ID = "id"
 
-        fun fromBundle(bundle: Bundle) = OpenDocument(
+        /** Null if [bundle] is empty, because no document was open. */
+        fun fromBundle(bundle: Bundle) = if (bundle.isEmpty) null else OpenDocument(
             document = ArchiveDocument(
                 name = bundle.getString(NAME).orEmpty(),
                 uri = bundle.getString(URI).orEmpty().toUri(),
