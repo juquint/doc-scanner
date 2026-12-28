@@ -10,7 +10,9 @@ An Android app that scans paper documents to PDF and files them in folders you c
 
 The release needs a passed CI run on `main` for the same code. Right after a merge it waits for that run, and if CI failed it publishes nothing.
 
-If CI failed, get it to pass on `main` before you start the release again. If the release itself fails, just start it again, with two exceptions. If "Set version and changelog" fails, the message names what has to be corrected in `CHANGELOG.md` first. If the last step, "Publish release", fails, publish the draft on the Releases page by hand.
+If CI failed, get it to pass on `main` before you start the release again. If the release itself fails, just start it again, with the following exceptions. If "Set version and changelog" fails, the message names what has to be corrected in `CHANGELOG.md` first. If the last step, "Publish release", fails, publish the draft on the Releases page by hand.
+
+A run can also end just after GitHub has accepted the new version, for example if you cancel it during "Commit changelog and tag". The release is finished then, but still a draft. If you start the workflow again, it stops at "Stop if the last release is still a draft" and names the version. Publish that draft by hand too.
 
 If "Commit changelog and tag" fails every time because GitHub refuses the push to `main`, the ruleset for `main` is the cause (**Settings > Rules > Rulesets**). It must not require a pull request, and the required check `CI passed` must accept any source or GitHub Actions. If that does not help, remove the required check for the duration of the release.
 

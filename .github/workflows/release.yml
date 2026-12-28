@@ -42,6 +42,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Stop if the last release is still a draft
+        if: ${{ !inputs.trial }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/require_published.py
       # Tests and lint are not repeated here. A trial publishes nothing, so it needs no CI run.
       - name: Stop early if CI failed
         if: ${{ !inputs.trial }}
@@ -152,13 +157,25 @@ jobs:
           git push --force origin "HEAD:refs/heads/release-pending"
           gh api --silent "repos/{owner}/{repo}/statuses/$(git rev-parse HEAD)" \
             -f state=success -f context="CI passed" -f description="Only the changelog has changed since CI passed"
-          git push --atomic origin HEAD:main "refs/tags/$TAG" :refs/heads/release-pending
+          git push --atomic origin HEAD:main "refs/tags/$TAG" :refs/heads/release-pending || {
+            # GitHub may have accepted the push although its answer got lost. The push is atomic, so the tag proves it.
+            for DELAY in 0 10 20; do
+              sleep "$DELAY"
+              PUSHED=$(git ls-remote origin "refs/tags/$TAG" | cut -f1)
+              if [ "$PUSHED" = "$(git rev-parse HEAD)" ]; then
+                echo "GitHub has accepted the push all the same."
+                exit 0
+              fi
+            done
+            echo "::error::The push of $TAG failed. See \"Releasing\" in README.md."
+            exit 1
+          }
       - name: Publish release
         if: ${{ !inputs.trial }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release edit "$TAG" --draft=false --latest || {
-            echo "::error::$TAG is tagged but its release is still a draft. Publish it by hand on the Releases page."
+            echo "::error::$TAG is tagged, but publishing its release failed. If it is still a draft on the Releases page, publish it there by hand."
             exit 1
           }
