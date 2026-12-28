@@ -473,7 +473,7 @@ class RestoreTest {
         assertTrue(status().isRestoring)
 
         // Android ended the app while the PDF arrived.
-        val unfinished = newFile(BackupStorage.unfinishedPath(BLOCKED)).apply { writeText("%PDF") }
+        val unfinished = newFile(BackupStorage.unfinishedPrefix(BLOCKED) + "old" + BackupStorage.UNFINISHED).apply { writeText("%PDF") }
         backup.skipFailedDocuments(status().failedDocuments.map { it.path })
         assertEquals(emptyList<FailedDocument>(), status().failedDocuments)
         assertNull(status().problem)

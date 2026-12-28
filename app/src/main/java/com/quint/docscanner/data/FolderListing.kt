@@ -9,6 +9,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 
 /** A file or folder as the storage provider lists it. */
@@ -63,6 +64,28 @@ internal suspend fun ContentResolver.listAllEntriesIn(folder: Uri): List<ListedE
 
 private const val LISTING_ATTEMPTS = 10
 private const val LISTING_DELAY_MILLIS = 300L
+
+/** Reads both until they differ. Fails if one of them cannot be read. */
+internal suspend fun ContentResolver.haveSameContent(first: Uri, second: Uri): Boolean =
+    open(first).use { one ->
+        open(second).use { other -> one.hasSameBytes(other) }
+    }
+
+private fun ContentResolver.open(file: Uri): InputStream =
+    openInputStream(file) ?: throw IOException("The storage provider did not open a file")
+
+private suspend fun InputStream.hasSameBytes(other: InputStream): Boolean {
+    val a = ByteArray(BLOCK)
+    val b = ByteArray(BLOCK)
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        val count = readNBytes(a, 0, BLOCK)
+        if (count != other.readNBytes(b, 0, BLOCK) || !a.contentEquals(b)) return false
+        if (count == 0) return true
+    }
+}
+
+private const val BLOCK = 64 * 1024
 
 /** The directory itself, for a [tree] the user has picked. */
 internal fun rootOf(tree: Uri): Uri =

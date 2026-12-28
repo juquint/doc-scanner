@@ -54,3 +54,9 @@ data class ArchiveDocument(
     val createdAt: Long? = null,
     val updatedAt: Long? = null
 )
+
+/**
+ * Where a scan is after saving. [isElsewhere] if an earlier try had saved it already, under another name
+ * or folder than asked for now.
+ */
+data class SavedScan(val name: String, val folderName: String, val isElsewhere: Boolean)

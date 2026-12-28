@@ -17,19 +17,20 @@ import java.io.OutputStream
 import java.time.DateTimeException
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /** The location answers, but a file has not arrived or got its name after waiting for it. */
 internal class NotArrivedException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 /**
- * The files in a backup location, or in the archive while a backup is restored into it. Paths are
- * relative to it: `folder/file`, or a bare name directly in it.
+ * The files in a backup location, or in the archive while a scan is saved or a backup is restored into
+ * it. Paths are relative to it: `folder/file`, or a bare name directly in it.
  * An instance remembers what it has listed, so use a new one for each run.
  *
- * An access that fails ends the operation at once, except that a refused renaming is repeated, and
- * that a refused move counts if the file has moved all the same. After a failure, the caller cannot
- * tell how far it got, and has to look again after [forgetListings]. Only a [NotArrivedException]
- * comes after a wait.
+ * An access that fails ends the operation at once, except that a refused renaming is repeated, that a
+ * refused move counts if the file has moved all the same, and that a leftover in a folder which cannot
+ * be deleted stays. After a failure, the caller cannot tell how far it got, and has to look again after
+ * [forgetListings]. Only a [NotArrivedException] comes after a wait.
  */
 internal class BackupStorage(
     private val resolver: ContentResolver,
@@ -118,12 +119,15 @@ internal class BackupStorage(
     /** Calls [block] with the unique name of an empty file that is in the location only meanwhile. */
     suspend fun <T> withProbe(block: suspend (name: String) -> T): T {
         val name = UUID.randomUUID().toString() + UNFINISHED
-        val probe = create(root, UNFINISHED_MIME_TYPE, name)
-        try {
-            return block(name)
-        } finally {
-            // Left behind, it would do no harm.
-            runCatching { DocumentsContract.deleteDocument(resolver, probe) }
+        // The location may be a folder of the archive, which a load then cleans up meanwhile.
+        return whileInUse(name) {
+            val probe = create(root, UNFINISHED_MIME_TYPE, name)
+            try {
+                block(name)
+            } finally {
+                // Left behind, it would do no harm.
+                runCatching { DocumentsContract.deleteDocument(resolver, probe) }
+            }
         }
     }
 
@@ -220,11 +224,30 @@ internal class BackupStorage(
         write: suspend (OutputStream) -> Long
     ): ListedEntry {
         val folder = folderOf(path)
+        // The first look at a folder deletes what an interrupted run has left there, except directly in
+        // the location.
+        entriesIn(folder)
         val folderUri = checkNotNull(uriOf(folder)) { "The folder is missing" }
 
-        val unfinishedPath = unfinishedPath(path)
-        delete(unfinishedPath)
+        // In a folder, a name of its own for each try: a leftover of an earlier one may be impossible to
+        // delete for a while. A file directly in the location keeps one name, under which [readData] looks
+        // for the data file.
+        val unfinishedPath =
+            if (folder == ROOT) (path + UNFINISHED).also { delete(it) }
+            else unfinishedPrefix(path) + UUID.randomUUID() + UNFINISHED
+        return whileInUse(nameOf(unfinishedPath)) {
+            writeAs(unfinishedPath, folderUri, path, replaces, beforeNaming, write)
+        }
+    }
 
+    private suspend fun writeAs(
+        unfinishedPath: String,
+        folderUri: Uri,
+        path: String,
+        replaces: CopiedFile?,
+        beforeNaming: suspend (size: Long) -> Unit,
+        write: suspend (OutputStream) -> Long
+    ): ListedEntry {
         val unfinished = create(folderUri, UNFINISHED_MIME_TYPE, nameOf(unfinishedPath))
         val size = try {
             resolver.openOutputStream(unfinished).use { output ->
@@ -282,7 +305,8 @@ internal class BackupStorage(
             isMoved = entries.none { it.name == nameOf(path) }
             if (isMoved) {
                 // The provider may have adjusted the name.
-                val found = entries.find { it.name == name } ?: entries.find { it.uri == answer }
+                // The answer first: someone else may have taken the name meanwhile.
+                val found = entries.find { it.uri == answer } ?: entries.find { it.name == name }
                     ?: throw IOException("A file is gone after naming it", refusal)
                 // The listing may still show an older size.
                 renamed = found.takeIf { it.hasSize(size) }
@@ -303,9 +327,9 @@ internal class BackupStorage(
         listings[folder]?.let { return it }
         val entries = listAgain(folder)
         // Left over from interrupted uploads. The unfinished data file may still be needed. A file that
-        // cannot be deleted, perhaps because it is still in use, only holds up its own document.
-        if (folder != ROOT) entries.filter { it.name.endsWith(UNFINISHED) && !it.isDirectory }.forEach {
-            if (runCatching { DocumentsContract.deleteDocument(resolver, it.uri) }.getOrDefault(false)) entries -= it
+        // cannot be deleted, perhaps because it is still in use, stays for a later look.
+        if (folder != ROOT) entries.filter(::isUnfinished).forEach {
+            if (deleteLeftover(resolver, it)) entries -= it
         }
         return entries
     }
@@ -344,10 +368,33 @@ internal class BackupStorage(
         /** Unlike the type of a PDF, this one does not make providers add an extension. */
         private const val UNFINISHED_MIME_TYPE = "application/octet-stream"
 
-        /** In a folder, not made of the whole name, which may already be as long as the file system allows. */
-        fun unfinishedPath(path: String): String =
-            if (folderOf(path) == ROOT) path + UNFINISHED
-            else "${folderOf(path)}/${nameOf(path).hashCode().toHexString()}$UNFINISHED"
+        fun isUnfinished(entry: ListedEntry) = !entry.isDirectory && entry.name.endsWith(UNFINISHED)
+
+        /** The names of the unfinished files that the app is writing or needs right now. */
+        private val inUse: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        private inline fun <T> whileInUse(name: String, block: () -> T): T {
+            inUse += name
+            return try {
+                block()
+            } finally {
+                inUse -= name
+            }
+        }
+
+        /**
+         * Deletes [file], which is called [UNFINISHED], unless the app is using it right now. False if it
+         * is still there.
+         */
+        fun deleteLeftover(resolver: ContentResolver, file: ListedEntry): Boolean = file.name !in inUse &&
+            runCatching { DocumentsContract.deleteDocument(resolver, file.uri) }.getOrDefault(false)
+
+        /**
+         * How the unfinished file for [path] in a folder begins. Not made of the whole name, which may
+         * already be as long as the file system allows. The part made of the name only tells a reader, such
+         * as a test, which file is being written.
+         */
+        fun unfinishedPrefix(path: String) = "${folderOf(path)}/${nameOf(path).hashCode().toHexString()}-"
 
         fun folderOf(path: String) = path.substringBeforeLast('/', ROOT)
         fun nameOf(path: String) = path.substringAfterLast('/')

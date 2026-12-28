@@ -47,7 +47,7 @@ interface ArchiveDataSource {
         folder: ArchiveFolder,
         requestedName: String,
         details: DocumentDetails
-    ): String
+    ): SavedScan
 
     /**
      * Has the text of the documents that still need it read in the background. Never fails, because
