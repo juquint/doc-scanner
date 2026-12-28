@@ -28,8 +28,8 @@ internal class NotArrivedException(message: String, cause: Throwable? = null) : 
  * An instance remembers what it has listed, so use a new one for each run.
  *
  * An access that fails ends the operation at once, except that a refused renaming is repeated, that a
- * refused move counts if the file has moved all the same, and that a leftover which cannot be deleted
- * stays. After a failure, the caller cannot tell how far it got, and has to look again after
+ * refused move counts if the file has moved all the same, and that a leftover in a folder which cannot
+ * be deleted stays. After a failure, the caller cannot tell how far it got, and has to look again after
  * [forgetListings]. Only a [NotArrivedException] comes after a wait.
  */
 internal class BackupStorage(
@@ -224,7 +224,8 @@ internal class BackupStorage(
         write: suspend (OutputStream) -> Long
     ): ListedEntry {
         val folder = folderOf(path)
-        // The first look at a folder deletes what an interrupted run has left there.
+        // The first look at a folder deletes what an interrupted run has left there, except directly in
+        // the location.
         entriesIn(folder)
         val folderUri = checkNotNull(uriOf(folder)) { "The folder is missing" }
 
@@ -390,7 +391,8 @@ internal class BackupStorage(
 
         /**
          * How the unfinished file for [path] in a folder begins. Not made of the whole name, which may
-         * already be as long as the file system allows.
+         * already be as long as the file system allows. The part made of the name only tells a reader, such
+         * as a test, which file is being written.
          */
         fun unfinishedPrefix(path: String) = "${folderOf(path)}/${nameOf(path).hashCode().toHexString()}-"
 
