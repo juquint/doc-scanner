@@ -269,6 +269,8 @@ class BackupRunner(
                     val isThere = retryOnce {
                         currentTry = RestoreTry(document, isFirst)
                         try {
+                            // Its PDF could get the address that the details of a moved document are still at.
+                            archiveRepository.settleMove(location.archiveUri.toUri())
                             restorer.restore(left.getValue(document.path))
                         } catch (error: Exception) {
                             // A read that hangs can fail long after the run was stopped, which then still counts.

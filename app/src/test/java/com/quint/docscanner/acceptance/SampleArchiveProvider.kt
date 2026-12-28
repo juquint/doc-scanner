@@ -185,6 +185,9 @@ class SampleStorage(val directory: File) {
     /** Ids of folders whose content cannot be listed. The folders themselves can be queried. */
     val unlistable = mutableSetOf<String>()
 
+    /** Ids of folders that cannot be listed the next time. */
+    val unlistableOnce = mutableSetOf<String>()
+
     /** Ids of folders whose listing stops after one entry, with the extras that say why. */
     val listedInPart = mutableMapOf<String, Bundle>()
 
@@ -285,6 +288,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
             failIf(!storage.listingGate.await(30, TimeUnit.SECONDS))
         }
         failIf(parentDocumentId in storage.unlistable)
+        failIf(storage.unlistableOnce.remove(parentDocumentId))
         val whyInPart = storage.listedInPart[parentDocumentId]
         whyInPart?.let { extras = it }
         storage.outdatedListings[parentDocumentId]?.let { files ->

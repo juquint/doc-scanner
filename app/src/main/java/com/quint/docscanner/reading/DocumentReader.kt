@@ -43,7 +43,7 @@ sealed interface ReadingResult {
 
 /**
  * Reads the text of the unread documents and stores it page by page. It only reads
- * the archive: listing it would interfere with the renames and loads of the app.
+ * the archive: listing it would interfere with the renames, moves and loads of the app.
  *
  * [wasOutOfTime] tells, once a run is stopped, whether Android did so because it took too long.
  */
@@ -79,7 +79,7 @@ class DocumentReader(
     }
 
     private suspend fun readAll(isOnFreeNetwork: Boolean, endsAt: Long): ReadingResult {
-        // With its address, because a document that is renamed meanwhile deserves another try.
+        // With its address, because a document that is renamed or moved meanwhile deserves another try.
         val tried = mutableSetOf<Pair<Long, String>>()
         var copyFailuresSinceSettled = 0
         var hasRead = false
@@ -217,7 +217,7 @@ class DocumentReader(
         } finally {
             copy.delete()
         }
-        // The copy may be outdated by now, and the document may have been renamed meanwhile.
+        // The copy may be outdated by now, and the document may have been renamed or moved meanwhile.
         val current = texts.inReading(id) ?: return true
         if (!versionOf(current.documentUri.toUri()).canBe(current.version)) {
             throw IOException("The PDF has changed meanwhile")

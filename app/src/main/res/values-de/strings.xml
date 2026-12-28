@@ -287,7 +287,8 @@
     <string name="cause_document_not_deleted">Es ist noch da. Vielleicht ist es gerade am PC geöffnet</string>
     <string name="cause_deletion_unconfirmed">Die Verbindung ist abgebrochen. Deshalb ist nicht sicher, ob das Dokument gelöscht wurde</string>
     <string name="cause_document_not_moved">Der Speicheranbieter hat es nicht verschoben. Vielleicht kann er das nicht, oder das Dokument ist gerade am PC geöffnet. Es ist unverändert</string>
-    <string name="cause_move_unconfirmed">Die Verbindung ist abgebrochen. Deshalb ist nicht sicher, ob das Dokument verschoben wurde</string>
+    <string name="cause_move_unconfirmed">Die Ordner ließen sich nicht prüfen. Deshalb ist nicht sicher, ob das Dokument verschoben wurde</string>
+    <string name="cause_move_not_noted">Das Handy konnte sich nichts merken. Vielleicht ist sein Speicher voll. Das Dokument ist unverändert</string>
     <string name="cause_pdf_not_saved">Das PDF wurde nicht gespeichert, oder das ließ sich nicht bestätigen. Speichere den Scan noch einmal</string>
     <string name="cause_scan_not_readable">Das gescannte PDF konnte nicht geöffnet werden</string>
     <string name="cause_metadata_missing">Die Angaben zum Dokument fehlen</string>

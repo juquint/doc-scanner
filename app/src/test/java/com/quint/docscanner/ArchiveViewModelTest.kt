@@ -755,7 +755,8 @@ class ArchiveViewModelTest {
         viewModel.moveDocument()
         advanceUntilIdle()
 
-        assertEquals(1, repository.moves)
+        // The second move would add it once more.
+        assertEquals("Taxes", viewModel.uiState.documents.single().folderName)
         assertEquals("Document moved to 'Taxes'", viewModel.shownMessage())
     }
 
@@ -2090,7 +2091,6 @@ class ArchiveViewModelTest {
         var fateOfScan = ScanFate.UNSAVED
         var lastRenamedDocument: ArchiveDocument? = null
         var lastDeletedDocument: ArchiveDocument? = null
-        var moves = 0
 
         override suspend fun selectArchiveRoot(uri: Uri) {
             root.value = uri
@@ -2192,7 +2192,6 @@ class ArchiveViewModelTest {
         ) {
             documents[folder.name] = documents[folder.name].orEmpty().filterNot { it.uri == document.uri }
             documents[target.name] = documents[target.name].orEmpty() + document.copy(folderName = target.name)
-            moves++
         }
 
         override suspend fun settleMove(rootUri: Uri) = Unit

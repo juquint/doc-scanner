@@ -1,5 +1,6 @@
 package com.quint.docscanner.acceptance
 
+import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -16,7 +17,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.quint.docscanner.R
 import com.quint.docscanner.acceptance.SamplePdfOpener.Companion.shown
 import com.quint.docscanner.data.ArchiveDatabase
+import com.quint.docscanner.data.ArchiveFolder
+import com.quint.docscanner.data.ArchiveRepository
+import com.quint.docscanner.data.DocumentDetails
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -26,6 +34,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import java.time.LocalDate
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class MoveWalkthroughTest {
@@ -196,6 +206,8 @@ class MoveWalkthroughTest {
         app.archive.makeUnlistableOnceMoving("Insurance")
         move("Taxes")
         app.waitForTextPart("not certain whether the document was moved")
+        app.archive.makeReadable()
+        app.archive.storage.unlistableOnce += "Insurance"
         app.reloadDisturbedArchive()
         app.reloadArchive()
         assertMoved()
@@ -209,6 +221,57 @@ class MoveWalkthroughTest {
         move("Taxes")
         app.waitForTextPart("not certain whether the document was moved")
         app.archive.file("Insurance").deleteRecursively()
+        app.reloadArchive()
+        assertMoved()
+    }
+
+    /** The details are still at the old address then, where the new PDF is. */
+    @Test
+    fun aScanSavedUnderTheOldNameBeforeTheMoveIsSettled_leavesTheDetails() {
+        app.openSampleArchive()
+        app.archive.storage.failsAfterMoving = true
+        app.archive.makeUnlistableOnceMoving("Taxes")
+        move("Taxes")
+        app.waitForTextPart("not certain whether the document was moved")
+        app.archive.makeReadable()
+        val repository = ArchiveRepository(app.compose.activity)
+        val scan = app.scan.apply { writeBytes(samplePdf("Scan")) }
+        runBlocking {
+            repository.savePdf(Uri.fromFile(scan), app.archive.uri, ArchiveFolder("Insurance"), "Car policy", DocumentDetails())
+        }
+        app.reloadArchive()
+
+        val (moved, scanned) = app.documents("Car policy.pdf").partition { it.folderName == "Taxes" }
+        assertEquals(LocalDate.of(2026, 3, 1), moved.single().documentDate)
+        assertEquals(id, moved.single().metadataId)
+        assertNull(scanned.single().documentDate)
+    }
+
+    /** As when the app is closed during a move and opened again. */
+    @Test
+    fun aMoveThatStillGoesOn_isNotSettledByAnotherScreen() {
+        app.openSampleArchive()
+        val document = app.document("Car policy.pdf")
+        // Each screen has one of its own.
+        val (first, second) = List(2) { ArchiveRepository(app.compose.activity) }
+        val hasBegun = CountDownLatch(1)
+        val mayMove = CountDownLatch(1)
+        app.archive.storage.beforeMoving = {
+            hasBegun.countDown()
+            mayMove.await(10, TimeUnit.SECONDS)
+        }
+        runBlocking {
+            val move = launch(Dispatchers.IO) {
+                first.moveDocument(app.archive.uri, ArchiveFolder("Insurance"), document, ArchiveFolder("Taxes"))
+            }
+            withContext(Dispatchers.IO) { assertTrue(hasBegun.await(10, TimeUnit.SECONDS)) }
+            val settling = launch(Dispatchers.IO) { second.settleMove(app.archive.uri) }
+            delay(300)
+            assertTrue(settling.isActive)
+            mayMove.countDown()
+            move.join()
+            settling.join()
+        }
         app.reloadArchive()
         assertMoved()
     }
@@ -266,7 +329,11 @@ class MoveWalkthroughTest {
         app.compose.onNodeWithText(app.text(R.string.unread_in_search_one, "1")).assertDoesNotExist()
     }
 
+    /** Of the document before it was moved. Its text belongs to it. */
+    private var id: Long? = null
+
     private fun openDialog() {
+        id = app.document("Car policy.pdf").metadataId
         app.openDocumentMenu("Car policy")
         app.compose.onNodeWithText(app.text(R.string.move)).performClick()
     }
@@ -304,6 +371,7 @@ class MoveWalkthroughTest {
         val document = app.document("Car policy.pdf")
         assertEquals(folder, document.folderName)
         assertEquals(LocalDate.of(2026, 3, 1), document.documentDate)
+        if (id != null) assertEquals(id, document.metadataId)
     }
 
     private companion object {

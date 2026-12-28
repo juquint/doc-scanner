@@ -294,7 +294,8 @@
     <string name="cause_document_not_deleted">It is still there. It may be open on a computer</string>
     <string name="cause_deletion_unconfirmed">The connection was lost, so it is not certain whether the document was deleted</string>
     <string name="cause_document_not_moved">The storage provider did not move it. It may not be able to, or the document may be open on a computer. It is unchanged</string>
-    <string name="cause_move_unconfirmed">The connection was lost, so it is not certain whether the document was moved</string>
+    <string name="cause_move_unconfirmed">The folders could not be checked, so it is not certain whether the document was moved</string>
+    <string name="cause_move_not_noted">The phone could not store anything. Its storage may be full. The document is unchanged</string>
     <string name="cause_pdf_not_saved">The PDF could not be saved, or this could not be confirmed. Save the scan again</string>
     <string name="cause_scan_not_readable">Could not open scanned PDF</string>
     <string name="cause_metadata_missing">Document metadata is unavailable</string>

@@ -82,7 +82,8 @@ interface ArchiveDataSource {
 
     /**
      * Takes the details of a document to its new folder if a move was interrupted before. Call it before
-     * each load, which could take them for those of a deleted document. If it fails, do not load.
+     * each load, which could take them for those of a deleted document. If it fails, do not load. The changes here do it
+     * themselves.
      */
     suspend fun settleMove(rootUri: Uri)
 
