@@ -176,7 +176,7 @@ class BackupRunner(
 
             emptyTrash()
             // First, so that new documents can take the names of deleted ones.
-            val trashFailure = trashDeleted()
+            val trashFailure = trashDeleted(attempt)
             if (!isLocationStillChosen()) return true
             saveData(folders, documents)
             // Already now, because the first backup of a large archive takes many runs that Android stops.
@@ -309,9 +309,12 @@ class BackupRunner(
             return missing.takeIf { isLocationStillChosen() }
         }
 
-        /** Deletes what has been in the trash for long enough. The data file follows afterwards. */
+        /**
+         * Deletes what has been in the trash for long enough. The data file follows afterwards. A copy whose
+         * original could not be deleted yet stays until then, because the app would forget the original.
+         */
         private suspend fun emptyTrash() {
-            copies.values.filter { it.isExpired(currentTimeMillis()) }.forEach { copy ->
+            copies.values.filter { it.isExpired(currentTimeMillis()) && !it.hasLeftover }.forEach { copy ->
                 try {
                     // One that someone has changed there stays, and is theirs from now on.
                     if (!isUsedByAnother(copy.file!!, copy)) storage.deleteUnchanged(copy.file)
@@ -327,17 +330,25 @@ class BackupRunner(
         /**
          * Moves the copies of documents to the trash that the app no longer knows in any archive. It
          * forgets one only if the user deletes it or a complete listing of the archive lacks it, never
-         * because the archive cannot be read. Returns why copies are still in their place, or null.
+         * because the archive cannot be read. Returns why copies are still in their place, or null. Ends early
+         * if it has waited for several, so that there is time left for new documents. The next [attempt]
+         * begins with another copy.
          */
-        private suspend fun trashDeleted(): BackupException? {
+        private suspend fun trashDeleted(attempt: Int): BackupException? {
             val known = database.documentMetadataDao().allIds().toSet()
+            val deleted = copies.values.filter { it.documentId !in known && !it.isInTrash }.map { it.documentId }.sorted()
+            if (deleted.isEmpty()) return null
+            val first = attempt % deleted.size
             var failure: BackupException? = null
-            for (id in copies.keys.filterNot { it in known }) {
+            var waits = 0
+            for (id in deleted.drop(first) + deleted.take(first)) {
                 if (!isLocationStillChosen()) return null
                 try {
                     retryFromWhatIsThere(id) { copies[id]?.let { trash(it) } }
                 } catch (error: IOException) {
                     failure = failure ?: BackupException(BackupProblem.TRASH_FAILED, error)
+                    // Any other failure is quick.
+                    if (error is NotArrivedException && ++waits == MAX_FAILURES) return failure
                 }
             }
             return failure
@@ -354,12 +365,13 @@ class BackupRunner(
             var file = copy.file ?: copy.previous!!
             val folder = folderOf(file.path)
             val trash = storage.ensureTrash()
-            val inTrash = storage.namesIn(trash)
+            val inTrash = takenNamesIn(trash, copy.documentId)
             if (inTrash.any { it.equals(nameOf(file.path), ignoreCase = true) }) {
                 // A move keeps the name, so it must be free in both folders.
-                val name = uniqueName(copy.name, inTrash + storage.namesIn(folder))
+                val name = uniqueName(copy.name, inTrash + takenNamesIn(folder, copy.documentId))
                 val renamed = CopiedFile("$folder/$name", file.size)
-                putCopy(copy.copy(file = renamed, isComplete = false, previous = file))
+                // Not in the trash yet, even if an earlier run has tried to move it.
+                putCopy(copy.copy(file = renamed, isComplete = false, previous = file, trashedAt = null))
                 storage.rename(file, name)
                 file = renamed
             }
@@ -369,6 +381,17 @@ class BackupRunner(
             storage.move(file, trash)
             putCopy(moving.copy(isComplete = true, previous = null))
         }
+
+        /**
+         * What is in [folder], and what the copies of other documents may be called there. If a renaming or
+         * move fails, its new path stays stored, and a file that another document put there meanwhile would
+         * be taken for that copy.
+         */
+        private suspend fun takenNamesIn(folder: String, documentId: Long): List<String> =
+            storage.namesIn(folder) + copies.values.filter { it.documentId != documentId }
+                .flatMap { listOfNotNull(it.file, it.previous) }
+                .filter { folderOf(it.path) == folder }
+                .map { nameOf(it.path) }
 
         /** Whether another document has a copy at that path by now, perhaps even of the same size. */
         private fun isUsedByAnother(file: CopiedFile, copy: BackedUpDocumentEntity) =
@@ -562,7 +585,7 @@ class BackupRunner(
                 .firstNotNullOfOrNull { it.file }
                 ?.let { folderOf(it.path) }
                 .let { storage.ensureFolder(it ?: document.folderName) }
-            val present = storage.namesIn(folder).filterNot { "$folder/$it" == previous?.path }
+            val present = takenNamesIn(folder, document.id).filterNot { "$folder/$it" == previous?.path }
             return "$folder/${uniqueName(document.name, present)}"
         }
 

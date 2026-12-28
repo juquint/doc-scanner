@@ -37,6 +37,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -141,6 +142,51 @@ class BackupWalkthroughTest {
         val daysLeft = (runs(WorkManagerBackupScheduler.CLEANUP_NAME).single().nextScheduleTimeMillis -
             System.currentTimeMillis()) / (24 * 60 * 60 * 1_000.0)
         assertEquals(30.0, daysLeft, 0.1)
+    }
+
+    /** Both are called the same and have the same size, and the copy of the first is open on a PC when it is deleted. */
+    @Test
+    @Config(qualifiers = "de")
+    fun aDeletedDocumentThatIsOpenOnAPc_isKeptApartFromAnotherOneWithItsName_inGerman() {
+        val location = app.backupLocation
+        app.archive.file("Insurance/Invoice.pdf").writeText("%PDF one")
+        app.openSampleArchive()
+        openSettings()
+        app.pickDirectory(R.string.backup_choose, location.uri)
+        waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED } }
+        connect()
+        waitUntil { location.file("Insurance/Invoice.pdf").exists() && runs().all { it.state.isFinished } }
+        app.compose.onNodeWithContentDescription(app.text(R.string.back)).performClick()
+
+        location.storage.undeletable += "Insurance/Invoice.pdf"
+        app.deleteDocument("Invoice")
+        app.waitForText(app.text(R.string.document_deleted))
+        app.archive.file("Medical/Invoice.pdf").writeText("%PDF two")
+        app.reloadArchive()
+        connect()
+        // The open copy does not keep the new document waiting.
+        waitUntil { location.file("Medical/Invoice.pdf").exists() && runs().none { it.state == WorkInfo.State.RUNNING } }
+        openSettings()
+        app.waitForText(app.text(R.string.backup_problem_trash_failed))
+        app.screenshot("backup-trash-open-on-pc-german")
+        app.compose.onNodeWithContentDescription(app.text(R.string.back)).performClick()
+
+        app.deleteDocument("Invoice")
+        waitUntil { waitingRun().runAttemptCount == 0 }
+        connect()
+        waitUntil { !location.file("Medical/Invoice.pdf").exists() && runs().none { it.state == WorkInfo.State.RUNNING } }
+        location.storage.undeletable.clear()
+        connect()
+        waitUntil { runs().all { it.state.isFinished } }
+
+        assertEquals(
+            mapOf("Insurance" to "%PDF one", "Medical" to "%PDF two"),
+            location.data().trash.associate { it.folder to location.file(it.path).readText() }
+        )
+        assertTrue(!location.file("Insurance/Invoice.pdf").exists())
+        openSettings()
+        app.compose.waitForIdle()
+        app.screenshot("backup-trash-closed-on-pc-german")
     }
 
     @Test
