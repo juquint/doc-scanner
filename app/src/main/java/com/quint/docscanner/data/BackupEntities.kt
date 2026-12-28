@@ -34,7 +34,7 @@ data class BackupLocationEntity(
     /** The documents whose PDFs were missing when the backup was restored, one per line. */
     val missingDocuments: String? = null,
     /** Which version of the backup page the last run left there. Null if it could not, or before the first. */
-    val savedPage: String? = null
+    val savedPageVersion: String? = null
 ) {
     /**
      * The [BackedUpDocumentEntity.locationUri] of this backup's copies. Until a restore is finished,

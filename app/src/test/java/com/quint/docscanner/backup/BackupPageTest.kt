@@ -37,7 +37,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import java.time.LocalDate
 
-/** The page that a run puts next to the PDFs. What it does in a browser is tested in `scripts/backup_page.test.mjs`. */
+/** The page that a run puts next to the PDFs. `scripts/backup_page.test.mjs` tests its search and orders. */
 @RunWith(AndroidJUnit4::class)
 class BackupPageTest {
     @get:Rule
@@ -118,7 +118,7 @@ class BackupPageTest {
         // As the update leaves it.
         page().delete()
         val dao = ArchiveDatabase.getInstance(app).backupDao()
-        dao.putLocation(dao.location(archive.uri.toString())!!.copy(savedPage = null))
+        dao.putLocation(dao.location(archive.uri.toString())!!.copy(savedPageVersion = null))
 
         // This is what makes the app start a run.
         assertTrue(status().outstanding.single() is OutstandingChange.Page)
@@ -161,6 +161,30 @@ class BackupPageTest {
         assertEquals(
             setOf(BackupData.FILE_NAME, BackupPage.FILE_NAME, "DocScanner (2).html"), filesNextToTheFolders()
         )
+
+        // Not a second page that would stay behind.
+        page().delete()
+        saveScan("Another letter")
+        assertTrue(run())
+        assertEquals(setOf(BackupData.FILE_NAME, "DocScanner (2).html"), filesNextToTheFolders())
+        assertEquals(7, location.pageData("DocScanner (2).html").getJSONArray("documents").length())
+    }
+
+    @Test
+    fun aPageThatCouldNotBeReplaced_stillLinksToFilesThatAreThere() = runBlocking {
+        backUpEverything()
+        repository.renameDocument(archive.uri, INSURANCE, document("Car policy"), "Car")
+        location.storage.undeletable += BackupPage.FILE_NAME
+
+        assertFalse(run())
+
+        assertTrue(location.file("Insurance/Car.pdf").exists())
+        documents().forEach { assertTrue(location.file(it.getString("path")).exists()) }
+
+        location.storage.undeletable -= BackupPage.FILE_NAME
+        assertTrue(run())
+        assertFalse(location.file("Insurance/Car policy.pdf").exists())
+        documents().forEach { assertTrue(location.file(it.getString("path")).exists()) }
     }
 
     @Test

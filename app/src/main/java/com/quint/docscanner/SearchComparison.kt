@@ -27,7 +27,7 @@ private val FOLDED_TERMS: List<Pair<String, String>> by lazy {
     TRANSLATED_TERMS.map { (german, english) -> folded(german) to folded(english) }
 }
 
-/** One word that a search asks for. */
+/** One word that a search asks for. `assets/backup-page.html` repeats the rules: change both, and `search-cases.json`. */
 class SearchWord private constructor(
     internal val folded: String,
     /**

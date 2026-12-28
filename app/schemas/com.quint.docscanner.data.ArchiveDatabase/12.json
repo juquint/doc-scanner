@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 12,
-    "identityHash": "f6622a6221d729b5010f55d0b4f95e5d",
+    "identityHash": "8c8d8a75e08310504fcc6795e8305d5b",
     "entities": [
       {
         "tableName": "document_metadata",
@@ -250,7 +250,7 @@
       },
       {
         "tableName": "backup_location",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`archiveUri` TEXT NOT NULL, `locationUri` TEXT NOT NULL, `backupId` TEXT NOT NULL, `name` TEXT, `allowsMobileData` INTEGER NOT NULL, `lastSuccessAt` INTEGER, `problem` TEXT, `problemDetail` TEXT, `savedFolderColors` TEXT, `waitingSince` INTEGER, `restoresFrom` TEXT, `missingDocuments` TEXT, `savedPage` TEXT, PRIMARY KEY(`archiveUri`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`archiveUri` TEXT NOT NULL, `locationUri` TEXT NOT NULL, `backupId` TEXT NOT NULL, `name` TEXT, `allowsMobileData` INTEGER NOT NULL, `lastSuccessAt` INTEGER, `problem` TEXT, `problemDetail` TEXT, `savedFolderColors` TEXT, `waitingSince` INTEGER, `restoresFrom` TEXT, `missingDocuments` TEXT, `savedPageVersion` TEXT, PRIMARY KEY(`archiveUri`))",
         "fields": [
           {
             "fieldPath": "archiveUri",
@@ -317,8 +317,8 @@
             "affinity": "TEXT"
           },
           {
-            "fieldPath": "savedPage",
-            "columnName": "savedPage",
+            "fieldPath": "savedPageVersion",
+            "columnName": "savedPageVersion",
             "affinity": "TEXT"
           }
         ],
@@ -631,7 +631,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f6622a6221d729b5010f55d0b4f95e5d')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '8c8d8a75e08310504fcc6795e8305d5b')"
     ]
   }
 }

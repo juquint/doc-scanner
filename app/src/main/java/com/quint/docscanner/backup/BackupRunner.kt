@@ -18,6 +18,7 @@ import com.quint.docscanner.data.UnrestoredDocumentEntity
 import com.quint.docscanner.data.UnrestoredState
 import com.quint.docscanner.reading.ReadingScheduler
 import com.quint.docscanner.reading.WorkManagerReadingScheduler
+import com.quint.docscanner.data.entryAt
 import com.quint.docscanner.data.hasLastingAccess
 import com.quint.docscanner.data.listAllEntriesIn
 import com.quint.docscanner.data.rootOf
@@ -184,9 +185,9 @@ class BackupRunner(
             val failure = upload(documents, attempt, onProgress) { saveData(folders, documents) } ?: trashFailure
             if (!isLocationStillChosen()) return true
             saveData(folders, documents)
-            // Before the old copies go that it may still link to.
             savePage()
-            deletePreviousCopies()
+            // An older page may still link to the old copies. The next run deletes them.
+            if (isPageSaved == true) deletePreviousCopies()
             backupDao.setSavedFolderColors(location.archiveUri, location.locationUri, folderColors.signature())
             if (failure != null) throw failure
             return isPageSaved == true && copies.values.none { it.hasLeftover }
@@ -596,13 +597,14 @@ class BackupRunner(
         }
 
         /**
-         * Shows what the data file says. A failure never holds up the documents: the next run tries again.
-         * So does not this one, because each try can take a minute.
+         * Shows what the data file says. A failure never holds up the documents. This run does not try
+         * again, because each try can take a minute, but the next one does.
          */
         private suspend fun savePage() {
             if (isPageSaved == false) return
             isPageSaved = try {
-                val archiveName = archiveRepository.rootName(location.archiveUri.toUri())
+                // Fails if the name cannot be read, unlike `ArchiveRepository.rootName`.
+                val archiveName = resolver.entryAt(rootOf(location.archiveUri.toUri())).name
                 storage.savePage(page.showing(savedData!!, archiveName))
                 true
             } catch (error: CancellationException) {
@@ -613,7 +615,7 @@ class BackupRunner(
                 storage.forgetListings()
                 false
             }
-            backupDao.setSavedPage(
+            backupDao.setSavedPageVersion(
                 location.archiveUri, location.locationUri, page.version.takeIf { isPageSaved == true }
             )
         }

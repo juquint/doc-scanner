@@ -210,7 +210,7 @@ abstract class ArchiveDatabase : RoomDatabase() {
 
         val MIGRATION_11_12 = object : Migration(11, 12) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE backup_location ADD COLUMN savedPage TEXT")
+                db.execSQL("ALTER TABLE backup_location ADD COLUMN savedPageVersion TEXT")
             }
         }
     }

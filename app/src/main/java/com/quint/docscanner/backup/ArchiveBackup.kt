@@ -75,7 +75,7 @@ sealed interface OutstandingChange {
     data class Document(val id: Long, val version: Any) : OutstandingChange
     data class Folders(val colors: String) : OutstandingChange
 
-    /** The backup page is missing, or was made by another version of the app. */
+    /** The last run could not save the backup page, or another version of the app made it, or there is none yet. */
     data class Page(val version: String) : OutstandingChange
 
     /** A copy whose document was deleted on the phone. */
@@ -181,7 +181,7 @@ class ArchiveBackup(
             problemDetail = location.problemDetail,
             outstanding = waiting.toSet() + deleted + expired +
                 setOfNotNull(OutstandingChange.Folders(colors).takeIf { colors != location.savedFolderColors }) +
-                setOfNotNull(OutstandingChange.Page(page.version).takeIf { page.version != location.savedPage }),
+                setOfNotNull(OutstandingChange.Page(page.version).takeIf { page.version != location.savedPageVersion }),
             waitingSince = location.waitingSince,
             hasLeftovers = copies.any { it.hasLeftover },
             isRestoring = location.restoresFrom != null,

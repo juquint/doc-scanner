@@ -52,6 +52,7 @@ data class DocumentSearchFilter(
     fun reset() = DocumentSearchFilter(sortOrder = sortOrder)
 }
 
+/** `assets/backup-page.html` filters and sorts by the same rules: change both. */
 fun filterAndSortDocuments(
     documents: List<ArchiveDocument>,
     filter: DocumentSearchFilter,

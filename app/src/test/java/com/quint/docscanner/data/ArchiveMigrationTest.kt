@@ -256,7 +256,7 @@ class ArchiveMigrationTest {
                 listOf("archive|location|id|1|Letters/PURPLE|null"),
                 rows(
                     db,
-                    "SELECT archiveUri, locationUri, backupId, allowsMobileData, savedFolderColors, savedPage " +
+                    "SELECT archiveUri, locationUri, backupId, allowsMobileData, savedFolderColors, savedPageVersion " +
                         "FROM backup_location"
                 )
             )

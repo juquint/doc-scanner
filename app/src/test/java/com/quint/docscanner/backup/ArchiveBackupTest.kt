@@ -802,7 +802,7 @@ class ArchiveBackupTest {
             if (!run()) {
                 val status = status()
                 // If only the page is missing, every document is backed up and there is nothing to report.
-                val isOnlyThePage = status.outstanding.all { it is OutstandingChange.Page }
+                val isOnlyThePage = status.outstanding.singleOrNull() is OutstandingChange.Page
                 val expected = if (isOnlyThePage) null else BackupProblem.NOT_REACHABLE
                 assertEquals("access $failing", expected, status.problem)
             }

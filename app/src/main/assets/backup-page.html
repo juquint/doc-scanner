@@ -86,7 +86,7 @@ li{content-visibility:auto;contain-intrinsic-size:auto 66px}
   </div>
   <nav id="folders"></nav>
   <div class="foot">
-    <label><span data-text="colours"></span><select id="theme"><option value="paper" data-text="paper"></option><option value="plum" data-text="plum"></option></select></label>
+    <label><span data-text="colours"></span><select id="theme" autocomplete="off"><option value="paper" data-text="paper"></option><option value="plum" data-text="plum"></option></select></label>
     <div id="saved"><span data-text="saved"></span><br><span id="savedAt"></span></div>
   </div>
 </aside>
@@ -96,12 +96,12 @@ li{content-visibility:auto;contain-intrinsic-size:auto 66px}
     <details id="kinds"><summary></summary><div class="menu"></div></details>
     <details id="senders"><summary></summary><div class="menu"></div></details>
     <details id="dates"><summary></summary><div class="menu">
-      <label><span data-text="dateField"></span><select id="dateField"><option value="document" data-text="documentDate"></option><option value="added" data-text="added"></option><option value="updated" data-text="updated"></option></select></label>
-      <label><span data-text="from"></span><input type="date" id="from"></label>
-      <label><span data-text="through"></span><input type="date" id="through"></label>
+      <label><span data-text="dateField"></span><select id="dateField" autocomplete="off"><option value="document" data-text="documentDate"></option><option value="added" data-text="added"></option><option value="updated" data-text="updated"></option></select></label>
+      <label><span data-text="from"></span><input type="date" id="from" autocomplete="off"></label>
+      <label><span data-text="through"></span><input type="date" id="through" autocomplete="off"></label>
     </div></details>
     <button class="reset" id="reset" data-text="reset" hidden></button>
-    <select id="sort"></select>
+    <select id="sort" autocomplete="off"></select>
   </div>
   <p id="count" role="status"></p>
   <ul id="list"></ul>
@@ -110,8 +110,8 @@ li{content-visibility:auto;contain-intrinsic-size:auto 66px}
 <script type="application/json" id="data">{{data}}</script>
 <script id="search">
 /*
- * Searching, filtering and sorting by the rules of the app: SearchComparison.kt and DocumentSearch.kt.
- * Nothing here touches the page, so that scripts/backup_page.test.mjs can run it.
+ * Searching, filtering and sorting by the rules of the app: SearchComparison.kt, DocumentSearch.kt and
+ * DetailFilter.kt. Nothing here touches the page, so that scripts/backup_page.test.mjs can run it.
  */
 const Search = terms => {
   const fold = text => text.normalize("NFD").replace(/[\p{Mn}\u00AD]/gu, "")
@@ -155,7 +155,7 @@ const Search = terms => {
     if (a == null || b == null) return (a == null) - (b == null);
     return a < b ? -direction : a > b ? direction : 0;
   };
-  const byName = direction => (left, right) => direction * left.name.localeCompare(right.name);
+  const byName = direction => by(({ name }) => name.toLowerCase(), direction);
   const ORDERS = {
     documentNewest: by(document => document.documentDate, -1), documentOldest: by(document => document.documentDate, 1),
     fileNewest: by(document => document.fileModifiedAt, -1), fileOldest: by(document => document.fileModifiedAt, 1),
@@ -163,9 +163,17 @@ const Search = terms => {
     updatedNewest: by(document => document.updatedAt, -1), updatedOldest: by(document => document.updatedAt, 1),
     nameAscending: byName(1), nameDescending: byName(-1)
   };
+  /**
+   * Call it once, before sorting by any of the ORDERS. They leave documents that tie as they are, so the
+   * newest file comes first then, as in the app.
+   */
+  const newestFirst = documents => documents.toSorted(ORDERS.fileNewest);
+  const foldersInOrder = folders => folders.toSorted(byName(1));
+  /** Two kinds or senders with the same key are one entry of a filter. Unlike in the search, "ß" is not "ss". */
+  const keyOf = value => Array.from(value || "", letter => letter === "ß" ? letter : letter.toUpperCase().toLowerCase()).join("");
   /** The address of a file relative to the page. A name may contain "#" or "%". */
   const addressOf = path => path.split("/").map(encodeURIComponent).join("/");
-  return { fold, wordsOf, fieldsOf, matches, isWithin, ORDERS, addressOf };
+  return { fold, wordsOf, fieldsOf, matches, isWithin, ORDERS, newestFirst, foldersInOrder, keyOf, addressOf };
 };
 </script>
 <script id="page">
@@ -178,18 +186,18 @@ const GERMAN = {
   documentNewest: "Dokumentdatum: neueste", documentOldest: "Dokumentdatum: älteste", fileNewest: "Datei: neueste", fileOldest: "Datei: älteste",
   addedNewest: "Hinzugefügt: neueste", addedOldest: "Hinzugefügt: älteste", updatedNewest: "Geändert: neueste", updatedOldest: "Geändert: älteste",
   nameAscending: "Name A–Z", nameDescending: "Name Z–A",
-  one: "1 Dokument", many: "Dokumente", none: "Keine Dokumente passen zu deinen Filtern.", empty: "Im Backup sind noch keine Dokumente."
+  one: "1 Dokument", many: "Dokumente", none: "Keine Dokumente passen zu deinen Filtern.", empty: "Hier sind noch keine Dokumente."
 };
 const ENGLISH = {
   subtitle: "Backup from the phone", colours: "Colors", paper: "Paper and ink", plum: "Plum",
   saved: "Last changed:", search: "Search documents", all: "All documents", folders: "Folders",
   kind: "Kind", sender: "Sender", date: "Date", withoutKind: "No kind", withoutSender: "No sender",
-  dateField: "Date field", documentDate: "Document date", added: "Added", updated: "Updated", from: "From", through: "Through",
+  dateField: "Date field", documentDate: "Document date", added: "Added date", updated: "Updated date", from: "From", through: "Through",
   reset: "Reset filters", sort: "Sort order", file: "File",
   documentNewest: "Document date: newest", documentOldest: "Document date: oldest", fileNewest: "File: newest", fileOldest: "File: oldest",
   addedNewest: "Added: newest", addedOldest: "Added: oldest", updatedNewest: "Updated: newest", updatedOldest: "Updated: oldest",
   nameAscending: "Name A–Z", nameDescending: "Name Z–A",
-  one: "1 document", many: "documents", none: "No documents match your filters.", empty: "There are no documents in the backup yet."
+  one: "1 document", many: "documents", none: "No documents match your filters.", empty: "No documents here yet."
 };
 const $ = id => document.getElementById(id);
 const isGerman = /^de\b/i.test(navigator.language);
@@ -197,6 +205,8 @@ const language = isGerman ? navigator.language : /^en\b/i.test(navigator.languag
 const text = isGerman ? GERMAN : ENGLISH;
 const data = JSON.parse($("data").textContent);
 const search = Search(data.terms);
+data.documents = search.newestFirst(data.documents);
+data.folders = search.foldersInOrder(data.folders);
 const colorOf = new Map(data.folders.map(folder => [folder.name, folder.color]));
 const shownDate = new Intl.DateTimeFormat(language, { day: "numeric", month: "short", year: "numeric" });
 let folder = null;
@@ -229,8 +239,9 @@ for (const entry of data.documents) {
   entry.kindShown = isGerman ? entry.kind : entry.englishKind;
 }
 
-/** The entries of a filter. Case does not matter, as in the app. */
-const keyOf = value => (value || "").normalize("NFC").toUpperCase().toLowerCase();
+const keyOf = search.keyOf;
+const alphabetical = new Intl.Collator("de").compare;
+/** The entries of a filter, each in the spelling of the newest document. */
 const fill = (id, property, shown, without) => {
   const options = new Map();
   for (const entry of data.documents) {
@@ -238,7 +249,7 @@ const fill = (id, property, shown, without) => {
     if (!options.has(key)) options.set(key, { key, name: key ? entry[shown] : without, count: 0 });
     options.get(key).count++;
   }
-  const sorted = [...options.values()].sort((a, b) => !b.key - !a.key || a.name.localeCompare(b.name, language));
+  const sorted = [...options.values()].sort((a, b) => !b.key - !a.key || alphabetical(a.name, b.name));
   $(id).querySelector(".menu").replaceChildren(...sorted.map(option => {
     const label = element("label"), box = element("input");
     box.type = "checkbox";
@@ -264,9 +275,10 @@ function show() {
     summary.classList.toggle("on", count > 0);
     summary.textContent = count > 0 && id !== "dates" ? `${name}: ${count}` : name;
   }
-  $("reset").hidden = !(words.length || kinds.length || senders.length || from || through || folder != null);
+  const isFiltered = Boolean(words.length || kinds.length || senders.length || from || through);
+  $("reset").hidden = !isFiltered && folder == null;
   $("count").textContent = found.length === 1 ? text.one : `${found.length.toLocaleString(language)} ${text.many}`;
-  $("list").replaceChildren(...(found.length ? found.map(row) : [element("li", "empty", data.documents.length ? text.none : text.empty)]));
+  $("list").replaceChildren(...(found.length ? found.map(row) : [element("li", "empty", isFiltered ? text.none : text.empty)]));
 }
 
 function showFolders(passing) {
@@ -332,8 +344,8 @@ $("theme").onchange = () => {
 
 document.documentElement.lang = language;
 document.querySelectorAll("[data-text]").forEach(place => place.textContent = text[place.dataset.text]);
-$("title").textContent = data.archive || "DocScanner";
-document.title = data.archive ? `${data.archive} – DocScanner` : "DocScanner";
+$("title").textContent = data.archive;
+document.title = `${data.archive} – DocScanner`;
 $("saved").hidden = !data.savedAt;
 if (data.savedAt) $("savedAt").textContent = new Date(data.savedAt).toLocaleString(language, { dateStyle: "medium", timeStyle: "short" });
 $("query").placeholder = text.search;
@@ -349,7 +361,7 @@ $("reset").onclick = reset;
 const closeMenus = except => document.querySelectorAll("details[open]").forEach(menu => { if (menu !== except) menu.open = false; });
 document.addEventListener("click", event => closeMenus(event.target.closest("details")));
 document.addEventListener("keydown", event => { if (event.key === "Escape") closeMenus(null); });
-// Reloading may bring back what was typed, but not the folder. Start afresh.
+// Every visit starts without filters. `autocomplete="off"` keeps the browser from putting old values back.
 reset();
 </script>
 </body>

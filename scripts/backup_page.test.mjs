@@ -29,6 +29,25 @@ test("both days of a date range count, and documents without the date do not", (
   assert.ok(search.isWithin({}, "document", "", ""));
 });
 
+test("documents that tie come with the newest file first, as in the app", () => {
+  const documents = search.newestFirst([2024, 2026, 2025].map(year => ({ name: `${year}`, fileModifiedAt: Date.UTC(year) })));
+  for (const order of ["documentNewest", "documentOldest", "addedNewest"]) {
+    assert.deepEqual(documents.toSorted(search.ORDERS[order]).map(document => document.name), ["2026", "2025", "2024"], order);
+  }
+});
+
+test("names are in the order of the app, whatever their case", () => {
+  const names = ["Zahnarzt", "Ärztin", "arzt"].map(name => ({ name }));
+  assert.deepEqual(names.toSorted(search.ORDERS.nameAscending).map(({ name }) => name), ["arzt", "Zahnarzt", "Ärztin"]);
+  assert.deepEqual([...search.foldersInOrder([{ name: "Wohnung" }, { name: "iPhone" }])].map(({ name }) => name), ["iPhone", "Wohnung"]);
+});
+
+test("an entry of a filter ignores case, but not whether it is ß or ss", () => {
+  assert.equal(search.keyOf("ADAC Süd"), search.keyOf("adac SÜD"));
+  assert.notEqual(search.keyOf("Straße"), search.keyOf("Strasse"));
+  assert.equal(search.keyOf(null), "");
+});
+
 test("documents without a date come last in both directions", () => {
   const documents = [{ name: "none" }, { name: "old", documentDate: "2024-01-01" }, { name: "new", documentDate: "2026-01-01" }];
   const sorted = order => documents.toSorted(search.ORDERS[order]).map(document => document.name);
