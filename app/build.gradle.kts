@@ -135,6 +135,9 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.work.runtime)
+    // A beta, but the only viewer from Google that runs inside the app.
+    implementation(libs.androidx.pdf.compose)
+    implementation(libs.androidx.pdf.document.service)
     implementation(libs.mlkit.document.scanner)
     // Bundles its model, unlike the Google Play services variant, so nothing has to be downloaded.
     implementation(libs.mlkit.text.recognition)

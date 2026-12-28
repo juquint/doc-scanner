@@ -42,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.quint.docscanner.viewer.PdfContent
 import com.quint.docscanner.acceptance.field
 import com.quint.docscanner.acceptance.option
 import com.quint.docscanner.backup.BackupStatus
@@ -1301,10 +1302,10 @@ private fun TestArchiveScreen(
         onSelectFolder = {},
         onUpdateFolderColor = onUpdateFolderColor,
         onScan = {},
-        onOpenDocument = {},
-        onBeginRename = onBeginRename,
-        onBeginEditDetails = onBeginEditDetails,
-        onRequestDelete = onRequestDelete,
+        documentActions = DocumentActions({ _, _ -> }, {}, {}, onBeginRename, onBeginEditDetails, onRequestDelete),
+        pdfContent = PdfContent.Loading,
+        onRetryOpening = {},
+        onCloseDocument = {},
         onChooseScanFolder = {},
         onSavePendingScan = onSavePendingScan,
         onCancelPendingScan = onCancelPendingScan,

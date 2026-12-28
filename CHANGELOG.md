@@ -6,7 +6,15 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ### Neu
 
+- Deine Dokumente siehst du jetzt direkt in der App: Ein Tipp öffnet das PDF, ohne dass du in eine andere App wechselst. Dort kannst du es auch umbenennen, seine Details bearbeiten und es löschen
+- Findet die Suche ein Dokument über seinen Text, öffnet es sich auf der Seite des Treffers
+- Dokumente kannst du jetzt teilen, aus der Liste und aus dem geöffneten Dokument
 - Dein Backup kannst du jetzt am PC durchsuchen: Die App legt am Backup-Ort die Seite DocScanner.html neben deine PDFs. Öffne sie zum Beispiel über das Netzlaufwerk im Browser. Du findest Dokumente wie in der App über Suche, Ordner, Art, Absender und Datum und öffnest sie mit einem Klick, nur im Text der Dokumente sucht sie nicht. Die Seite zeigt nur an und ändert nichts, und sie braucht kein Internet. Hast du schon ein Backup, entsteht sie nach dem Update, sobald du die App öffnest
+
+### Geändert
+
+- Eine andere PDF-App, zum Beispiel zum Drucken oder Unterschreiben, erreichst du über „In anderer App öffnen“ im Menü des Dokuments
+- Kommst du aus einem Dokument oder den Einstellungen zurück, steht die Dokumentenliste noch an derselben Stelle
 
 ### Behoben
 

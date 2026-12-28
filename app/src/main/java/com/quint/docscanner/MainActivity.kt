@@ -1,8 +1,10 @@
 package com.quint.docscanner
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -27,12 +29,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
@@ -82,6 +81,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -123,6 +123,10 @@ import com.quint.docscanner.ui.theme.DocumentSymbol
 import com.quint.docscanner.ui.theme.FolderSymbol
 import com.quint.docscanner.ui.theme.floatingButtonColor
 import com.quint.docscanner.ui.theme.folderAccentColor
+import com.quint.docscanner.viewer.AndroidPdfOpener
+import com.quint.docscanner.viewer.PdfContent
+import com.quint.docscanner.viewer.PdfLoader
+import com.quint.docscanner.viewer.ViewerViewModel
 import java.time.Instant
 import java.time.LocalDate
 import java.time.Month
@@ -133,6 +137,7 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     private lateinit var archiveViewModel: ArchiveViewModel
     private lateinit var backupViewModel: BackupViewModel
+    private lateinit var viewerViewModel: ViewerViewModel
     private lateinit var installedVersion: InstalledVersion
     private var isScannerOpening by mutableStateOf(false)
     private var language by mutableStateOf(AppLanguage.SYSTEM)
@@ -211,6 +216,10 @@ class MainActivity : ComponentActivity() {
             this,
             BackupViewModel.Factory(ArchiveBackup(applicationContext), archiveViewModel::showMessage, archiveViewModel::reloadQuietly)
         )[BackupViewModel::class.java]
+        viewerViewModel = ViewModelProvider(
+            this,
+            ViewerViewModel.Factory(PdfLoader(applicationContext, AndroidPdfOpener(applicationContext)))
+        )[ViewerViewModel::class.java]
         appearance = Appearance.current(this)
         // On a new phone the choice has been transferred, but Android does not know it yet.
         appearance.handToAndroid(this)
@@ -234,7 +243,24 @@ class MainActivity : ComponentActivity() {
             onCancel = archiveViewModel::cancelNewFolder
         )
 
+        val documentActions = DocumentActions(
+            onOpen = archiveViewModel::openDocument,
+            onShare = ::shareDocument,
+            onOpenElsewhere = ::openElsewhere,
+            onBeginRename = archiveViewModel::beginRename,
+            onBeginEditDetails = archiveViewModel::beginEditDetails,
+            onRequestDelete = archiveViewModel::requestDelete
+        )
+
         setContent {
+            val openDocument = archiveViewModel.uiState.openDocument
+            val pdfContent = viewerViewModel.contentOf(openDocument)
+            // After the pages have left the screen, so that nothing draws a closed PDF.
+            LaunchedEffect(openDocument?.id, openDocument?.document?.uri, pdfContent) {
+                viewerViewModel.show(openDocument)
+                // The document may have been renamed or deleted on a PC.
+                if (viewerViewModel.contentOf(openDocument) is PdfContent.NotLoaded) archiveViewModel.lookForOpenDocument()
+            }
             DocScannerTheme(colorTheme) {
                 ArchiveScreen(
                     state = archiveViewModel.uiState,
@@ -244,10 +270,10 @@ class MainActivity : ComponentActivity() {
                     onSelectFolder = archiveViewModel::selectFolder,
                     onUpdateFolderColor = archiveViewModel::updateFolderColor,
                     onScan = ::startScan,
-                    onOpenDocument = ::openDocument,
-                    onBeginRename = archiveViewModel::beginRename,
-                    onBeginEditDetails = archiveViewModel::beginEditDetails,
-                    onRequestDelete = archiveViewModel::requestDelete,
+                    documentActions = documentActions,
+                    pdfContent = pdfContent,
+                    onRetryOpening = viewerViewModel::retry,
+                    onCloseDocument = archiveViewModel::closeDocument,
                     onChooseScanFolder = archiveViewModel::chooseScanFolder,
                     onSavePendingScan = archiveViewModel::savePendingScan,
                     onCancelPendingScan = archiveViewModel::cancelPendingScan,
@@ -341,15 +367,35 @@ class MainActivity : ComponentActivity() {
             }
     }
 
-    private fun openDocument(document: ArchiveDocument) {
+    private fun shareDocument(document: ArchiveDocument) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_STREAM, document.uri)
+            // Android takes the document that the other app may read from here.
+            clipData = ClipData.newRawUri(null, document.uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        handOver(Intent.createChooser(intent, null))
+    }
+
+    private fun openElsewhere(document: ArchiveDocument) {
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(document.uri, "application/pdf")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+        handOver(intent)
+    }
+
+    /** Starts another app with an [intent] that lets it read a document. */
+    private fun handOver(intent: Intent) {
         try {
             startActivity(intent)
         } catch (_: ActivityNotFoundException) {
             archiveViewModel.showMessage(UiText(R.string.no_pdf_viewer))
+        } catch (error: SecurityException) {
+            // The app itself has lost access to the archive.
+            Log.w("MainActivity", "Could not hand over a document: ${error.javaClass.simpleName}")
+            archiveViewModel.showMessage(UiText(R.string.document_not_handed_over))
         }
     }
 }
@@ -366,10 +412,11 @@ fun ArchiveScreen(
     onSelectFolder: (ArchiveFolder) -> Unit,
     onUpdateFolderColor: (ArchiveFolder, FolderColor) -> Unit,
     onScan: () -> Unit,
-    onOpenDocument: (ArchiveDocument) -> Unit,
-    onBeginRename: (ArchiveDocument) -> Unit,
-    onBeginEditDetails: (ArchiveDocument) -> Unit,
-    onRequestDelete: (ArchiveDocument) -> Unit,
+    documentActions: DocumentActions,
+    /** What there is to show of the document in the viewer. */
+    pdfContent: PdfContent,
+    onRetryOpening: (OpenDocument) -> Unit,
+    onCloseDocument: () -> Unit,
     onChooseScanFolder: (ArchiveFolder) -> Unit,
     onSavePendingScan: (name: String, details: DocumentDetails, suggestionSeen: Boolean) -> Unit,
     onCancelPendingScan: () -> Unit,
@@ -410,6 +457,7 @@ fun ArchiveScreen(
     val showsScanButton =
         destination == ArchiveDestination.DOCUMENTS && state.scanFolder != null && !state.isScanWaiting
     val snackbarHostState = remember { SnackbarHostState() }
+    val screenStates = rememberSaveableStateHolder()
     val resources = LocalResources.current
 
     LaunchedEffect(state.message) {
@@ -445,6 +493,18 @@ fun ArchiveScreen(
         )
     } else if (whatsNewOpen) {
         WhatsNewScreen(snackbarHostState, onClose = { whatsNewOpen = false }, modifier = modifier)
+    } else if (state.openDocument != null) {
+        ViewerScreen(
+            openDocument = state.openDocument,
+            content = pdfContent,
+            canChange = state.canChangeOpenDocument,
+            isGone = state.isOpenDocumentGone,
+            actions = documentActions,
+            onRetry = { onRetryOpening(state.openDocument) },
+            onClose = onCloseDocument,
+            snackbarHostState = snackbarHostState,
+            modifier = modifier
+        )
     } else if (state.isFindingArchive) {
         // Takes only a moment. The page for setting up the archive would flash before the documents.
         Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
@@ -458,121 +518,121 @@ fun ArchiveScreen(
             notice = { UnsavedScanNotice(state, onDismissLostScan) }
         )
     } else {
-        Scaffold(
-            modifier = modifier,
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text(stringResource(R.string.my_documents), fontWeight = FontWeight.SemiBold)
-                            Text(
-                                state.rootName ?: stringResource(R.string.archive),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    },
-                    actions = { SettingsButton(onClick = { settingsOpen = true }) }
-                )
-            },
-            bottomBar = {
-                NavigationBar {
-                    NavigationBarItem(
-                        selected = destination == ArchiveDestination.DOCUMENTS,
-                        onClick = { destination = ArchiveDestination.DOCUMENTS },
-                        icon = { Icon(Icons.Default.Description, null) },
-                        label = { Text(stringResource(R.string.documents)) }
-                    )
-                    NavigationBarItem(
-                        selected = destination == ArchiveDestination.FOLDERS,
-                        onClick = { destination = ArchiveDestination.FOLDERS },
-                        icon = { Icon(Icons.Default.Folder, null) },
-                        label = { Text(stringResource(R.string.folders)) }
-                    )
-                }
-            },
-            floatingActionButton = {
-                if (showsScanButton) {
-                    ExtendedFloatingActionButton(
-                        onClick = onScan,
-                        expanded = !busy,
-                        containerColor = floatingButtonColor(),
-                        // As below, the text is not there for a screen reader.
-                        icon = { Icon(Icons.Default.Scanner, stringResource(R.string.scan)) },
-                        text = { Text(stringResource(R.string.scan)) }
-                    )
-                }
-                if (destination == ArchiveDestination.FOLDERS && !state.archiveLoadFailed) {
-                    ExtendedFloatingActionButton(
-                        onClick = newFolderActions.onBegin,
-                        containerColor = floatingButtonColor(),
-                        // The button hides its text from a screen reader and leaves it to the icon.
-                        icon = { Icon(Icons.Default.Add, stringResource(R.string.new_folder)) },
-                        text = { Text(stringResource(R.string.new_folder)) }
-                    )
-                }
-            },
-            snackbarHost = { SnackbarHost(snackbarHostState) }
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                Column {
-                    UnsavedScanNotice(state, onDismissLostScan)
-                    Box(Modifier.weight(1f)) {
-                        if (state.archiveLoadFailed) {
-                            ArchiveReconnectContent(
-                                onChooseRoot = onChooseRoot,
-                                // The button is in front of the page.
-                                bottomSpace = if (showsScanButton) 88.dp else 0.dp
-                            )
-                        } else when (destination) {
-                            // An open filter and what is chosen in it belong to one archive.
-                            ArchiveDestination.DOCUMENTS -> key(state.rootUri) {
-                                DocumentsContent(
-                                    state = state,
-                                    filter = state.searchFilter,
-                                    onQueryChange = onSearchQueryChange,
-                                    onFolderFilterChange = onFolderFilterChange,
-                                    onSortOrderChange = onSortOrderChange,
-                                    onDateFilterChange = onDateFilterChange,
-                                    onKindFilterChange = onKindFilterChange,
-                                    onSenderFilterChange = onSenderFilterChange,
-                                    onResetFilters = onResetFilters,
-                                    onOpenDocument = onOpenDocument,
-                                    onBeginRename = onBeginRename,
-                                    onBeginEditDetails = onBeginEditDetails,
-                                    onRequestDelete = onRequestDelete,
-                                    onCreateFirstFolder = newFolderActions.onBegin,
-                                    stalledBackup = backup.status?.takeIf { backup.isStalled },
-                                    onOpenSettings = { settingsOpen = true },
-                                    updatedTo = installedVersion.takeIf { isUpdateUnseen },
-                                    onOpenWhatsNew = {
-                                        whatsNewOpen = true
-                                        onUpdateSeen()
-                                    },
-                                    onDismissUpdate = onUpdateSeen
+        // Keeps the place in the list while another screen is in front of it.
+        screenStates.SaveableStateProvider("archive") {
+            Scaffold(
+                modifier = modifier,
+                topBar = {
+                    TopAppBar(
+                        title = {
+                            Column {
+                                Text(stringResource(R.string.my_documents), fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    state.rootName ?: stringResource(R.string.archive),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            ArchiveDestination.FOLDERS -> FolderContent(
-                                state = state,
-                                onSelectFolder = { folder ->
-                                    onSelectFolder(folder)
-                                    destination = ArchiveDestination.DOCUMENTS
-                                },
-                                onUpdateFolderColor = onUpdateFolderColor
-                            )
+                        },
+                        actions = { SettingsButton(onClick = { settingsOpen = true }) }
+                    )
+                },
+                bottomBar = {
+                    NavigationBar {
+                        NavigationBarItem(
+                            selected = destination == ArchiveDestination.DOCUMENTS,
+                            onClick = { destination = ArchiveDestination.DOCUMENTS },
+                            icon = { Icon(Icons.Default.Description, null) },
+                            label = { Text(stringResource(R.string.documents)) }
+                        )
+                        NavigationBarItem(
+                            selected = destination == ArchiveDestination.FOLDERS,
+                            onClick = { destination = ArchiveDestination.FOLDERS },
+                            icon = { Icon(Icons.Default.Folder, null) },
+                            label = { Text(stringResource(R.string.folders)) }
+                        )
+                    }
+                },
+                floatingActionButton = {
+                    if (showsScanButton) {
+                        ExtendedFloatingActionButton(
+                            onClick = onScan,
+                            expanded = !busy,
+                            containerColor = floatingButtonColor(),
+                            // As below, the text is not there for a screen reader.
+                            icon = { Icon(Icons.Default.Scanner, stringResource(R.string.scan)) },
+                            text = { Text(stringResource(R.string.scan)) }
+                        )
+                    }
+                    if (destination == ArchiveDestination.FOLDERS && !state.archiveLoadFailed) {
+                        ExtendedFloatingActionButton(
+                            onClick = newFolderActions.onBegin,
+                            containerColor = floatingButtonColor(),
+                            // The button hides its text from a screen reader and leaves it to the icon.
+                            icon = { Icon(Icons.Default.Add, stringResource(R.string.new_folder)) },
+                            text = { Text(stringResource(R.string.new_folder)) }
+                        )
+                    }
+                },
+                snackbarHost = { SnackbarHost(snackbarHostState) }
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    Column {
+                        UnsavedScanNotice(state, onDismissLostScan)
+                        Box(Modifier.weight(1f)) {
+                            if (state.archiveLoadFailed) {
+                                ArchiveReconnectContent(
+                                    onChooseRoot = onChooseRoot,
+                                    // The button is in front of the page.
+                                    bottomSpace = if (showsScanButton) 88.dp else 0.dp
+                                )
+                            } else key(state.rootUri) {
+                                // The place, an open filter and what is chosen in it belong to one archive.
+                                when (destination) {
+                                    ArchiveDestination.DOCUMENTS -> DocumentsContent(
+                                        state = state,
+                                        filter = state.searchFilter,
+                                        onQueryChange = onSearchQueryChange,
+                                        onFolderFilterChange = onFolderFilterChange,
+                                        onSortOrderChange = onSortOrderChange,
+                                        onDateFilterChange = onDateFilterChange,
+                                        onKindFilterChange = onKindFilterChange,
+                                        onSenderFilterChange = onSenderFilterChange,
+                                        onResetFilters = onResetFilters,
+                                        documentActions = documentActions,
+                                        onCreateFirstFolder = newFolderActions.onBegin,
+                                        stalledBackup = backup.status?.takeIf { backup.isStalled },
+                                        onOpenSettings = { settingsOpen = true },
+                                        updatedTo = installedVersion.takeIf { isUpdateUnseen },
+                                        onOpenWhatsNew = {
+                                            whatsNewOpen = true
+                                            onUpdateSeen()
+                                        },
+                                        onDismissUpdate = onUpdateSeen
+                                    )
+                                    ArchiveDestination.FOLDERS -> FolderContent(
+                                        state = state,
+                                        onSelectFolder = { folder ->
+                                            onSelectFolder(folder)
+                                            destination = ArchiveDestination.DOCUMENTS
+                                        },
+                                        onUpdateFolderColor = onUpdateFolderColor
+                                    )
+                                }
+                            }
                         }
                     }
-                }
-                if (busy) {
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.TopCenter)
-                    )
+                    if (busy) {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.TopCenter)
+                        )
+                    }
                 }
             }
         }
@@ -625,10 +685,7 @@ private fun DocumentsContent(
     onKindFilterChange: (DetailFilter) -> Unit,
     onSenderFilterChange: (DetailFilter) -> Unit,
     onResetFilters: () -> Unit,
-    onOpenDocument: (ArchiveDocument) -> Unit,
-    onBeginRename: (ArchiveDocument) -> Unit,
-    onBeginEditDetails: (ArchiveDocument) -> Unit,
-    onRequestDelete: (ArchiveDocument) -> Unit,
+    documentActions: DocumentActions,
     onCreateFirstFolder: () -> Unit,
     stalledBackup: BackupStatus?,
     onOpenSettings: () -> Unit,
@@ -724,10 +781,7 @@ private fun DocumentsContent(
                     // Every document comes from a listed folder.
                     folderColors[document.folderName] ?: FolderColor.BLUE,
                     passage,
-                    onOpenDocument,
-                    onBeginRename,
-                    onBeginEditDetails,
-                    onRequestDelete
+                    documentActions
                 )
             }
         }
@@ -975,17 +1029,13 @@ private fun DocumentCard(
     folderColor: FolderColor,
     /** Where the search found the document, if only its text shows why. */
     passage: Passage?,
-    onOpenDocument: (ArchiveDocument) -> Unit,
-    onBeginRename: (ArchiveDocument) -> Unit,
-    onBeginEditDetails: (ArchiveDocument) -> Unit,
-    onRequestDelete: (ArchiveDocument) -> Unit
+    actions: DocumentActions
 ) {
     val dates = dateFormats()
-    var menuExpanded by remember { mutableStateOf(false) }
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onOpenDocument(document) },
+            .clickable { actions.onOpen(document, passage?.page ?: 1) },
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Row(
@@ -1024,48 +1074,7 @@ private fun DocumentCard(
                 )
                 if (passage != null) PassageText(passage)
             }
-            Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(Icons.Default.MoreVert, stringResource(R.string.document_options, document.name))
-                }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.open)) },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) },
-                        onClick = {
-                            menuExpanded = false
-                            onOpenDocument(document)
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.rename)) },
-                        leadingIcon = { Icon(Icons.Default.Edit, null) },
-                        onClick = {
-                            menuExpanded = false
-                            onBeginRename(document)
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.edit_details)) },
-                        leadingIcon = { Icon(Icons.Default.CalendarMonth, null) },
-                        onClick = {
-                            menuExpanded = false
-                            onBeginEditDetails(document)
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.delete)) },
-                        leadingIcon = { Icon(Icons.Default.Delete, null) },
-                        onClick = {
-                            menuExpanded = false
-                            onRequestDelete(document)
-                        }
-                    )
-                }
-            }
+            DocumentMenu(document, actions)
         }
     }
 }

@@ -35,6 +35,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.Configuration
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.testing.SynchronousExecutor
@@ -49,9 +51,13 @@ import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.reading.DocumentReadingWorker
 import com.quint.docscanner.reading.PdfTextReader
+import com.quint.docscanner.reading.WorkManagerReadingScheduler
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.TextLine
+import com.quint.docscanner.viewer.PdfLoader
+import com.quint.docscanner.viewer.ViewerViewModel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.rules.TemporaryFolder
@@ -65,8 +71,8 @@ import org.robolectric.shadows.ShadowUIModeManager
 import java.io.File
 
 /**
- * Runs the real [MainActivity] against a fresh [SampleArchive]. Only the two system screens the app
- * leaves for are replaced: the folder picker ([openSampleArchive]) and the scanner ([finishScan]).
+ * Runs the real [MainActivity] against a fresh [SampleArchive]. Only what needs a device is replaced: the folder picker
+ * ([openSampleArchive]), the scanner ([finishScan]), reading the pages of a PDF ([pdfs]) and drawing them ([viewer]).
  */
 class AcceptanceRule : TestRule {
     val compose = createAndroidComposeRule<MainActivity>()
@@ -81,6 +87,9 @@ class AcceptanceRule : TestRule {
 
     /** Reads the pages of saved PDFs in place of the recognition, which needs a device. */
     val pdfs = SamplePdfTextReader()
+
+    /** Draws the PDFs in the viewer in place of Android, which needs a device. */
+    val viewer = SamplePdfOpener()
 
     /** How far the clock is ahead for the runs that read documents. */
     @Volatile
@@ -98,6 +107,20 @@ class AcceptanceRule : TestRule {
                 .setWorkerFactory(ReaderForWorkers(pdfs) { System.currentTimeMillis() + readingClockAhead })
                 .build()
             WorkManagerTestInitHelper.initializeTestWorkManager(RuntimeEnvironment.getApplication(), configuration)
+            RuntimeEnvironment.getApplication().registerActivityLifecycleCallbacks(useSampleViewer)
+        }
+
+        override fun after() = RuntimeEnvironment.getApplication().unregisterActivityLifecycleCallbacks(useSampleViewer)
+    }
+
+    /** Each time the activity is created, before it shows anything. */
+    private val useSampleViewer = object : NoActivityCallbacks() {
+        override fun onActivityPostCreated(activity: Activity, savedInstanceState: Bundle?) {
+            val viewModel = ViewModelProvider(activity as? MainActivity ?: return)[ViewerViewModel::class.java]
+            ViewerViewModel::class.java.getDeclaredField("loader").apply {
+                isAccessible = true
+                set(viewModel, PdfLoader(activity.applicationContext, viewer))
+            }
         }
     }
 
@@ -280,6 +303,18 @@ class AcceptanceRule : TestRule {
         compose.waitUntil(TIMEOUT_MILLIS) {
             compose.onAllNodesWithText(text(R.string.sort_order)).fetchSemanticsNodes().isEmpty()
         }
+    }
+
+    /** Tells Android's scheduler that the battery is not low and the network has no data limit. */
+    fun letReadingStart() {
+        val context = RuntimeEnvironment.getApplication()
+        fun waiting() = WorkManager.getInstance(context)
+            .getWorkInfosForUniqueWork(WorkManagerReadingScheduler.NAME).get()
+            .firstOrNull { it.state == WorkInfo.State.ENQUEUED }
+        compose.waitUntil(TIMEOUT_MILLIS) { waiting() != null }
+        val run = waiting()!!
+        assertTrue(run.constraints.requiresBatteryNotLow())
+        WorkManagerTestInitHelper.getTestDriver(context)!!.setAllConstraintsMet(run.id)
     }
 
     /** Closes the app and starts it again, so that only what is stored is left. */
