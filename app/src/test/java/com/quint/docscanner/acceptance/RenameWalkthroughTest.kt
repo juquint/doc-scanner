@@ -486,7 +486,7 @@ class RenameWalkthroughTest {
     @Test
     fun anOriginalThatIsDeletedOnlyLater_leavesTheCopyWithTheDetails() {
         openArchiveWithLetter()
-        app.archive.deleteOnlyOnceClosedOnPc("Insurance/letter.pdf")
+        app.archive.markAsDeletedOnly("Insurance/letter.pdf")
         app.renameDocument("letter", "Notice")
         app.waitForTextPart("may be in the folder twice")
 

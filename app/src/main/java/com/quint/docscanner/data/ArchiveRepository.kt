@@ -625,7 +625,13 @@ class ArchiveRepository(
         failure: ArchiveException
     ): Nothing {
         if (deleteFile(folder, copy) == Deletion.DONE) throw failure
-        Log.w(TAG, "A copy may be left after a failed rename: ${failure.cause?.javaClass?.simpleName}")
+        failWithCopyLeft(name, failure)
+    }
+
+    /** The user learns about the copy, which matters more to them than the [failure] before. */
+    private fun failWithCopyLeft(name: String, failure: ArchiveException): Nothing {
+        val cause = failure.cause?.javaClass?.simpleName ?: "the storage provider refused it"
+        Log.w(TAG, "A copy may be left after a failed rename: $cause")
         throw DocumentChangedException(UiText(R.string.cause_rename_copy_left, name))
     }
 
@@ -634,11 +640,11 @@ class ArchiveRepository(
         val failure = ArchiveException(R.string.cause_rename_unsupported)
         val name = rename.requestedName
         val entries = listAllOrNull(folder)
-            ?: throw DocumentChangedException(UiText(R.string.cause_rename_copy_left, name))
+            ?: failWithCopyLeft(name, failure)
         // The name was free just before.
         val created = entries.find { it.name == name } ?: throw failure
         if (created.size == 0L) removeCopyAndFail(folder, created.uri, name, failure)
-        throw DocumentChangedException(UiText(R.string.cause_rename_copy_left, name))
+        failWithCopyLeft(name, failure)
     }
 
     private suspend fun metadataFor(
@@ -727,7 +733,7 @@ class ArchiveRepository(
     private enum class Deletion {
         DONE,
 
-        /** The file is still there. */
+        /** The file is still listed. It may go once a program on a PC closes it. */
         FAILED,
 
         /** The folder cannot be read, so the file may be there or not. */

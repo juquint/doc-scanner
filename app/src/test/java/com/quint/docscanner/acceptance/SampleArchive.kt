@@ -192,7 +192,7 @@ class SampleArchive(parent: File) {
     }
 
     /** Once its deletion is asked for, the document at [path] stays listed but cannot be opened any more. */
-    fun deleteOnlyOnceClosedOnPc(path: String) {
+    fun markAsDeletedOnly(path: String) {
         openOnPc(path)
         storage.beforeDeleting = { id -> if (id == path) storage.unreadable += id }
     }

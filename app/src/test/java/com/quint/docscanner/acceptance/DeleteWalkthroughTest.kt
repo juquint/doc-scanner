@@ -113,6 +113,8 @@ class DeleteWalkthroughTest {
         app.waitForText(shown("Car policypdf"))
         delete()
         app.waitForTextPart("It is still there")
+        // Unlike after a refused deletion, because only the reload has shown it.
+        app.compose.onNodeWithText(app.text(R.string.delete_title)).assertDoesNotExist()
         app.waitForText(shown("Car policypdf"))
         assertKeptWithDetails()
     }
