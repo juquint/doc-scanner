@@ -2120,7 +2120,7 @@ class ArchiveViewModelTest {
             val savedUri = mock(Uri::class.java)
             documents[folder.name] = listOf(ArchiveDocument(savedName, savedUri, 2L))
             storedDetails += savedUri.toString()
-            return SavedScan(savedName, folder.name, wasSavedBefore = false)
+            return SavedScan(savedName, folder.name, isElsewhere = false)
         }
 
         override suspend fun readUnreadDocuments(rootUri: Uri) = Unit

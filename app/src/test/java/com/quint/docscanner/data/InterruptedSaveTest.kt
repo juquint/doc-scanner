@@ -8,14 +8,16 @@ import com.quint.docscanner.R
 import com.quint.docscanner.acceptance.SampleArchive
 import com.quint.docscanner.acceptance.forgetProcessSingletons
 import com.quint.docscanner.acceptance.samplePdf
+import com.quint.docscanner.backup.BackupStorage
 import com.quint.docscanner.reading.ReadingScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -45,20 +47,20 @@ class InterruptedSaveTest {
             android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
                 android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         )
-        scan = Uri.fromFile(temporaryFolder.newFile("scan.pdf").apply { writeBytes(samplePdf("Scan")) })
+        scan = Uri.fromFile(temporaryFolder.newFile().apply { writeBytes(samplePdf("Scan")) })
     }
 
-    private fun repository(patienceMillis: Long = 500) = ArchiveRepository(
+    private fun repository() = ArchiveRepository(
         context,
         readingScheduler = object : ReadingScheduler {
             override suspend fun schedule(archive: Uri) = Unit
         },
-        savePatienceMillis = patienceMillis
+        savePatienceMillis = 500
     )
 
-    private fun save(name: String = "Letter", folder: String = "Taxes", repository: ArchiveRepository = repository()) =
+    private fun save(name: String = "Letter", folder: String = "Taxes") =
         runBlocking {
-            repository.savePdf(scan, archive.uri, ArchiveFolder(folder), name, DocumentDetails(sender = "Musterwerke"))
+            repository().savePdf(scan, archive.uri, ArchiveFolder(folder), name, DocumentDetails(sender = "Musterwerke"))
         }
 
     private fun documents() = runBlocking {
@@ -152,7 +154,19 @@ class InterruptedSaveTest {
 
         val saved = save()
 
-        assertEquals(SavedScan("Letter.pdf", "Taxes", wasSavedBefore = false), saved)
+        assertEquals(SavedScan("Letter.pdf", "Taxes", isElsewhere = false), saved)
+        assertSavedOnce()
+    }
+
+    /** Another row would have the text read again and the PDF backed up again. */
+    @Test
+    fun savingAgainAPdfThatWasListedMeanwhile_keepsItsRow() {
+        loseTheAnswerToNaming()
+        val listed = documents().single { it.name == "Letter.pdf" }.metadataId
+
+        save()
+
+        assertEquals(listed, documents().single { it.name == "Letter.pdf" }.metadataId)
         assertSavedOnce()
     }
 
@@ -162,7 +176,7 @@ class InterruptedSaveTest {
 
         val saved = save(name = "Letter (2)", folder = "Receipts")
 
-        assertEquals(SavedScan("Letter.pdf", "Taxes", wasSavedBefore = true), saved)
+        assertEquals(SavedScan("Letter.pdf", "Taxes", isElsewhere = true), saved)
         assertEquals(emptySet<String>(), archive.fileNames("Receipts"))
         assertSavedOnce()
     }
@@ -197,13 +211,111 @@ class InterruptedSaveTest {
             proceed.await(10, TimeUnit.SECONDS)
         }
         val first = async(Dispatchers.IO) { save() }
-        writing.await(10, TimeUnit.SECONDS)
+        assertTrue(writing.await(10, TimeUnit.SECONDS))
         val second = async(Dispatchers.IO) { save() }
-        delay(200)
+        // Time to reach its turn, which does not come while the first one is writing.
+        assertNull(withTimeoutOrNull(1_000) { second.await() })
         proceed.countDown()
 
-        first.await()
-        second.await()
+        assertEquals(SavedScan("Letter.pdf", "Taxes", isElsewhere = false), first.await())
+        assertEquals(SavedScan("Letter.pdf", "Taxes", isElsewhere = false), second.await())
+        assertEquals(1, archive.storage.writes)
+        assertSavedOnce()
+    }
+
+    /** Android's storage provider replaces characters that a file system does not allow. */
+    @Test
+    fun aPdfWhoseNameTheStorageHasAltered_isNotSavedASecondTime() {
+        archive.storage.beforeRenaming = {
+            archive.storage.losesOnlyAnswers = true
+            archive.storage.fails = { true }
+        }
+        assertThrows(ArchiveException::class.java) { save(name = "Bill: May") }
+        archive.storage.beforeRenaming = {}
+        archive.storage.fails = { false }
+
+        val saved = save(name = "Bill: May")
+
+        assertEquals(SavedScan("Bill_ May.pdf", "Taxes", isElsewhere = true), saved)
+        assertEquals(listOf("Bill_ May.pdf"), archive.fileNames("Taxes").filter { it.startsWith("Bill") })
+    }
+
+    /** CIFS Documents Provider may go on sending an unfinished file, or pretend to delete it. */
+    @Test
+    fun whileTheOldUnfinishedFileIsInUse_theScanCanBeSavedAgain() {
+        archive.storage.onWrite = { archive.storage.isUnreachable = true }
+        assertThrows(ArchiveException::class.java) { save() }
+        archive.storage.onWrite = {}
+        archive.storage.isUnreachable = false
+        archive.storage.undeletable += "Taxes/${unfinished().single()}"
+        archive.storage.pretendsDeleting = true
+
+        save()
+
+        assertSavedOnce()
+        assertEquals(1, unfinished().size)
+    }
+
+    @Test
+    fun aFailureOfAnyKind_isToldInTheLanguageOfTheApp() {
+        archive.storage.onWrite = { throw IllegalStateException("Technical text") }
+
+        val error = assertThrows(ArchiveException::class.java) { save() }
+
+        assertEquals(context.getString(R.string.cause_pdf_not_saved), error.text.resolve(context.resources))
+    }
+
+    @Test
+    fun whicheverAccessIsTheFirstToFail_savingAgainMakesOneWholeCopy() = failEachAccess(losesOnlyAnswers = false)
+
+    @Test
+    fun whicheverAnswerIsTheFirstToGetLost_savingAgainMakesOneWholeCopy() = failEachAccess(losesOnlyAnswers = true)
+
+    /** Each round saves a scan of its own, and lets one access more work than the round before. */
+    private fun failEachAccess(losesOnlyAnswers: Boolean) {
+        var accessesThatWork = 0
+        do {
+            val content = samplePdf("Scan $accessesThatWork")
+            scan = Uri.fromFile(temporaryFolder.newFile().apply { writeBytes(content) })
+            val name = "Round $accessesThatWork"
+            var accesses = 0
+            archive.storage.losesOnlyAnswers = losesOnlyAnswers
+            archive.storage.fails = { accesses++ >= accessesThatWork }
+            val hasFailed = runCatching { save(name) }.isFailure
+            val file = archive.file("Taxes/$name.pdf")
+            assertTrue("After $accessesThatWork", !file.exists() || file.readBytes().contentEquals(content))
+            archive.storage.fails = { false }
+            save(name)
+            assertArrayEquals("After $accessesThatWork", content, file.readBytes())
+            assertEquals(listOf("$name.pdf"), archive.fileNames("Taxes").filter { it.startsWith("$name.") || it.startsWith("$name (") })
+            accessesThatWork++
+        } while (hasFailed)
+        documents()
+        assertEquals(emptyList<String>(), unfinished())
+    }
+
+    /** As on the FRITZ!Box. */
+    @Test
+    fun aPdfThatArrivesLittleByLittle_isWaitedFor() {
+        archive.storage.arrivingBytes = samplePdf("Scan").size / 3L
+
+        save()
+
+        assertSavedOnce()
+    }
+
+    /** A restore looks into the folder and deletes what an interrupted run has left there. */
+    @Test
+    fun aFileThatIsBeingWritten_isNotRemovedByARestore() {
+        var leftMeanwhile = 0
+        archive.storage.onWrite = {
+            runBlocking { BackupStorage(context.contentResolver, archive.uri).deleteUnfinishedIn("Taxes") }
+            leftMeanwhile = unfinished().size
+        }
+
+        save()
+
+        assertEquals(1, leftMeanwhile)
         assertSavedOnce()
     }
 }

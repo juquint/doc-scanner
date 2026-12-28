@@ -492,7 +492,7 @@ class ArchiveViewModel(
                         scannedAt = null,
                         recognizedDocument = RecognizedDocument(),
                         isRecognizing = false,
-                        message = if (saved.wasSavedBefore) {
+                        message = if (saved.isElsewhere) {
                             UiText(R.string.document_saved_before, saved.name, saved.folderName)
                         } else {
                             UiText(R.string.document_saved, saved.name)

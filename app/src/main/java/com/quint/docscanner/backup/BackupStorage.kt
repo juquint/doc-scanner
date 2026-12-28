@@ -25,8 +25,8 @@ import java.util.concurrent.ConcurrentHashMap
 internal class NotArrivedException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 /**
- * The files in a backup location, or in the archive while a backup is restored into it. Paths are
- * relative to it: `folder/file`, or a bare name directly in it.
+ * The files in a backup location, or in the archive while a scan is saved or a backup is restored into
+ * it. Paths are relative to it: `folder/file`, or a bare name directly in it.
  * An instance remembers what it has listed, so use a new one for each run.
  *
  * An access that fails ends the operation at once, except that a refused renaming is repeated, and
@@ -99,12 +99,18 @@ internal class BackupStorage(
     /** Calls [block] with the unique name of an empty file that is in the location only meanwhile. */
     suspend fun <T> withProbe(block: suspend (name: String) -> T): T {
         val name = UUID.randomUUID().toString() + UNFINISHED
-        val probe = create(root, UNFINISHED_MIME_TYPE, name)
+        // The location may be a folder of the archive, which a load then cleans up meanwhile.
+        probes += name
         try {
-            return block(name)
+            val probe = create(root, UNFINISHED_MIME_TYPE, name)
+            try {
+                return block(name)
+            } finally {
+                // Left behind, it would do no harm.
+                runCatching { DocumentsContract.deleteDocument(resolver, probe) }
+            }
         } finally {
-            // Left behind, it would do no harm.
-            runCatching { DocumentsContract.deleteDocument(resolver, probe) }
+            probes -= name
         }
     }
 
@@ -200,11 +206,39 @@ internal class BackupStorage(
         beforeNaming: suspend (size: Long) -> Unit = {},
         write: suspend (OutputStream) -> Long
     ): ListedEntry = lockOf(root, unfinishedPath(path)).withLock {
-        val folder = folderOf(path)
-        val folderUri = checkNotNull(uriOf(folder)) { "The folder is missing" }
+        val unfinishedPath = clearedUnfinishedPath(path)
+        // Another name than usual needs its own lock against being cleaned up.
+        if (unfinishedPath == unfinishedPath(path)) {
+            writeAs(unfinishedPath, path, replaces, beforeNaming, write)
+        } else {
+            lockOf(root, unfinishedPath).withLock { writeAs(unfinishedPath, path, replaces, beforeNaming, write) }
+        }
+    }
 
-        val unfinishedPath = unfinishedPath(path)
-        delete(unfinishedPath)
+    /**
+     * Where the file for [path] can be written. A leftover of an earlier try can still be in use, for
+     * example while CIFS Documents Provider goes on sending it, and then another name is taken. The data
+     * file keeps its one name, under which [readData] looks for it.
+     */
+    private suspend fun clearedUnfinishedPath(path: String): String {
+        val usual = unfinishedPath(path)
+        return try {
+            delete(usual)
+            usual
+        } catch (error: IOException) {
+            if (path == BackupData.FILE_NAME) throw error
+            "${folderOf(path)}/${UUID.randomUUID()}$UNFINISHED"
+        }
+    }
+
+    private suspend fun writeAs(
+        unfinishedPath: String,
+        path: String,
+        replaces: CopiedFile?,
+        beforeNaming: suspend (size: Long) -> Unit,
+        write: suspend (OutputStream) -> Long
+    ): ListedEntry {
+        val folderUri = checkNotNull(uriOf(folderOf(path))) { "The folder is missing" }
 
         val unfinished = create(folderUri, UNFINISHED_MIME_TYPE, nameOf(unfinishedPath))
         val size = try {
@@ -226,7 +260,7 @@ internal class BackupStorage(
             throw error
         }
         beforeNaming(size)
-        rename(unfinishedPath, unfinished, nameOf(path), size)
+        return rename(unfinishedPath, unfinished, nameOf(path), size)
     }
 
     /**
@@ -263,7 +297,8 @@ internal class BackupStorage(
             isMoved = entries.none { it.name == nameOf(path) }
             if (isMoved) {
                 // The provider may have adjusted the name.
-                val found = entries.find { it.name == name } ?: entries.find { it.uri == answer }
+                // The answer first: someone else may have taken the name meanwhile.
+                val found = entries.find { it.uri == answer } ?: entries.find { it.name == name }
                     ?: throw IOException("A file is gone after naming it", refusal)
                 // The listing may still show an older size.
                 renamed = found.takeIf { it.hasSize(size) }
@@ -285,7 +320,7 @@ internal class BackupStorage(
         val entries = listAgain(folder)
         // Left over from interrupted uploads. The unfinished data file may still be needed. A file that
         // cannot be deleted, perhaps because it is still in use, only holds up its own document.
-        if (folder != ROOT) entries.filter { it.name.endsWith(UNFINISHED) && !it.isDirectory }.forEach {
+        if (folder != ROOT) entries.filter(::isUnfinished).forEach {
             if (deleteLeftover(resolver, root, folder, it)) entries -= it
         }
         return entries
@@ -325,8 +360,13 @@ internal class BackupStorage(
         /** Unlike the type of a PDF, this one does not make providers add an extension. */
         private const val UNFINISHED_MIME_TYPE = "application/octet-stream"
 
-        /** One for each unfinished file that was written since the app was started. */
+        fun isUnfinished(entry: ListedEntry) = !entry.isDirectory && entry.name.endsWith(UNFINISHED)
+
+        /** One for each unfinished file that was written or deleted since the app was started. */
         private val writing = ConcurrentHashMap<String, Mutex>()
+
+        /** The names of the files that [withProbe] has in a location right now. */
+        private val probes: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
         private fun lockOf(root: Uri, path: String) = writing.getOrPut("$root/$path") { Mutex() }
 
@@ -335,6 +375,7 @@ internal class BackupStorage(
          * writing it right now. False if it is still there.
          */
         fun deleteLeftover(resolver: ContentResolver, root: Uri, folder: String, file: ListedEntry): Boolean {
+            if (file.name in probes) return false
             val lock = lockOf(root, "$folder/${file.name}")
             if (!lock.tryLock()) return false
             return try {

@@ -26,7 +26,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
-import java.io.InputStream
 import java.time.LocalDate
 
 private val Context.archiveDataStore by preferencesDataStore(name = "archive_settings")
@@ -193,50 +192,48 @@ class ArchiveRepository(
     /**
      * Noted before a scan gets its name, so that saving it again finds the PDF: after the app was ended
      * or the answer got lost, and after a save that was still going on. A failure only means that such a
-     * save says that the name is taken.
+     * save can make a second PDF.
      */
-    private suspend fun noteNaming(sourceUri: Uri, rootUri: Uri, folderName: String, fileName: String) {
+    private suspend fun noteNaming(naming: Naming) {
         try {
             appContext.archiveDataStore.edit {
-                it[NAMING_SCAN] = sourceUri.toString()
-                it[NAMING_ROOT] = rootUri.toString()
-                it[NAMING_FOLDER] = folderName
-                it[NAMING_NAME] = fileName
+                it[NAMING_SCAN] = naming.scan
+                it[NAMING_ROOT] = naming.root
+                it[NAMING_FOLDER] = naming.folderName
             }
         } catch (error: IOException) {
-            Log.w(TAG, "Could not note the name of the scan: ${error.javaClass.simpleName}")
+            Log.w(TAG, "Could not note where the scan goes: ${error.javaClass.simpleName}")
         }
     }
 
-    /** The PDF in the archive, with its folder, if an earlier try to save this scan has got that far. */
-    private suspend fun findEarlierSave(sourceUri: Uri, rootUri: Uri): Pair<String, ListedEntry>? {
+    /**
+     * The PDF in the archive if an earlier try to save this scan has got that far. It is found by its
+     * content, because the storage provider may have altered the name.
+     */
+    private suspend fun findEarlierSave(sourceUri: Uri, rootUri: Uri): SavedPdf? {
         val noted = settings.first()
         if (noted[NAMING_SCAN] != sourceUri.toString() || noted[NAMING_ROOT] != rootUri.toString()) return null
         val folder = listRoot(rootUri).entries.find { it.isDirectory && it.name == noted[NAMING_FOLDER] }
             ?: return null
-        val file = listFolder(folder).entries.find { !it.isDirectory && it.name == noted[NAMING_NAME] }
-            ?: return null
-        // Someone else may have put a document of this name there.
-        return (folder.name to file).takeIf { hasSameContent(sourceUri, file.uri) }
+        val files = listFolder(folder).entries.filterNot { it.isDirectory }
+        return translatingFailures {
+            val size = contentResolver.openFileDescriptor(sourceUri, "r")?.use { it.statSize }
+            files.filter { it.size == null || it.size == size }
+                .firstOrNull { contentResolver.haveSameContent(sourceUri, it.uri) }
+                ?.let { SavedPdf(folder.name, it) }
+        }
     }
 
-    private fun hasSameContent(first: Uri, second: Uri): Boolean = try {
-        contentResolver.openInputStream(first).use { one ->
-            contentResolver.openInputStream(second).use { other ->
-                if (one == null || other == null) throw IOException("The storage provider did not open a file")
-                sameBytes(one.buffered(), other.buffered())
-            }
-        }
-    } catch (error: IOException) {
+    /** Only an [ArchiveException] has a text for the user. Of anything else, the type is logged. */
+    private inline fun <T> translatingFailures(block: () -> T): T = try {
+        block()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: ArchiveException) {
+        throw error
+    } catch (error: Exception) {
+        Log.w(TAG, "Could not save the scan: ${error.javaClass.simpleName}")
         throw ArchiveException(UiText(R.string.cause_pdf_not_saved), error)
-    }
-
-    private fun sameBytes(one: InputStream, other: InputStream): Boolean {
-        while (true) {
-            val byte = one.read()
-            if (byte != other.read()) return false
-            if (byte < 0) return true
-        }
     }
 
     override suspend fun fateOfScan(sourceUri: Uri): ScanFate = withContext(Dispatchers.IO) {
@@ -271,9 +268,19 @@ class ArchiveRepository(
         val fileName = DocumentNamePolicy.normalizePdfName(requestedName)
         savingScans.withLock {
             val earlier = findEarlierSave(sourceUri, rootUri)
-            val (folderName, file) = earlier ?: (folder.name to writePdf(sourceUri, rootUri, folder, fileName))
+            val (folderName, file) = earlier
+                ?: SavedPdf(folder.name, writePdf(sourceUri, rootUri, folder, fileName))
             val now = currentTimeMillis()
-            metadataDao.insertScan(
+            // Loading the archive may have added a PDF that was found, and its text may be read by now.
+            val isKnown = earlier != null && metadataDao.change(rootUri.toString(), file.uri.toString()) {
+                it.copy(
+                    documentDateEpochDay = details.date?.toEpochDay(),
+                    kind = details.kind,
+                    sender = details.sender,
+                    updatedAt = now
+                )
+            } != null
+            if (!isKnown) metadataDao.insertScan(
                 DocumentMetadataEntity(
                     archiveUri = rootUri.toString(),
                     documentUri = file.uri.toString(),
@@ -293,7 +300,7 @@ class ArchiveRepository(
             SavedScan(
                 name = file.name,
                 folderName = folderName,
-                wasSavedBefore = earlier != null && (folderName != folder.name || file.name != fileName)
+                isElsewhere = earlier != null && (folderName != folder.name || file.name != fileName)
             )
         }
     }
@@ -307,20 +314,17 @@ class ArchiveRepository(
     ): ListedEntry {
         val archiveFolder = resolveFolder(rootUri, folder)
         settleRenamesAndCheckName(rootUri, archiveFolder, fileName)
-        return contentResolver.openInputStream(sourceUri).use { input ->
-            if (input == null) throw ArchiveException(R.string.cause_scan_not_readable)
-            try {
+        return translatingFailures {
+            contentResolver.openInputStream(sourceUri).use { input ->
+                if (input == null) throw ArchiveException(R.string.cause_scan_not_readable)
                 BackupStorage(contentResolver, rootUri, savePatienceMillis).write(
                     path = "${folder.name}/$fileName",
                     beforeNaming = {
                         // Sending can take minutes.
                         settleRenamesAndCheckName(rootUri, archiveFolder, fileName)
-                        noteNaming(sourceUri, rootUri, folder.name, fileName)
+                        noteNaming(Naming(sourceUri.toString(), rootUri.toString(), folder.name))
                     }
                 ) { output -> input.copyTo(output) }
-            } catch (error: IOException) {
-                // What BackupStorage says is not meant for the user.
-                throw ArchiveException(UiText(R.string.cause_pdf_not_saved), error)
             }
         }
     }
@@ -462,9 +466,7 @@ class ArchiveRepository(
     /** The unfinished files apart from the rest, which is all that counts as being in the folder. */
     private fun listWithUnfinished(folder: ListedEntry): Pair<List<ListedEntry>, Listing<ListedEntry>> {
         val listing = listOrFail(folder.uri, UiText(R.string.cause_folder_not_read, folder.name))
-        val (unfinished, entries) = listing.entries.partition {
-            !it.isDirectory && it.name.endsWith(BackupStorage.UNFINISHED)
-        }
+        val (unfinished, entries) = listing.entries.partition(BackupStorage::isUnfinished)
         return unfinished to Listing(entries, listing.isComplete)
     }
 
@@ -749,6 +751,11 @@ class ArchiveRepository(
     private fun DocumentMetadataEntity.details() =
         DocumentDetails(documentDateEpochDay?.let(LocalDate::ofEpochDay), kind, sender)
 
+    /** A scan that is about to get its name, and where. */
+    private data class Naming(val scan: String, val root: String, val folderName: String)
+
+    private data class SavedPdf(val folderName: String, val file: ListedEntry)
+
     private data class Rename(
         val archiveUri: String,
         val folderName: String,
@@ -774,11 +781,10 @@ class ArchiveRepository(
         const val PDF_MIME_TYPE = "application/pdf"
         const val PDF_EXTENSION = ".pdf"
 
-        /** The scan that was about to get its name, and where. */
+        /** The last [Naming]. */
         val NAMING_SCAN = stringPreferencesKey("naming_scan")
         val NAMING_ROOT = stringPreferencesKey("naming_scan_root")
         val NAMING_FOLDER = stringPreferencesKey("naming_scan_folder")
-        val NAMING_NAME = stringPreferencesKey("naming_scan_name")
 
         val savingScans = Mutex()
     }
