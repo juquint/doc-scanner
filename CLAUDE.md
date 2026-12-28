@@ -12,13 +12,17 @@ The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
+### Supported setup
+
+Judge bugs, findings, priorities and acceptance criteria by how the app's two users use it: see "Supported setup" in `docs/agents/failure-cases.md`. What lies outside is not dropped but filed under #74, for the day the app is published: see "Before publishing" in `docs/agents/issue-tracker.md`.
+
 ### Acceptance check
 
 An issue that changes visible behaviour or stored data is done only once it has passed its acceptance check: run the `acceptance-check` skill before reporting it done, in cloud and local sessions alike. If the check cannot run, or covers only part of the change, report "implemented, not accepted", name the gap, and leave the issue open.
 
 ### Screen readers
 
-Support for screen readers such as TalkBack waits until the app is to be published; #74 collects what is due then. Until then, specs, acceptance criteria, acceptance checks and review findings cover only what is seen and touched. Labels that already exist stay, because tests find elements by them.
+Support for screen readers such as TalkBack waits until the app is to be published; #143 collects what is due then. Until then, specs, acceptance criteria, acceptance checks and review findings cover only what is seen and touched. Labels that already exist stay, because tests find elements by them.
 
 ### Implementation and review
 
