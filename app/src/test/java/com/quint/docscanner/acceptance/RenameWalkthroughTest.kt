@@ -391,6 +391,101 @@ class RenameWalkthroughTest {
     }
 
     @Test
+    fun renamingADocumentThatIsOpenOnAPc_leavesNoSecondOne() {
+        openArchiveWithLetter()
+        app.archive.openOnPc("Insurance/letter.pdf")
+        app.renameDocument("letter", "Notice")
+        assertRefusedAndUnchanged("the original was preserved")
+    }
+
+    /** The copy cannot be deleted either, for example because a virus scanner on the PC reads it. */
+    @Test
+    fun aCopyThatStaysAfterAFailedRename_isReportedAndListed() {
+        openArchiveWithLetter()
+        app.archive.openOnPc("Insurance/letter.pdf")
+        app.archive.openOnPc("Insurance/Notice.pdf")
+        app.renameDocument("letter", "Notice")
+        app.waitForTextPart("a copy named 'Notice.pdf' may be left")
+        app.screenshot("rename-copy-left")
+        assertEquals(LETTER_DETAILS, detailsOf("letter"))
+        assertEquals(DocumentDetails(), detailsOf("Notice"))
+    }
+
+    @Test
+    fun aRenameWhoseOriginalIsDeletedWithoutAnAnswer_isApplied() {
+        openArchiveWithLetter()
+        app.archive.refuseRenaming()
+        app.archive.storage.failsAfterDeleting = true
+        app.renameDocument("letter", "Notice")
+        app.waitForText("Document renamed to Notice.pdf")
+        assertLetterIsNow("Notice")
+    }
+
+    @Test
+    fun aConnectionLostAfterDeletingTheOriginal_keepsTheCopyWithTheDetails() {
+        openArchiveWithLetter()
+        val id = app.document("letter.pdf").metadataId
+        app.archive.refuseRenaming()
+        app.archive.loseConnectionOnceDeleting("Insurance/letter.pdf", deletes = true)
+        app.renameDocument("letter", "Notice")
+        app.waitForTextPart("may be in the folder twice")
+        app.screenshot("rename-original-unconfirmed")
+
+        app.reloadArchive()
+        assertLetterIsNow("Notice")
+        // The same row, or the backup would send the document again.
+        assertEquals(id, app.document("Notice.pdf").metadataId)
+    }
+
+    @Test
+    fun aConnectionLostAfterDeletingTheOriginal_keepsTheDetailsAlsoWhenTheAppIsClosed() {
+        openArchiveWithLetter()
+        app.archive.refuseRenaming()
+        app.archive.loseConnectionOnceDeleting("Insurance/letter.pdf", deletes = true)
+        app.renameDocument("letter", "Notice")
+        app.waitForTextPart("may be in the folder twice")
+        app.archive.makeReadable()
+
+        app.restartApp()
+        assertLetterIsNow("Notice")
+    }
+
+    @Test
+    fun aConnectionLostBeforeDeletingTheOriginal_keepsBothWithTheDetails() {
+        openArchiveWithLetter()
+        app.archive.loseConnectionOnceDeleting("Insurance/letter.pdf", deletes = false)
+        app.renameDocument("letter", "Notice")
+        app.waitForTextPart("may be in the folder twice")
+
+        app.reloadArchive()
+        assertEquals(LETTER_DETAILS, detailsOf("letter"))
+        assertEquals(LETTER_DETAILS, detailsOf("Notice"))
+    }
+
+    @Test
+    fun aConnectionLostWhileCopying_isReportedWithTheCopyThatMayBeLeft() {
+        openArchiveWithLetter()
+        app.archive.refuseRenaming()
+        app.archive.storage.losesConnectionAt = "Insurance/Notice.pdf"
+        app.renameDocument("letter", "Notice")
+        app.waitForTextPart("a copy named 'Notice.pdf' may be left")
+
+        app.archive.storage.isUnreachable = false
+        app.reloadArchive()
+        assertEquals(LETTER_DETAILS, detailsOf("letter"))
+        assertEquals(DocumentDetails(), detailsOf("Notice"))
+    }
+
+    @Test
+    fun aCopyCreatedWithoutAnAnswer_isRemoved() {
+        openArchiveWithLetter()
+        app.archive.refuseRenaming()
+        app.archive.storage.losesCreatedFiles = true
+        app.renameDocument("letter", "Notice")
+        assertRefusedAndUnchanged("neither renaming nor creating a replacement PDF")
+    }
+
+    @Test
     fun aNameThatAnotherDocumentHasInOtherCase_isRefused() {
         openArchiveWithLetter()
         app.renameDocument("letter", "CAR POLICY")

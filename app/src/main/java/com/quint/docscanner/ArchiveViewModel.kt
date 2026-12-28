@@ -721,12 +721,19 @@ class ArchiveViewModel(
 
         viewModelScope.launch {
             runOperation(R.string.failed_delete_document) {
-                repository.deleteDocument(rootUri, folder, document)
-                finishAndReload(rootUri) {
+                var isDeleted = false
+                val message = try {
+                    repository.deleteDocument(rootUri, folder, document)
+                    isDeleted = true
+                    UiText(R.string.document_deleted)
+                } catch (error: DocumentChangedException) {
+                    failureText(R.string.failed_delete_document, error)
+                }
+                finishAndReload(rootUri, keepsMessage = !isDeleted) {
                     it.copy(
                         documentPendingDeletion = null,
-                        openDocument = it.openDocument?.takeUnless { open -> open.shows(document) },
-                        message = UiText(R.string.document_deleted)
+                        openDocument = it.openDocument?.takeUnless { open -> isDeleted && open.shows(document) },
+                        message = message
                     )
                 }
             }

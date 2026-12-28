@@ -157,9 +157,29 @@ class SampleArchive(parent: File) {
         storage.listingGate.countDown()
     }
 
+    /**
+     * From now on the document at [path] can be neither renamed, moved nor deleted, as while a program on a
+     * PC has it open. The storage provider reports its deletion as a success if it [pretendsDeleting].
+     */
+    fun openOnPc(path: String, pretendsDeleting: Boolean = true) {
+        storage.undeletable += path
+        storage.pretendsDeleting = pretendsDeleting
+        refuseRenaming()
+    }
+
+    /**
+     * The connection drops when the storage provider is asked to delete the document at [path]: just before
+     * that, or if [deletes], just after.
+     */
+    fun loseConnectionOnceDeleting(path: String, deletes: Boolean) {
+        if (!deletes) openOnPc(path)
+        storage.beforeDeleting = { id -> if (id == path) makeUnlistable(path.substringBeforeLast('/')) }
+    }
+
     fun makeReadable() {
         storage.unlistable.clear()
         storage.beforeRenaming = {}
+        storage.beforeDeleting = {}
         storage.beforeCreatingFolder = {}
         storage.listedInPart.clear()
         storage.outdatedListings.clear()

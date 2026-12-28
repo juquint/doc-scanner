@@ -263,7 +263,7 @@ class AcceptanceRule : TestRule {
 
     /** Not by touch, because a message or the button for scanning may lie above the button of the menu. */
     fun openDocumentMenu(document: String) {
-        compose.onNodeWithContentDescription("More options for $document.pdf")
+        compose.onNodeWithContentDescription(text(R.string.document_options, "$document.pdf"))
             .performSemanticsAction(SemanticsActions.OnClick)
     }
 

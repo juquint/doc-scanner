@@ -69,6 +69,10 @@ interface ArchiveDataSource {
         requestedName: String
     ): String
 
+    /**
+     * After a [DocumentChangedException] it is not certain whether the document is gone, and the archive has
+     * to be loaded again; after any other failure the document is as it was.
+     */
     suspend fun deleteDocument(
         rootUri: Uri,
         folder: ArchiveFolder,
