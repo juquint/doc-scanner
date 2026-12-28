@@ -620,7 +620,7 @@ class ArchiveScreenTest {
 
     private fun restorableScreen(initialState: ArchiveUiState) = RestorableScreen().apply { show(initialState) }
 
-    /** The screen with what Android saves of it. The view model, and so [state], is not part of that. */
+    /** The screen with what Android saves of it. What the view model keeps itself is not part of that. */
     private inner class RestorableScreen {
         private val tester = StateRestorationTester(composeRule)
         private var stateAtStart = ArchiveUiState()
@@ -1250,10 +1250,25 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText("Documents in the backup: 5").assertExists()
     }
 
+    /** The settings could not be read, so the app does not know the archive the scan was meant for. */
+    @Test
+    fun setupPage_saysThatAScanWaits() {
+        composeRule.setContent {
+            DocScannerTheme {
+                TestArchiveScreen(ArchiveUiState(pendingScanUri = Uri.parse("content://scanner/new"), isLoading = false))
+            }
+        }
+
+        composeRule.onNodeWithText("Set up your archive").assertIsDisplayed()
+        composeRule.onNodeWithText("Your unsaved scan is still here", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Name scanned document").assertDoesNotExist()
+    }
+
     private fun populatedState() = ArchiveUiState(
         rootUri = Uri.parse("content://archive/root"),
         rootName = "My archive",
         folders = listOf(ArchiveFolder("Insurance")),
+        hasLoadedArchive = true,
         isLoading = false
     )
 }
@@ -1338,6 +1353,7 @@ private fun TestArchiveScreen(
         onUpdateSeen = {},
         backup = backup,
         backupActions = BackupActions({}, {}, {}, {}, {}, {}, {}, {}),
-        onMessageShown = { screenState = screenState.copy(message = null) }
+        onMessageShown = { screenState = screenState.copy(message = null) },
+        onDismissLostScan = {}
     )
 }

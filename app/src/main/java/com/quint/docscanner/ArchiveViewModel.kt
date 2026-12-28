@@ -1,12 +1,16 @@
 package com.quint.docscanner
 
 import android.net.Uri
+import android.os.Bundle
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveDataSource
 import com.quint.docscanner.data.ArchiveFolder
@@ -19,6 +23,7 @@ import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.data.LearnedSenders
 import com.quint.docscanner.data.Listing
 import com.quint.docscanner.data.ReadingProgress
+import com.quint.docscanner.data.ScanFate
 import com.quint.docscanner.data.SenderSuggestion
 import com.quint.docscanner.data.scanTimeName
 import com.quint.docscanner.data.suggestName
@@ -61,6 +66,8 @@ data class ArchiveUiState(
     val lastScanFolder: String? = null,
     val documents: List<ArchiveDocument> = emptyList(),
     val pendingScanUri: Uri? = null,
+    /** A scan whose file was gone when the user returned, until they have taken note of it. */
+    val lostScan: UnsavedScan? = null,
     /**
      * The folder of the pending scan, which the user can change. Without such a scan it says nothing. It
      * stays even if a reload does not list it: saving then says that it is gone, instead of filing the
@@ -107,8 +114,17 @@ data class ArchiveUiState(
     fun folderOf(document: ArchiveDocument): ArchiveFolder? =
         folders.find { it.name == document.folderName } ?: document.folderName?.let { ArchiveFolder(it) }
 
-    /** The pending scan, unless there is no folder for it until the archive can be read again. */
-    val scanToName: Uri? get() = pendingScanUri?.takeUnless { archiveLoadFailed && scanFolder == null }
+    /**
+     * The pending scan, once the archive has been loaded. Before that, the dialog could do nothing yet and
+     * would be in front of the page for choosing or reconnecting the archive. If it opened and closed again,
+     * it would also lose what was typed before Android ended the app. An archive that cannot be loaded again
+     * later leaves the dialog open, unless there is no folder for the scan.
+     */
+    val scanToName: Uri?
+        get() = pendingScanUri?.takeIf { hasLoadedArchive && !(archiveLoadFailed && scanFolder == null) }
+
+    /** Whether there is a scan that the user cannot save yet. Another one would replace it. */
+    val isScanWaiting: Boolean get() = pendingScanUri != null && scanToName == null
 
     /** Whether the archive is known to have no folders. */
     val hasNoFolders: Boolean get() = areFoldersComplete && !archiveLoadFailed && folders.isEmpty()
@@ -192,6 +208,7 @@ class ArchiveViewModel(
     private val documentRecognizer: DocumentRecognizer,
     private val learnedSenders: LearnedSenders,
     private val textSearch: TextSearch,
+    private val savedState: SavedStateHandle,
     private val currentTime: () -> LocalDateTime = LocalDateTime::now
 ) : ViewModel() {
 
@@ -208,6 +225,12 @@ class ArchiveViewModel(
     private val shownRoot = MutableStateFlow<Uri?>(null)
 
     private var recognition: Job? = null
+
+    /** The images of the pending scan, for the recognition. */
+    private var scannedPages = emptyList<Uri>()
+
+    /** The scan that was pending or lost when Android ended the app, until the archive with its folder is known. */
+    private var returningScan: UnsavedScan? = savedState.get<Bundle>(UNSAVED_SCAN)?.let(UnsavedScan::from)
     private val selectionObserver: Job
 
     /** Whether a backup may have restored documents that are not shown, because loading them failed. */
@@ -221,6 +244,9 @@ class ArchiveViewModel(
     private val archiveAccess = Mutex()
 
     init {
+        savedState.setSavedStateProvider(UNSAVED_SCAN) {
+            (unsavedScan() ?: returningScan ?: uiState.lostScan)?.toBundle() ?: Bundle()
+        }
         viewModelScope.launch {
             // Scanning works without them, so a failure is not worth a message.
             learnedSenders.all
@@ -235,9 +261,19 @@ class ArchiveViewModel(
             shownRoot.collectLatest { rootUri -> if (rootUri != null) followReading(rootUri) }
         }
         selectionObserver = viewModelScope.launch {
+            bringBackScan()
             repository.archiveRootUri.collectLatest { rootUri ->
                 if (rootUri == null) {
-                    uiState = ArchiveUiState(isLoading = false, learnedSenders = uiState.learnedSenders)
+                    // A pending scan waits until the user has chosen an archive.
+                    uiState = ArchiveUiState(
+                        isLoading = false,
+                        learnedSenders = uiState.learnedSenders,
+                        pendingScanUri = uiState.pendingScanUri,
+                        scannedAt = uiState.scannedAt,
+                        recognizedDocument = uiState.recognizedDocument,
+                        isRecognizing = uiState.isRecognizing,
+                        lostScan = uiState.lostScan
+                    )
                 } else {
                     loadArchive(rootUri)
                 }
@@ -285,7 +321,7 @@ class ArchiveViewModel(
         }
     }
 
-    /** Opens the dialog for a new folder. Once that is created, the dialog closes and a pending scan goes there. */
+    /** Opens the dialog for a new folder. Once that is created, the dialog closes and a scan goes there whose dialog is open. */
     fun beginNewFolder() {
         if (uiState.rootUri == null || uiState.newFolder != null) return
         uiState = uiState.copy(newFolder = NewFolder(), message = null)
@@ -330,7 +366,8 @@ class ArchiveViewModel(
                         newFolder = null,
                         folders = (uiState.folders.filterNot { it.name == folder.name } + folder)
                             .sortedBy { it.name.lowercase() },
-                        chosenScanFolder = folder
+                        // A scan that waits for the archive keeps the folder it was meant for, if any.
+                        chosenScanFolder = if (uiState.isScanWaiting) uiState.chosenScanFolder else folder
                     )
                 }
                 finishAndReload(rootUri) {
@@ -361,16 +398,43 @@ class ArchiveViewModel(
         }
     }
 
+    /** After Android has ended the app: the scan is pending again, unless it was saved meanwhile or is gone. */
+    private suspend fun bringBackScan() {
+        val scan = returningScan ?: return
+        val fate = repository.fateOfScan(scan.uri)
+        // The scanner may have returned another one meanwhile.
+        if (uiState.pendingScanUri != null || fate != ScanFate.UNSAVED) returningScan = null
+        if (uiState.pendingScanUri != null) return
+        when (fate) {
+            ScanFate.UNSAVED -> prepareScannedPdf(scan.uri, scan.pages, scan.scannedAt)
+            ScanFate.GONE -> uiState = uiState.copy(lostScan = scan)
+            ScanFate.SAVED -> Unit
+        }
+    }
+
+    /** What Android has to keep of the pending scan. Its folder is not in the state before the archive is. */
+    private fun unsavedScan(): UnsavedScan? = uiState.pendingScanUri?.let { uri ->
+        UnsavedScan(
+            uri,
+            scannedPages,
+            uiState.scannedAt ?: currentTime(),
+            rootUri = uiState.rootUri ?: returningScan?.rootUri,
+            folderName = if (uiState.rootUri == null) returningScan?.folderName else uiState.chosenScanFolder?.name
+        )
+    }
+
     /** [pages] are images of the scanned pages, used only to recognise what the document is. */
-    fun prepareScannedPdf(sourceUri: Uri, pages: List<Uri>) {
+    fun prepareScannedPdf(sourceUri: Uri, pages: List<Uri>, scannedAt: LocalDateTime = currentTime()) {
         recognition?.cancel()
+        scannedPages = pages
         uiState = uiState.copy(
             pendingScanUri = sourceUri,
+            lostScan = null,
             // What was chosen for an earlier scan does not count.
             chosenScanFolder = uiState.copy(chosenScanFolder = null).scanFolder,
             documentBeingRenamed = null,
             documentBeingEdited = null,
-            scannedAt = currentTime(),
+            scannedAt = scannedAt,
             suggestedDocumentName = null,
             recognizedDocument = RecognizedDocument(),
             isRecognizing = true,
@@ -468,6 +532,10 @@ class ArchiveViewModel(
             isRecognizing = false,
             message = null
         )
+    }
+
+    fun forgetLostScan() {
+        uiState = uiState.copy(lostScan = null)
     }
 
     fun beginRename(document: ArchiveDocument) {
@@ -662,6 +730,11 @@ class ArchiveViewModel(
         // Adopt the selection before querying the provider. If the provider later fails, the UI can
         // show that error instead of returning to setup.
         uiState = uiState.withRoot(rootUri)
+        returningScan?.let { scan ->
+            // Its folder belongs to the archive it was chosen in.
+            if (scan.rootUri == rootUri) uiState = uiState.copy(chosenScanFolder = scan.folderName?.let { ArchiveFolder(it) })
+            returningScan = null
+        }
         withArchiveAccess { loadAdoptedArchive(rootUri) }
     }
 
@@ -763,7 +836,11 @@ class ArchiveViewModel(
         hasLoadedArchive = true,
         areFoldersComplete = archive.folders.isComplete,
         archiveLoadFailed = false
-    ).let { it.copy(chosenScanFolder = it.scanFolder) }
+    ).let { state ->
+        val folder = state.scanFolder
+        // The folder of a returning scan does not know its colour yet.
+        state.copy(chosenScanFolder = state.folders.find { it.name == folder?.name } ?: folder)
+    }
 
     private fun ArchiveUiState.withLoadFailure(error: Exception) = copy(
         archiveLoadFailed = true,
@@ -772,6 +849,7 @@ class ArchiveViewModel(
 
     private companion object {
         const val TAG = "ArchiveViewModel"
+        const val UNSAVED_SCAN = "unsaved_scan"
         const val MAX_RETRIES = 4
         const val FIRST_RETRY_MILLIS = 1_000L
     }
@@ -783,11 +861,11 @@ class ArchiveViewModel(
         private val textSearch: TextSearch
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
             require(modelClass.isAssignableFrom(ArchiveViewModel::class.java)) {
                 "Unknown ViewModel class: ${modelClass.name}"
             }
-            return ArchiveViewModel(repository, documentRecognizer, learnedSenders, textSearch) as T
+            return ArchiveViewModel(repository, documentRecognizer, learnedSenders, textSearch, extras.createSavedStateHandle()) as T
         }
     }
 }
