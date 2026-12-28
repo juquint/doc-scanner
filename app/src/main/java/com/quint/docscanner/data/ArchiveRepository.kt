@@ -149,7 +149,7 @@ class ArchiveRepository(
     ): Listing<ArchiveDocument> = withContext(Dispatchers.IO) {
         val archiveUri = rootUri.toString()
         val (unfinished, listing) = listWithUnfinished(resolveFolder(rootUri, folder))
-        unfinished.forEach { BackupStorage.deleteLeftover(contentResolver, rootOf(rootUri), folder.name, it) }
+        unfinished.forEach { BackupStorage.deleteLeftover(contentResolver, it) }
         if (listing.isComplete) settleUnconfirmedRenames(archiveUri, folder.name, listing.entries)
         val versions = mutableMapOf<Long, FileVersion>()
         val documents = listing.entries
@@ -266,7 +266,8 @@ class ArchiveRepository(
         requestedName: String,
         details: DocumentDetails
     ): SavedScan = withContext(Dispatchers.IO + NonCancellable) {
-        val fileName = scanFileName(requestedName)
+        // A network drive would refuse some characters only when the finished PDF is to get the name.
+        val fileName = DocumentNamePolicy.normalizePdfName(requestedName.withoutForbiddenCharacters())
         savingScans.withLock {
             val earlier = findEarlierSave(sourceUri, rootUri)
             val (folderName, file) = earlier
@@ -304,17 +305,6 @@ class ArchiveRepository(
                 isElsewhere = earlier != null && (folderName != folder.name || file.name != fileName)
             )
         }
-    }
-
-    /**
-     * Without the characters that a network drive does not allow, as in a suggested name. It would be
-     * noticed only when the finished PDF is to get the name.
-     */
-    private fun scanFileName(requestedName: String): String {
-        val typed = DocumentNamePolicy.normalizePdfName(requestedName)
-        val name = typed.dropLast(PDF_EXTENSION.length).withoutForbiddenCharacters()
-        if (name.isEmpty()) throw ArchiveException(R.string.cause_document_name_empty)
-        return name + typed.takeLast(PDF_EXTENSION.length)
     }
 
     /** The PDF gets its name only once all of it has arrived. Until then it is an unfinished file. */

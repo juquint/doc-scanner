@@ -245,6 +245,13 @@ class InterruptedSaveTest {
     }
 
     @Test
+    fun slashesAndQuotationMarks_doNotEndUpInTheName() {
+        val saved = save(name = "\"Bill 1/2.pdf\"")
+
+        assertEquals(SavedScan("Bill 1-2.pdf", "Taxes", isElsewhere = false), saved)
+    }
+
+    @Test
     fun aNameOfSuchCharactersOnly_isRefusedAsEmpty() {
         val error = assertThrows(ArchiveException::class.java) { save(name = "??") }
 
@@ -253,13 +260,22 @@ class InterruptedSaveTest {
 
     /** CIFS Documents Provider may go on sending an unfinished file, or pretend to delete it. */
     @Test
-    fun whileTheOldUnfinishedFileIsInUse_theScanCanBeSavedAgain() {
+    fun whileDeletingTheOldUnfinishedFileOnlyPretendsToWork_theScanCanBeSavedAgain() {
+        saveWithAnOldFileThatStays(pretendsDeleting = true)
+    }
+
+    @Test
+    fun whileDeletingTheOldUnfinishedFileIsRefused_theScanCanBeSavedAgain() {
+        saveWithAnOldFileThatStays(pretendsDeleting = false)
+    }
+
+    private fun saveWithAnOldFileThatStays(pretendsDeleting: Boolean) {
         archive.storage.onWrite = { archive.storage.isUnreachable = true }
         assertThrows(ArchiveException::class.java) { save() }
         archive.storage.onWrite = {}
         archive.storage.isUnreachable = false
         archive.storage.undeletable += "Taxes/${unfinished().single()}"
-        archive.storage.pretendsDeleting = true
+        archive.storage.pretendsDeleting = pretendsDeleting
 
         save()
 
