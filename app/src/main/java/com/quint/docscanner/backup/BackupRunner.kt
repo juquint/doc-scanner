@@ -63,8 +63,9 @@ class BackupRunner(
 
     /**
      * False if something is left to do and it is worth trying again later. [attempt] counts the
-     * tries before this one, so that each begins to send with another document than the one before. It
-     * starts again at 0 when a new run replaces a failed one, as when the user starts it by hand.
+     * tries before this one, so that each begins to send with another document than the one before, and
+     * with another one of the copies that could not be moved to the trash. It starts again at 0 when a
+     * new run replaces a failed one, as when the user starts it by hand.
      * [onProgress] is called before each document with its number and how many there are in this run. It
      * starts again after a restore.
      */
@@ -310,8 +311,9 @@ class BackupRunner(
         }
 
         /**
-         * Deletes what has been in the trash for long enough. The data file follows afterwards. A copy whose
-         * original could not be deleted yet stays until then, because the app would forget the original.
+         * Deletes what has been in the trash for long enough. The data file follows afterwards. If the file
+         * at the place that a copy has left could not be deleted yet, the copy stays as long as that file,
+         * which the app would otherwise forget.
          */
         private suspend fun emptyTrash() {
             copies.values.filter { it.isExpired(currentTimeMillis()) && !it.hasLeftover }.forEach { copy ->
@@ -330,25 +332,25 @@ class BackupRunner(
         /**
          * Moves the copies of documents to the trash that the app no longer knows in any archive. It
          * forgets one only if the user deletes it or a complete listing of the archive lacks it, never
-         * because the archive cannot be read. Returns why copies are still in their place, or null. Ends early
-         * if it has waited for several, so that there is time left for new documents. The next [attempt]
-         * begins with another copy.
+         * because the archive cannot be read. Returns why copies are still in their place, or null. After a
+         * failure it ends early if it has taken long, so that there is time left for new documents. The next
+         * run begins with the copies that have not failed yet, and each [attempt] with another one of the rest.
          */
         private suspend fun trashDeleted(attempt: Int): BackupException? {
             val known = database.documentMetadataDao().allIds().toSet()
-            val deleted = copies.values.filter { it.documentId !in known && !it.isInTrash }.map { it.documentId }.sorted()
-            if (deleted.isEmpty()) return null
-            val first = attempt % deleted.size
+            val deleted = copies.values.filter { it.documentId !in known && !it.isInTrash }.sortedBy { it.documentId }
+            // Once a renaming or move has failed, only the place that the copy should have left is known.
+            val (failedBefore, others) = deleted.partition { it.file == null }
             var failure: BackupException? = null
-            var waits = 0
-            for (id in deleted.drop(first) + deleted.take(first)) {
+            val start = System.nanoTime()
+            for (id in (others + failedBefore.beginningWith(attempt)).map { it.documentId }) {
                 if (!isLocationStillChosen()) return null
                 try {
                     retryFromWhatIsThere(id) { copies[id]?.let { trash(it) } }
                 } catch (error: IOException) {
                     failure = failure ?: BackupException(BackupProblem.TRASH_FAILED, error)
-                    // Any other failure is quick.
-                    if (error is NotArrivedException && ++waits == MAX_FAILURES) return failure
+                    // A refused renaming takes all the patience, a refused move almost no time.
+                    if ((System.nanoTime() - start) / 1_000_000 >= MAX_FAILURES * patienceMillis) return failure
                 }
             }
             return failure
@@ -421,12 +423,10 @@ class BackupRunner(
         ): BackupException? {
             val waiting = documents.filterNot { copies[it.id]?.holdsFileOf(it) == true }
             if (waiting.isEmpty()) return null
-            // By one, because a run can end at the very first document, for example a PDF that takes too long.
-            val first = attempt % waiting.size
             var failure: BackupException? = null
             var failures = 0
             var lastSave = System.nanoTime()
-            for ((index, document) in (waiting.drop(first) + waiting.take(first)).withIndex()) {
+            for ((index, document) in waiting.beginningWith(attempt).withIndex()) {
                 if (!isLocationStillChosen()) return null
                 onProgress(index + 1, waiting.size)
                 val problem = try {
@@ -514,10 +514,34 @@ class BackupRunner(
          * own file, and an incomplete one has no [BackedUpDocumentEntity.file].
          */
         private suspend fun findCopies() {
-            backupDao.documents(location.copiesKey).forEach { stored ->
-                val found = found(stored)
+            val all = backupDao.documents(location.copiesKey)
+            all.forEach { stored ->
+                val found = found(withoutFileOfAnother(stored, all))
                 if (found == stored) copies[stored.documentId] = stored else putCopy(found)
             }
+        }
+
+        /**
+         * Up to version 1.8.0, another copy could get the path that was stored for a failed renaming or move.
+         * The file there is not that of a copy which is still at its previous place. An interrupted run could
+         * also leave a copy marked as trashed in its folder.
+         */
+        private suspend fun withoutFileOfAnother(
+            stored: BackedUpDocumentEntity,
+            all: List<BackedUpDocumentEntity>
+        ): BackedUpDocumentEntity {
+            val file = stored.file ?: return stored
+            val isShared = all.any { it.documentId != stored.documentId && it.file?.path == file.path }
+            if (isShared && stored.previous?.let { isThere(it, orSizeUnknown = true) } == true) {
+                return stored.copy(file = null, isComplete = false)
+            }
+            // Only for a file that is there, because this creates the trash if it is missing.
+            if (stored.trashedAt != null && isThere(file, orSizeUnknown = true) &&
+                folderOf(file.path) != storage.ensureTrash()
+            ) {
+                return stored.copy(trashedAt = null)
+            }
+            return stored
         }
 
         private suspend fun found(stored: BackedUpDocumentEntity): BackedUpDocumentEntity {
@@ -702,6 +726,13 @@ class BackupRunner(
 
         /** Waits until no run is going on, and lets none begin during [block]. Cancel the run before. */
         suspend fun <T> betweenRuns(block: suspend () -> T): T = oneAtATime.withLock { block() }
+
+        /**
+         * By one further each time, because a run can end at the very first, for example a PDF that takes
+         * too long.
+         */
+        private fun <T> List<T>.beginningWith(attempt: Int): List<T> =
+            if (isEmpty()) this else (attempt % size).let { drop(it) + take(it) }
 
         private suspend fun InputStream.copyWhileActive(output: OutputStream): Long {
             val buffer = ByteArray(64 * 1024)
