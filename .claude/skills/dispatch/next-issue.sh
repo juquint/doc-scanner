@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prints the issue to start next as "<number> TAB <skill> TAB <title>", or nothing if none can start.
-# Issues labelled prio-1 come first, then prio-2, then the rest; within each, the lowest number.
+# Issues labelled prio-1 come first, then prio-2, then the rest; within each, rare bugs last, then the lowest number.
 set -euo pipefail
 
 REPO=juquint/doc-scanner
@@ -21,12 +21,13 @@ issues=$(fetch_all "repos/$REPO/issues?state=open&labels=ready-for-agent")
 
 candidates=$(jq -rs '
   def priority: [.labels[].name] | if index("prio-1") then 1 elif index("prio-2") then 2 else 3 end;
+  def is_rare: any(.labels[]; .name == "rare");
   map(select(
     .pull_request == null
     and .parent_issue_url == null
     and (.status.name // "Backlog" | IN("Backlog", "Todo"))
     and .issue_dependencies_summary.blocked_by == 0))
-  | sort_by([priority, .number])[]
+  | sort_by([priority, is_rare, .number])[]
   | [.number, (if .sub_issues_summary.total > 0 then "implement-spec" else "implement" end), .title]
   | @tsv' <<< "$issues")
 
