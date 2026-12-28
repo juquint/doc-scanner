@@ -14,7 +14,7 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 
 ## Category and likelihood
 
-Set these when you create an issue, next to its triage label:
+Set these when you create an issue, next to its triage label. An issue outside the supported setup gets `before-publishing` instead of a triage label: see "Before publishing" in `issue-tracker.md`.
 
 - **Every issue** gets `bug` (something is broken) or `enhancement` (new feature or improvement).
 - **Every bug** also gets exactly one of these:
@@ -27,11 +27,11 @@ Set these when you create an issue, next to its triage label:
 
 "Realistic" and "rare" are defined in `failure-cases.md`. When the user reports a bug from real use that already has an issue, open or closed, replace its label with `occurred`, and reopen it if it is closed.
 
-The collections #73 and #74 get none of these labels.
+#73, #74 and the sub-issues "Collected: …" get none of these labels.
 
 ## Priority
 
-The dispatcher starts `ready-for-agent` issues in this order: those labelled `prio-1`, then `prio-2`, then those with neither, by number within each group. Category and likelihood do not count, so a feature without a priority stands with the rest. `prio-1` also puts a single issue first. Priorities are the user's decision: set one only when they ask for it.
+The dispatcher starts `ready-for-agent` issues in this order: those labelled `prio-1`, then `prio-2`, then those with neither. Within each group, bugs labelled `rare` come last, after features too; otherwise the lowest number comes first. `prio-1` also puts a single issue first. Priorities are the user's decision: set one only when they ask for it.
 
 ## Using the table
 

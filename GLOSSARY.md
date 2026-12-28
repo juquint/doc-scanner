@@ -105,7 +105,7 @@ A bug that can happen in the **Supported setup**, but only if several independen
 _Avoid_: Edge case, minor bug
 
 **Supported setup**:
-The storage and connection the app is built for, and against which a **Finding** is judged.
+How the app's two users really use it: their phones, storage, connection and PC. A **Finding** is judged against it.
 _Avoid_: Target platform, environment
 
 **Regression test**:

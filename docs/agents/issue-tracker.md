@@ -29,7 +29,16 @@ Set the status with `gh api --method PATCH repos/juquint/doc-scanner/issues/<n> 
 
 ## Collections
 
-#73 (known rare bugs) and #74 (other storage providers) collect cases, one per comment. They are not work to pick up: they stay open without a triage label, above all without `ready-for-agent`. `docs/agents/review.md` says what goes there, and who adds it.
+#73 collects known rare bugs, one per comment. It is not work to pick up: it stays open without a triage label, above all without `ready-for-agent`. `docs/agents/review.md` says what goes there, and who adds it.
+
+## Before publishing
+
+#74 is the parent of everything that lies outside the supported setup (`failure-cases.md`) and matters only if the app is published. File such a case there, whether a review, the user or your own work brought it up:
+
+- **Severe, or described in detail**: a sub-issue of its own, with `bug` and its likelihood, or `enhancement`. If it is severe, its body begins with `**Severe**: <what is lost>`. Judge likelihood and severity as if the setup it needs were supported.
+- **Anything else**: a comment on the sub-issue "Collected: …" for its topic, or on a new one if no topic fits.
+
+Every sub-issue gets the label `before-publishing` in place of a triage label. The dispatcher skips sub-issues, so to do one now, which only the user decides, also remove it from #74. List them all with `gh api "repos/juquint/doc-scanner/issues?labels=before-publishing&state=open&per_page=100"`.
 
 ## Pull requests as a triage surface
 

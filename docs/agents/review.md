@@ -22,7 +22,7 @@ The reviewer gives each finding one mark. "Realistic", "rare" and "severe" are d
 
 If two marks fit, the upper one counts. An **own issue** or **rare** bug that the PR causes is fixed right here instead if the fix is small and stays in one place. Look for an existing issue or comment before adding one.
 
-Bugs outside the supported setup, unless the issue is about them, get no mark and no number. The report lists them at its end, and whoever settles it adds the new ones to #74 as comments.
+Bugs outside the supported setup, unless the issue is about them, get no mark and no number. The report lists them at its end and says which are severe. Whoever settles it files the new ones under #74, as described under "Before publishing" in `issue-tracker.md`. The exception is a severe one that the PR causes: if the fix is small and stays in one place, fix it right here.
 
 ## Settling a finding
 
@@ -38,7 +38,7 @@ Fix the **cause**, not the path the finding describes:
 2. Search for the same weakness elsewhere, and fix it there too if it lies within the issue.
 3. Work through the checklist in `failure-cases.md` for the fix itself. Most late findings so far were created by the fix before.
 
-Post one comment on the PR that lists every finding by its number with its outcome: fixed (commit), own issue (link), rare (link to the comment), rejected (proof), left (reason), mark changed (from, to and why), or decided by the user (decision). The review is **settled** when each finding has an outcome and the new bugs outside the supported setup are in #74.
+Post one comment on the PR that lists every finding by its number with its outcome: fixed (commit), own issue (link), rare (link to the comment), rejected (proof), left (reason), mark changed (from, to and why), or decided by the user (decision). The review is **settled** when each finding has an outcome and the new bugs outside the supported setup are filed under #74.
 
 ## First and second review
 
