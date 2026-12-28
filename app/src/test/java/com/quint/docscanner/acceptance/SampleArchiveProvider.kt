@@ -150,8 +150,17 @@ class SampleStorage(val directory: File) {
     /** Whether deleting a file that is [undeletable] pretends to succeed. */
     var pretendsDeleting = false
 
-    /** Ids of files that can be neither deleted nor moved, as while they are open on a PC. */
+    /** Ids of files that can be neither deleted, moved nor renamed, as while they are open on a PC. */
     val undeletable = mutableSetOf<String>()
+
+    /** What happens with its id when a file is about to be deleted. */
+    var beforeDeleting: (id: String) -> Unit = {}
+
+    /** Whether the storage provider reports a failure after deleting a file. */
+    var failsAfterDeleting = false
+
+    /** Whether the storage provider reports a failure after creating a file. */
+    var failsAfterCreating = false
 
     /** How many bytes more of an uploaded PDF are reported each time, or null to report its size at once. */
     var arrivingBytes: Long? = null
@@ -324,6 +333,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
             if (mimeType == Document.MIME_TYPE_DIR) created.mkdir() else created.createNewFile()
         check(success) { "Could not create $displayName" }
         failIf(mimeType == Document.MIME_TYPE_DIR && storage.lostFolderAnswers-- > 0)
+        failIf(mimeType != Document.MIME_TYPE_DIR && storage.failsAfterCreating)
         failIf(fails)
         return idOf(created)
     }
@@ -335,6 +345,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         storage.beforeRenaming()
         check(".pdf" !in displayName || storage.refusedNamings-- <= 0) { "In use" }
         val source = existing(documentId)
+        check(documentId !in storage.undeletable) { "In use" }
         check(!storage.refusesRenameTo(displayName)) { "Refused $displayName" }
         val renamed =
             if (storage.pretendsCaseChanges) File(source.parentFile, displayName)
@@ -365,9 +376,11 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
     }
 
     override fun deleteDocument(documentId: String) {
+        storage.beforeDeleting(documentId)
         if (storage.fails() && !storage.losesOnlyAnswers) return
         if (storage.pretendsDeleting && documentId in storage.undeletable) return
         check(documentId !in storage.undeletable && existing(documentId).deleteRecursively()) { "Could not delete $documentId" }
+        check(!storage.failsAfterDeleting) { "Failed after deleting $documentId" }
     }
 
     override fun isChildDocument(parentDocumentId: String, documentId: String) =

@@ -157,9 +157,50 @@ class SampleArchive(parent: File) {
         storage.listingGate.countDown()
     }
 
+    /**
+     * From now on the document at [path] can be neither renamed, moved nor deleted, as while a program on a
+     * PC has it open. The storage provider reports its deletion as a success if it [pretendsDeleting].
+     */
+    fun openOnPc(path: String, pretendsDeleting: Boolean = true) {
+        storage.undeletable += path
+        storage.pretendsDeleting = pretendsDeleting
+    }
+
+    /**
+     * The connection drops when the storage provider is asked to delete the document at [path]: just before
+     * that, or if [deletes], just after. In the first case the document is as in [openOnPc] from now on.
+     */
+    fun loseConnectionOnceDeleting(path: String, deletes: Boolean) {
+        if (!deletes) openOnPc(path)
+        storage.beforeDeleting = { id -> if (id == path) makeUnlistable(path.substringBeforeLast('/')) }
+    }
+
+    /** Only the first access after a deletion fails, as when the connection drops for a moment. */
+    fun loseConnectionBrieflyOnceDeleting() {
+        // The deletion itself asks too, after this.
+        storage.beforeDeleting = { failOnce(accessesBefore = 1) }
+    }
+
+    /** The same after a renaming. */
+    fun loseConnectionBrieflyOnceRenaming() {
+        storage.beforeRenaming = { failOnce(accessesBefore = 0) }
+    }
+
+    private fun failOnce(accessesBefore: Int) {
+        var accesses = 0
+        storage.fails = { accesses++ == accessesBefore }
+    }
+
+    /** Once its deletion is asked for, the document at [path] stays listed but cannot be opened any more. */
+    fun markAsDeletedOnly(path: String) {
+        openOnPc(path)
+        storage.beforeDeleting = { id -> if (id == path) storage.unreadable += id }
+    }
+
     fun makeReadable() {
         storage.unlistable.clear()
         storage.beforeRenaming = {}
+        storage.beforeDeleting = {}
         storage.beforeCreatingFolder = {}
         storage.listedInPart.clear()
         storage.outdatedListings.clear()

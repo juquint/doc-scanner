@@ -69,6 +69,10 @@ interface ArchiveDataSource {
         requestedName: String
     ): String
 
+    /**
+     * After a [ChangeUnconfirmedException] it is not certain whether the document is gone, and the archive
+     * has to be loaded again. After any other [ArchiveException] this has deleted nothing.
+     */
     suspend fun deleteDocument(
         rootUri: Uri,
         folder: ArchiveFolder,
