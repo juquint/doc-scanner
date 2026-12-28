@@ -220,6 +220,7 @@
     <string name="folder_ready">Ordner „%1$s“ ist bereit</string>
     <string name="folder_color_updated">Ordnerfarbe geändert</string>
     <string name="document_saved">Dokument gespeichert als %1$s</string>
+    <string name="document_saved_before">Dieser Scan war schon als %1$s im Ordner „%2$s“ gespeichert</string>
     <string name="document_renamed">Dokument umbenannt in %1$s</string>
     <string name="document_deleted">Dokument gelöscht</string>
     <string name="details_updated">Dokumentdetails geändert</string>
@@ -268,9 +269,8 @@
     <string name="cause_document_gone">Das Dokument gibt es nicht mehr</string>
     <string name="cause_document_moved">Unter diesem Namen gibt es das Dokument nicht mehr</string>
     <string name="cause_document_not_deleted">Der Speicheranbieter konnte das Dokument nicht löschen</string>
-    <string name="cause_pdf_not_created">Das PDF konnte im Ordner nicht angelegt werden</string>
+    <string name="cause_pdf_not_saved">Das PDF wurde nicht gespeichert, oder das ließ sich nicht bestätigen. Speichere den Scan noch einmal</string>
     <string name="cause_scan_not_readable">Das gescannte PDF konnte nicht geöffnet werden</string>
-    <string name="cause_pdf_not_writable">Das neue PDF konnte nicht beschrieben werden</string>
     <string name="cause_metadata_missing">Die Angaben zum Dokument fehlen</string>
     <string name="cause_metadata_not_indexed">Die Angaben zum Dokument konnten nicht gespeichert werden</string>
     <string name="cause_access_lost">Android gewährt keinen Zugriff mehr auf dieses Archiv. Wähle dasselbe Verzeichnis noch einmal aus</string>

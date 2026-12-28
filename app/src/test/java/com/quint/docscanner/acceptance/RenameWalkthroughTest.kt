@@ -231,6 +231,8 @@ class RenameWalkthroughTest {
         assertUnconfirmedAndThenListedAs("letter")
 
         app.archive.file("Insurance/letter.pdf").delete()
+        // Saving renames the finished file.
+        app.archive.refuseRenaming { false }
         saveScanWithoutDetailsAs("Notice")
         assertEquals(DocumentDetails(), detailsOf("Notice"))
     }

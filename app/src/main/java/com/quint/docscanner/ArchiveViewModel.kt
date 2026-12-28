@@ -473,7 +473,7 @@ class ArchiveViewModel(
 
         viewModelScope.launch {
             runOperation(R.string.failed_save_document) {
-                val savedName = repository.savePdf(
+                val saved = repository.savePdf(
                     sourceUri,
                     rootUri,
                     folder,
@@ -487,12 +487,16 @@ class ArchiveViewModel(
                     recognition?.cancel()
                     it.copy(
                         // The user may have chosen another archive meanwhile.
-                        lastScanFolder = if (rootUri == it.rootUri) folder.name else it.lastScanFolder,
+                        lastScanFolder = if (rootUri == it.rootUri) saved.folderName else it.lastScanFolder,
                         pendingScanUri = null,
                         scannedAt = null,
                         recognizedDocument = RecognizedDocument(),
                         isRecognizing = false,
-                        message = UiText(R.string.document_saved, savedName)
+                        message = if (saved.wasSavedBefore) {
+                            UiText(R.string.document_saved_before, saved.name, saved.folderName)
+                        } else {
+                            UiText(R.string.document_saved, saved.name)
+                        }
                     )
                 }
             }

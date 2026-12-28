@@ -14,6 +14,7 @@ import com.quint.docscanner.data.FolderExistsException
 import com.quint.docscanner.data.FolderAttempt
 import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.data.ReadingProgress
+import com.quint.docscanner.data.SavedScan
 import com.quint.docscanner.data.ScanFate
 import com.quint.docscanner.data.UnreadableDocument
 import com.quint.docscanner.data.LearnedSenders
@@ -2107,7 +2108,7 @@ class ArchiveViewModelTest {
             folder: ArchiveFolder,
             requestedName: String,
             details: DocumentDetails
-        ): String {
+        ): SavedScan {
             beforeSaving()
             saveFailure?.let { throw it }
             lastSavedSource = sourceUri
@@ -2119,7 +2120,7 @@ class ArchiveViewModelTest {
             val savedUri = mock(Uri::class.java)
             documents[folder.name] = listOf(ArchiveDocument(savedName, savedUri, 2L))
             storedDetails += savedUri.toString()
-            return savedName
+            return SavedScan(savedName, folder.name, wasSavedBefore = false)
         }
 
         override suspend fun readUnreadDocuments(rootUri: Uri) = Unit

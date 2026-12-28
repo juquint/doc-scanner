@@ -10,6 +10,8 @@ import com.quint.docscanner.data.entryAt
 import com.quint.docscanner.data.listAllEntriesIn
 import com.quint.docscanner.data.rootOf
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONException
 import java.io.FileOutputStream
 import java.io.IOException
@@ -17,6 +19,7 @@ import java.io.OutputStream
 import java.time.DateTimeException
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /** The location answers, but a file has not arrived or got its name after waiting for it. */
 internal class NotArrivedException(message: String, cause: Throwable? = null) : IOException(message, cause)
@@ -189,14 +192,14 @@ internal class BackupStorage(
     /**
      * Writes a file that appears under its name only once it is whole. [write] returns how many bytes
      * it has written. When all of it has arrived, [replaces] is deleted and [beforeNaming] is called.
-     * Until then nothing but the unfinished file is touched.
+     * Until then nothing but the unfinished file is touched. Two writes of the same file take turns.
      */
     suspend fun write(
         path: String,
         replaces: CopiedFile? = null,
         beforeNaming: suspend (size: Long) -> Unit = {},
         write: suspend (OutputStream) -> Long
-    ): ListedEntry {
+    ): ListedEntry = lockOf(root, unfinishedPath(path)).withLock {
         val folder = folderOf(path)
         val folderUri = checkNotNull(uriOf(folder)) { "The folder is missing" }
 
@@ -223,7 +226,7 @@ internal class BackupStorage(
             throw error
         }
         beforeNaming(size)
-        return rename(unfinishedPath, unfinished, nameOf(path), size)
+        rename(unfinishedPath, unfinished, nameOf(path), size)
     }
 
     /**
@@ -283,7 +286,7 @@ internal class BackupStorage(
         // Left over from interrupted uploads. The unfinished data file may still be needed. A file that
         // cannot be deleted, perhaps because it is still in use, only holds up its own document.
         if (folder != ROOT) entries.filter { it.name.endsWith(UNFINISHED) && !it.isDirectory }.forEach {
-            if (runCatching { DocumentsContract.deleteDocument(resolver, it.uri) }.getOrDefault(false)) entries -= it
+            if (deleteLeftover(resolver, root, folder, it)) entries -= it
         }
         return entries
     }
@@ -321,6 +324,25 @@ internal class BackupStorage(
 
         /** Unlike the type of a PDF, this one does not make providers add an extension. */
         private const val UNFINISHED_MIME_TYPE = "application/octet-stream"
+
+        /** One for each unfinished file that was written since the app was started. */
+        private val writing = ConcurrentHashMap<String, Mutex>()
+
+        private fun lockOf(root: Uri, path: String) = writing.getOrPut("$root/$path") { Mutex() }
+
+        /**
+         * Deletes [file], which is called [UNFINISHED] and lies in [folder] below [root], unless the app is
+         * writing it right now. False if it is still there.
+         */
+        fun deleteLeftover(resolver: ContentResolver, root: Uri, folder: String, file: ListedEntry): Boolean {
+            val lock = lockOf(root, "$folder/${file.name}")
+            if (!lock.tryLock()) return false
+            return try {
+                runCatching { DocumentsContract.deleteDocument(resolver, file.uri) }.getOrDefault(false)
+            } finally {
+                lock.unlock()
+            }
+        }
 
         /** Not made of the whole name, which may already be as long as the file system allows. */
         fun unfinishedPath(path: String): String =

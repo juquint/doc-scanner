@@ -19,6 +19,7 @@ import com.quint.docscanner.data.DocumentDetails
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,6 +69,21 @@ class UnsavedScanWalkthroughTest {
         }
         assertNoDialog()
         assertEquals(1, app.documentNames().count { it.startsWith("Letter") })
+    }
+
+    /** Android has ended the app while the PDF was being copied, which leaves an unfinished file. */
+    @Test
+    fun aScanThatWasOnlyPartlySaved_leavesNoPdfAndCanBeSavedAgain() {
+        scanIntoTaxes()
+        app.returnAfterAndroidEndedTheApp {
+            app.archive.file("Taxes/1f2e3d.docscanner-part").writeBytes(samplePdf("Scan").copyOf(20))
+        }
+
+        app.waitForText("Name scanned document")
+        assertEquals(emptyList<String>(), app.documentNames().filter { "docscanner-part" in it || it.startsWith("Letter") })
+        assertFalse(app.archive.file("Taxes/1f2e3d.docscanner-part").exists())
+        save()
+        assertArrayEquals(samplePdf("Scan"), app.archive.file("Taxes/Letter.pdf").readBytes())
     }
 
     @Test

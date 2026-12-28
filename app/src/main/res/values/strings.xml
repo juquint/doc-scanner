@@ -227,6 +227,7 @@
     <string name="folder_ready">Folder \'%1$s\' ready</string>
     <string name="folder_color_updated">Folder color updated</string>
     <string name="document_saved">Document saved as %1$s</string>
+    <string name="document_saved_before">This scan was already saved as %1$s in folder \'%2$s\'</string>
     <string name="document_renamed">Document renamed to %1$s</string>
     <string name="document_deleted">Document deleted</string>
     <string name="details_updated">Document details updated</string>
@@ -275,9 +276,8 @@
     <string name="cause_document_gone">The document no longer exists</string>
     <string name="cause_document_moved">The document is no longer found under this name</string>
     <string name="cause_document_not_deleted">The storage provider could not delete the document</string>
-    <string name="cause_pdf_not_created">Could not create the destination PDF</string>
+    <string name="cause_pdf_not_saved">The PDF could not be saved, or this could not be confirmed. Save the scan again</string>
     <string name="cause_scan_not_readable">Could not open scanned PDF</string>
-    <string name="cause_pdf_not_writable">Could not open destination PDF</string>
     <string name="cause_metadata_missing">Document metadata is unavailable</string>
     <string name="cause_metadata_not_indexed">Could not index document metadata</string>
     <string name="cause_access_lost">Android no longer grants access to this archive. Select the same directory again</string>
