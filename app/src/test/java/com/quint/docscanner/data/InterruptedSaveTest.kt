@@ -223,21 +223,32 @@ class InterruptedSaveTest {
         assertSavedOnce()
     }
 
-    /** Android's storage provider replaces characters that a file system does not allow. */
+    /** A storage provider may alter a name, which the app then does not learn if the answer is lost. */
     @Test
-    fun aPdfWhoseNameTheStorageHasAltered_isNotSavedASecondTime() {
-        archive.storage.beforeRenaming = {
-            archive.storage.losesOnlyAnswers = true
-            archive.storage.fails = { true }
-        }
-        assertThrows(ArchiveException::class.java) { save(name = "Bill: May") }
-        archive.storage.beforeRenaming = {}
-        archive.storage.fails = { false }
+    fun aPdfThatHasAnotherNameThanAskedFor_isNotSavedASecondTime() {
+        loseTheAnswerToNaming()
+        assertTrue(archive.file("Taxes/Letter.pdf").renameTo(archive.file("Taxes/Letter_.pdf")))
 
-        val saved = save(name = "Bill: May")
+        val saved = save()
 
-        assertEquals(SavedScan("Bill_ May.pdf", "Taxes", isElsewhere = true), saved)
-        assertEquals(listOf("Bill_ May.pdf"), archive.fileNames("Taxes").filter { it.startsWith("Bill") })
+        assertEquals(SavedScan("Letter_.pdf", "Taxes", isElsewhere = true), saved)
+        assertEquals(listOf("Letter_.pdf"), archive.fileNames("Taxes").filter { it.startsWith("Letter") })
+    }
+
+    /** Network drives refuse some characters, which would be noticed only after the whole PDF was sent. */
+    @Test
+    fun charactersThatNetworkDrivesRefuse_areLeftOutOfTheName() {
+        val saved = save(name = "Bill 12:30 why?*.PDF")
+
+        assertEquals(SavedScan("Bill 12-30 why.PDF", "Taxes", isElsewhere = false), saved)
+        assertTrue("Bill 12-30 why.PDF" in archive.fileNames("Taxes"))
+    }
+
+    @Test
+    fun aNameOfSuchCharactersOnly_isRefusedAsEmpty() {
+        val error = assertThrows(ArchiveException::class.java) { save(name = "??") }
+
+        assertEquals(context.getString(R.string.cause_document_name_empty), error.text.resolve(context.resources))
     }
 
     /** CIFS Documents Provider may go on sending an unfinished file, or pretend to delete it. */

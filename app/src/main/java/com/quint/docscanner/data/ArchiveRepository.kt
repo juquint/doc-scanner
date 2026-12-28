@@ -266,7 +266,7 @@ class ArchiveRepository(
         requestedName: String,
         details: DocumentDetails
     ): SavedScan = withContext(Dispatchers.IO + NonCancellable) {
-        val fileName = DocumentNamePolicy.normalizePdfName(requestedName)
+        val fileName = scanFileName(requestedName)
         savingScans.withLock {
             val earlier = findEarlierSave(sourceUri, rootUri)
             val (folderName, file) = earlier
@@ -304,6 +304,17 @@ class ArchiveRepository(
                 isElsewhere = earlier != null && (folderName != folder.name || file.name != fileName)
             )
         }
+    }
+
+    /**
+     * Without the characters that a network drive does not allow, as in a suggested name. It would be
+     * noticed only when the finished PDF is to get the name.
+     */
+    private fun scanFileName(requestedName: String): String {
+        val typed = DocumentNamePolicy.normalizePdfName(requestedName)
+        val name = typed.dropLast(PDF_EXTENSION.length).withoutForbiddenCharacters()
+        if (name.isEmpty()) throw ArchiveException(R.string.cause_document_name_empty)
+        return name + typed.takeLast(PDF_EXTENSION.length)
     }
 
     /** The PDF gets its name only once all of it has arrived. Until then it is an unfinished file. */

@@ -8,6 +8,10 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 - Dein Backup kannst du jetzt am PC durchsuchen: Die App legt am Backup-Ort die Seite DocScanner.html neben deine PDFs. Öffne sie zum Beispiel über das Netzlaufwerk im Browser. Du findest Dokumente wie in der App über Suche, Ordner, Art, Absender und Datum und öffnest sie mit einem Klick, nur im Text der Dokumente sucht sie nicht. Die Seite zeigt nur an und ändert nichts, und sie braucht kein Internet. Hast du schon ein Backup, entsteht sie nach dem Update, sobald du die App öffnest
 
+### Geändert
+
+- Beim Speichern eines Scans lässt die App Zeichen weg oder ersetzt sie, die Netzlaufwerke nicht erlauben: Aus „Rechnung 12:30?“ wird „Rechnung 12-30“
+
 ### Behoben
 
 - Bricht beim Speichern eines Scans die Verbindung ab oder beendet Android die App, bleibt im Archiv kein abgeschnittenes PDF mehr zurück, das wie gespeichert aussieht. Du kannst den Scan danach unter demselben Namen noch einmal speichern. Auf der FRITZ!Box kann es länger dauern, bis die App das Speichern meldet, weil sie wartet, bis alles angekommen ist
