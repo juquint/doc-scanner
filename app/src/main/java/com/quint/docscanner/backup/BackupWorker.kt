@@ -59,7 +59,7 @@ sealed interface BackupActivity {
 
     /**
      * Starts when the network allows, but not before [notBefore]. That is in the past unless the last
-     * run has failed or could not delete an old copy.
+     * run has failed or could not delete an old copy or save the backup page.
      */
     data class Waiting(val notBefore: Long) : BackupActivity
 }

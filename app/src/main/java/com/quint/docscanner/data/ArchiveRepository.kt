@@ -75,6 +75,7 @@ class ArchiveRepository(
         val folders = listing.entries
             .filter(ListedEntry::isDirectory)
             .map { ArchiveFolder(it.name, FolderColor.of(colors[it.name])) }
+            // `assets/backup-page.html` has the same order.
             .sortedBy { folder -> folder.name.lowercase() }
         Listing(folders, listing.isComplete)
     }

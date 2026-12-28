@@ -1,0 +1,377 @@
+<!doctype html><!-- DocScanner backup page {{hash}} -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width">
+<title>DocScanner</title>
+<!-- The colours are those of the app: ColorSchemes.kt and FolderColors.kt. BackupPageTest compares them. -->
+<style>
+:root{color-scheme:light;--bg:#FBF7EF;--card:#F3EDE1;--bar:#EFE8DA;--high:#E5DDCD;--main:#2B4A5E;--tint:#D3E1E8;--ontint:#14303F;--text:#22211D;--soft:#625D52;--line:#D2CABA;--outline:#7B7566;
+--BLUE:#1565C0;--TEAL:#00796B;--GREEN:#2E7D32;--YELLOW:#F9A825;--ORANGE:#EF6C00;--RED:#C62828;--PURPLE:#7B1FA2;--PINK:#C2185B;--edge-YELLOW:#9A6200;--edge-ORANGE:#B85000}
+:root[data-theme=plum]{--bg:#FCF8FA;--card:#F5EEF2;--bar:#F0E8EE;--high:#E6DDE3;--main:#6B3A5B;--tint:#F3DAE9;--ontint:#45183A;--text:#211A1E;--soft:#645A60;--line:#D4C8CF;--outline:#7E7379}
+@media(prefers-color-scheme:dark){
+:root{color-scheme:dark;--bg:#14130F;--card:#1F1D18;--bar:#24221C;--high:#39362E;--main:#A9CBDD;--tint:#31434D;--ontint:#D3E1E8;--text:#EAE5DA;--soft:#B3AC9D;--line:#4A463C;--outline:#958E80;
+--BLUE:#90CAF9;--TEAL:#80CBC4;--GREEN:#A5D6A7;--YELLOW:#FFE082;--ORANGE:#FFCC80;--RED:#EF9A9A;--PURPLE:#CE93D8;--PINK:#F48FB1;--edge-YELLOW:#FFE082;--edge-ORANGE:#FFCC80}
+:root[data-theme=plum]{--bg:#151114;--card:#201A1E;--bar:#261F24;--high:#3B3338;--main:#E5B8D3;--tint:#523B49;--ontint:#F3DAE9;--text:#EBE0E6;--soft:#B5A9B0;--line:#4D4349;--outline:#9A8D94}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 Roboto,"Segoe UI",system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0}
+:focus-visible{outline:2px solid var(--main);outline-offset:2px}
+[hidden]{display:none!important}
+svg{flex:none;display:block}
+#app{display:grid;grid-template-columns:264px minmax(0,1fr);min-height:100vh}
+aside{background:var(--bar);padding:24px 12px;position:sticky;top:0;height:100vh;overflow:auto;display:flex;flex-direction:column}
+.brand{display:flex;gap:12px;align-items:center;padding:0 12px 24px}
+.brand svg{border-radius:12px}
+.brand h1{font-size:18px;font-weight:500;margin:0;line-height:1.2;overflow-wrap:anywhere}
+.brand span,.foot{color:var(--soft);font-size:13px}
+.folder{display:flex;width:100%;gap:12px;align-items:center;padding:10px 12px;border-radius:12px;text-align:left}
+.folder:hover{background:var(--high)}
+.folder[aria-pressed=true]{background:var(--tint);color:var(--ontint);font-weight:500}
+.folder span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.folder small{color:var(--soft);font-variant-numeric:tabular-nums}
+.folder[aria-pressed=true] small{color:inherit}
+.foot{margin-top:auto;padding:24px 12px 0;display:grid;gap:16px}
+.foot label{display:grid;gap:6px}
+.foot select{border:1px solid var(--line);border-radius:8px;height:36px;padding:0 8px;background:var(--bg);color:var(--text);font-size:14px}
+main{padding:24px 32px 64px;max-width:1240px;width:100%}
+.search{display:flex;align-items:center;gap:12px;border:1px solid var(--outline);border-radius:28px;height:52px;padding:0 20px;color:var(--soft)}
+.search:focus-within{border-color:var(--main);box-shadow:inset 0 0 0 1px var(--main)}
+.search input{flex:1;border:0;background:none;outline:0;height:100%;color:var(--text);font-size:16px;min-width:0}
+.search input::placeholder{color:var(--soft);opacity:1}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0;align-items:center}
+details{position:relative}
+summary,.tools>select{list-style:none;border:1px solid var(--line);border-radius:8px;padding:0 12px;height:36px;display:flex;align-items:center;gap:8px;cursor:pointer;background:var(--bg)}
+summary::-webkit-details-marker{display:none}
+summary:hover,.tools>select:hover{background:var(--card)}
+summary.on{background:var(--tint);color:var(--ontint);border-color:transparent;font-weight:500}
+summary::after{content:"";border:4px solid transparent;border-top-color:currentColor;margin-top:4px}
+.menu{position:absolute;z-index:2;top:42px;left:0;width:300px;max-height:min(400px,60vh);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px;box-shadow:0 6px 20px #0003}
+.menu label{display:flex;gap:10px;align-items:center;padding:7px 8px;border-radius:8px}
+.menu label:hover{background:var(--high)}
+.menu label span{overflow-wrap:anywhere}
+.menu input[type=checkbox]{accent-color:var(--main);width:17px;height:17px;margin:0;flex:none}
+.menu label small{margin-left:auto;color:var(--soft)}
+.menu input[type=date],.menu select{margin-left:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
+#sort{margin-left:auto}
+.reset{color:var(--main);font-weight:500;padding:8px 12px;border-radius:8px}
+.reset:hover{background:var(--card)}
+#count{color:var(--soft);font-size:13px;margin:0 0 8px 4px}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+li{content-visibility:auto;contain-intrinsic-size:auto 66px}
+.doc{display:grid;grid-template-columns:40px minmax(0,1fr) 180px 190px 130px;gap:16px;align-items:center;background:var(--card);border-radius:12px;padding:11px 16px;color:inherit;text-decoration:none}
+.doc:hover{background:var(--bar);box-shadow:inset 0 0 0 1px var(--line)}
+.doc:focus-visible{outline-offset:-2px}
+.tile{width:40px;height:40px;border-radius:10px;display:grid;place-items:center}
+.name{font-weight:500;font-size:16px;overflow-wrap:anywhere;display:block}
+.narrow{display:none}
+.sub,.date{color:var(--soft);font-size:13px}
+.date{text-align:right;font-variant-numeric:tabular-nums}
+.cell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.empty{color:var(--soft);padding:48px 4px;font-size:16px}
+@media(max-width:1060px){.doc{grid-template-columns:40px minmax(0,1fr) 130px}.doc .cell{display:none}.narrow{display:inline}}
+@media(max-width:700px){#app{display:block}aside{position:static;height:auto}main{padding:20px 16px}}
+</style>
+</head>
+<body>
+<div id="app">
+<aside>
+  <div class="brand">
+    <!-- The icon of the app: drawable/ic_launcher_foreground.xml. -->
+    <svg width="44" height="44" viewBox="18 18 72 72" aria-hidden="true"><path fill="#2B4A5E" d="M18 18h72v72H18z"/><g transform="translate(2.7 2.7) scale(.95)"><path fill="#E3A02C" d="M30 30h18v7H37v11h-7z M30 78V60h7v11h11v7z M78 78H60v-7h11V60h7z"/><path fill="#F6F0E2" d="M43 43h13l9 9v13H43z M60 30h18v18z"/></g></svg>
+    <div><h1 id="title"></h1><span data-text="subtitle"></span></div>
+  </div>
+  <nav id="folders"></nav>
+  <div class="foot">
+    <label><span data-text="colours"></span><select id="theme" autocomplete="off"><option value="paper" data-text="paper"></option><option value="plum" data-text="plum"></option></select></label>
+    <div id="saved"><span data-text="saved"></span><br><span id="savedAt"></span></div>
+  </div>
+</aside>
+<main>
+  <div class="search"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg><input id="query" type="search" autocomplete="off" autofocus></div>
+  <div class="tools">
+    <details id="kinds"><summary></summary><div class="menu"></div></details>
+    <details id="senders"><summary></summary><div class="menu"></div></details>
+    <details id="dates"><summary></summary><div class="menu">
+      <label><span data-text="dateField"></span><select id="dateField" autocomplete="off"><option value="document" data-text="documentDate"></option><option value="added" data-text="added"></option><option value="updated" data-text="updated"></option></select></label>
+      <label><span data-text="from"></span><input type="date" id="from" autocomplete="off"></label>
+      <label><span data-text="through"></span><input type="date" id="through" autocomplete="off"></label>
+    </div></details>
+    <button class="reset" id="reset" data-text="reset" hidden></button>
+    <select id="sort" autocomplete="off"></select>
+  </div>
+  <p id="count" role="status"></p>
+  <ul id="list"></ul>
+</main>
+</div>
+<script type="application/json" id="data">{{data}}</script>
+<script id="search">
+/*
+ * Searching, filtering and sorting by the rules of the app: SearchComparison.kt, DocumentSearch.kt,
+ * DetailFilter.kt and DetailSelection.kt. ArchiveViewModel.kt puts the newest file first, and
+ * ArchiveRepository.kt has the order of the folders. Nothing here touches the page, so that scripts/backup_page.test.mjs can run it.
+ */
+const Search = terms => {
+  const fold = text => text.normalize("NFD").replace(/[\p{Mn}\u00AD]/gu, "")
+    .replace(/(\p{Nd})\s+(?=\p{Nd})/gu, "$1").replace(/\s+/g, " ")
+    .toUpperCase().toLowerCase().replace(/ß/g, "ss").replace(/ς/g, "σ");
+  const foldedTerms = terms.map(pair => pair.map(fold));
+  /** The terms of the other language for what `word` is a part of, each as its words. */
+  const translationsOf = word => {
+    if ((word.normalize("NFC").match(/\p{L}/gu) || []).length < 3) return [];
+    const part = fold(word).replace(/[-_]/g, " ");
+    return foldedTerms.flatMap(([german, english]) =>
+      [german.includes(part) && english, english.includes(part) && german].filter(Boolean)).map(term => term.split(" "));
+  };
+  const wordsOf = query => query.split(/[\s\p{Z}]+/u).filter(word => fold(word))
+    .map(word => ({ folded: fold(word), translations: translationsOf(word) }));
+  const fieldsOf = document => [document.name, document.folder, document.kind, document.sender].filter(Boolean).map(fold);
+  /** Whether each of `words` is in one of the `fields`, or the term of the other language is. */
+  const matches = (fields, words) => {
+    const has = part => fields.some(field => field.includes(part));
+    return words.every(word => has(word.folded) || word.translations.some(term => term.every(has)));
+  };
+  /** The date of a timestamp as in documentDate, in the time zone of the PC. */
+  const dayOf = time => {
+    if (time == null) return null;
+    const date = new Date(time), pad = number => String(number).padStart(2, "0");
+    return `${String(date.getFullYear()).padStart(4, "0")}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  };
+  const DATES = {
+    document: document => document.documentDate,
+    added: document => dayOf(document.addedAt),
+    updated: document => dayOf(document.updatedAt)
+  };
+  const isWithin = (document, field, from, through) => {
+    if (!from && !through) return true;
+    const date = DATES[field](document);
+    return date != null && (!from || date >= from) && (!through || date <= through);
+  };
+  /** Documents without the value come last in both directions. */
+  const by = (valueOf, direction) => (left, right) => {
+    const a = valueOf(left), b = valueOf(right);
+    if (a == null || b == null) return (a == null) - (b == null);
+    return a < b ? -direction : a > b ? direction : 0;
+  };
+  const byName = direction => by(({ name }) => name.toLowerCase(), direction);
+  const ORDERS = {
+    documentNewest: by(document => document.documentDate, -1), documentOldest: by(document => document.documentDate, 1),
+    fileNewest: by(document => document.fileModifiedAt, -1), fileOldest: by(document => document.fileModifiedAt, 1),
+    addedNewest: by(document => document.addedAt, -1), addedOldest: by(document => document.addedAt, 1),
+    updatedNewest: by(document => document.updatedAt, -1), updatedOldest: by(document => document.updatedAt, 1),
+    nameAscending: byName(1), nameDescending: byName(-1)
+  };
+  /**
+   * Call it once, before sorting by any of the ORDERS. They leave documents that tie as they are, so the
+   * newest file comes first then, as in the app.
+   */
+  const newestFirst = documents => documents.toSorted(ORDERS.fileNewest);
+  const foldersInOrder = folders => folders.toSorted(byName(1));
+  /**
+   * Two kinds or senders with the same key are one entry of a filter. As in the app, each letter stays
+   * one letter, so "ß" is not "ss" here, unlike in the search.
+   */
+  const keyOf = value => Array.from(value || "", letter => {
+    const upper = letter.toUpperCase();
+    return Array.from((upper.length === letter.length ? upper : letter).toLowerCase())[0];
+  }).join("");
+  /** The address of a file relative to the page. A name may contain "#" or "%". */
+  const addressOf = path => path.split("/").map(encodeURIComponent).join("/");
+  return { fold, wordsOf, fieldsOf, matches, isWithin, ORDERS, newestFirst, foldersInOrder, keyOf, addressOf };
+};
+</script>
+<script id="page">
+const GERMAN = {
+  subtitle: "Backup vom Handy", colours: "Farben", paper: "Papier und Tinte", plum: "Pflaume",
+  saved: "Zuletzt geändert:", search: "Dokumente durchsuchen", all: "Alle Dokumente", folders: "Ordner",
+  kind: "Art", sender: "Absender", date: "Datum", withoutKind: "Ohne Art", withoutSender: "Ohne Absender",
+  dateField: "Datumsfeld", documentDate: "Dokumentdatum", added: "Hinzugefügt", updated: "Geändert", from: "Von", through: "Bis",
+  reset: "Filter zurücksetzen", sort: "Sortierung", file: "Datei",
+  documentNewest: "Dokumentdatum: neueste", documentOldest: "Dokumentdatum: älteste", fileNewest: "Datei: neueste", fileOldest: "Datei: älteste",
+  addedNewest: "Hinzugefügt: neueste", addedOldest: "Hinzugefügt: älteste", updatedNewest: "Geändert: neueste", updatedOldest: "Geändert: älteste",
+  nameAscending: "Name A–Z", nameDescending: "Name Z–A",
+  one: "1 Dokument", many: "Dokumente", none: "Keine Dokumente passen zu deinen Filtern.", empty: "Hier sind noch keine Dokumente."
+};
+const ENGLISH = {
+  subtitle: "Backup from the phone", colours: "Colors", paper: "Paper and ink", plum: "Plum",
+  saved: "Last changed:", search: "Search documents", all: "All documents", folders: "Folders",
+  kind: "Kind", sender: "Sender", date: "Date", withoutKind: "No kind", withoutSender: "No sender",
+  dateField: "Date field", documentDate: "Document date", added: "Added date", updated: "Updated date", from: "From", through: "Through",
+  reset: "Reset filters", sort: "Sort order", file: "File",
+  documentNewest: "Document date: newest", documentOldest: "Document date: oldest", fileNewest: "File: newest", fileOldest: "File: oldest",
+  addedNewest: "Added: newest", addedOldest: "Added: oldest", updatedNewest: "Updated: newest", updatedOldest: "Updated: oldest",
+  nameAscending: "Name A–Z", nameDescending: "Name Z–A",
+  one: "1 document", many: "documents", none: "No documents match your filters.", empty: "No documents here yet."
+};
+const $ = id => document.getElementById(id);
+const isGerman = /^de\b/i.test(navigator.language);
+const language = isGerman ? navigator.language : /^en\b/i.test(navigator.language) ? navigator.language : "en";
+const text = isGerman ? GERMAN : ENGLISH;
+const data = JSON.parse($("data").textContent);
+const search = Search(data.terms);
+data.documents = search.newestFirst(data.documents);
+data.folders = search.foldersInOrder(data.folders);
+const colorOf = new Map(data.folders.map(folder => [folder.name, folder.color]));
+const shownDate = new Intl.DateTimeFormat(language, { day: "numeric", month: "short", year: "numeric" });
+let folder = null;
+
+const element = (tag, className, content) => {
+  const created = document.createElement(tag);
+  if (className) created.className = className;
+  if (content != null) created.textContent = content;
+  return created;
+};
+const FOLDER = "M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8z";
+const DOCUMENT = "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm2 16H8v-2h8zm0-4H8v-2h8zm-3-5V3.5L18.5 9z";
+const LINES = "M3 5h18v3H3zm0 5.5h18v3H3zM3 16h18v3H3z";
+const symbol = (shape, color, border = "none") => {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS(svg.namespaceURI, "path");
+  for (const [name, value] of Object.entries({ width: 22, height: 22, viewBox: "0 0 24 24", "aria-hidden": true })) svg.setAttribute(name, value);
+  path.setAttribute("d", shape);
+  path.style.fill = color;
+  path.style.stroke = border;
+  path.style.strokeWidth = 1.5;
+  svg.append(path);
+  return svg;
+};
+const nameOfColor = folderName => colorOf.get(folderName) || "BLUE";
+/** Yellow and orange have an edge of their own, because they are too pale for a light background. */
+const edge = color => `var(--edge-${color},var(--${color}))`;
+
+for (const entry of data.documents) {
+  entry.fields = search.fieldsOf(entry);
+  entry.kindShown = isGerman ? entry.kind : entry.englishKind;
+}
+
+const keyOf = search.keyOf;
+/** The app sorts these entries the German way in both languages. */
+const alphabetical = new Intl.Collator("de").compare;
+/** The entries of a filter, each in the spelling of the newest document. */
+const fill = (id, property, shown, without) => {
+  const options = new Map();
+  for (const entry of data.documents) {
+    const key = keyOf(entry[property]);
+    if (!options.has(key)) options.set(key, { key, name: key ? entry[shown] : without, count: 0 });
+    options.get(key).count++;
+  }
+  const sorted = [...options.values()].sort((a, b) => !b.key - !a.key || alphabetical(a.name, b.name));
+  $(id).querySelector(".menu").replaceChildren(...sorted.map(option => {
+    const label = element("label"), box = element("input");
+    box.type = "checkbox";
+    box.autocomplete = "off";
+    box.value = option.key;
+    box.onchange = show;
+    label.append(box, element("span", "", option.name), element("small", "", option.count));
+    return label;
+  }));
+};
+const chosenIn = id => [...$(id).querySelectorAll(":checked")].map(box => box.value);
+
+function show() {
+  const words = search.wordsOf($("query").value), kinds = chosenIn("kinds"), senders = chosenIn("senders");
+  const from = $("from").value, through = $("through").value;
+  // The folders count what the other filters let through.
+  const passing = data.documents.filter(entry => search.matches(entry.fields, words) &&
+    (!kinds.length || kinds.includes(keyOf(entry.kind))) && (!senders.length || senders.includes(keyOf(entry.sender))) &&
+    search.isWithin(entry, $("dateField").value, from, through));
+  const found = passing.filter(entry => folder == null || entry.folder === folder).sort(search.ORDERS[$("sort").value]);
+  showFolders(passing);
+  for (const [id, name, count] of [["kinds", text.kind, kinds.length], ["senders", text.sender, senders.length], ["dates", text.date, from || through ? 1 : 0]]) {
+    const summary = $(id).firstElementChild;
+    summary.classList.toggle("on", count > 0);
+    summary.textContent = count > 0 && id !== "dates" ? `${name}: ${count}` : name;
+  }
+  const isFiltered = Boolean(words.length || kinds.length || senders.length || from || through);
+  $("reset").hidden = !isFiltered && folder == null;
+  $("count").textContent = found.length === 1 ? text.one : `${found.length.toLocaleString(language)} ${text.many}`;
+  $("list").replaceChildren(...(found.length ? found.map(row) : [element("li", "empty", isFiltered ? text.none : text.empty)]));
+}
+
+function showFolders(passing) {
+  const counts = new Map();
+  for (const entry of passing) counts.set(entry.folder, (counts.get(entry.folder) || 0) + 1);
+  const hadFocus = $("folders").contains(document.activeElement);
+  $("folders").replaceChildren(...[null, ...data.folders.map(entry => entry.name)].map(name => {
+    const button = element("button", "folder");
+    button.setAttribute("aria-pressed", name === folder);
+    button.append(
+      name == null ? symbol(LINES, "currentColor") : symbol(FOLDER, `var(--${nameOfColor(name)})`, edge(nameOfColor(name))),
+      element("span", "", name ?? text.all),
+      element("small", "", name == null ? passing.length : counts.get(name) || 0)
+    );
+    button.title = name ?? "";
+    button.onclick = () => { folder = name; show(); };
+    return button;
+  }));
+  if (hadFocus) $("folders").querySelector("[aria-pressed=true]").focus();
+}
+
+function row(entry) {
+  const item = element("li"), link = element("a", "doc"), tile = element("span", "tile"), title = element("span");
+  const color = nameOfColor(entry.folder);
+  link.href = search.addressOf(entry.path);
+  link.target = "_blank";
+  link.rel = "noopener";
+  tile.style.background = `color-mix(in srgb,var(--${color}) 28%,transparent)`;
+  tile.append(symbol(DOCUMENT, edge(color)));
+  const sub = element("span", "sub", entry.folder), details = [entry.kindShown, entry.sender].filter(Boolean);
+  // Takes the place of their columns.
+  if (details.length) sub.append(element("span", "narrow", ` · ${details.join(" · ")}`));
+  title.append(element("span", "name", entry.name.replace(/\.pdf$/i, "")), sub);
+  const date = entry.documentDate ? shownDate.format(new Date(`${entry.documentDate}T00:00`))
+    : entry.fileModifiedAt ? `${text.file}: ${shownDate.format(entry.fileModifiedAt)}` : "";
+  const cells = [entry.kindShown, entry.sender].map(value => {
+    const cell = element("span", "cell", value || "");
+    cell.title = value || "";
+    return cell;
+  });
+  link.append(tile, title, ...cells, element("span", "date", date));
+  item.append(link);
+  return item;
+}
+
+function reset() {
+  for (const id of ["query", "from", "through"]) $(id).value = "";
+  document.querySelectorAll(".menu :checked[type=checkbox]").forEach(box => box.checked = false);
+  folder = null;
+  show();
+}
+
+// A browser that keeps nothing for local files forgets the colours when the page is closed.
+const THEME = "docscanner-theme";
+const showTheme = theme => { document.documentElement.dataset.theme = $("theme").value = theme === "plum" ? "plum" : "paper"; };
+let storedTheme = null;
+try { storedTheme = localStorage.getItem(THEME); } catch { }
+showTheme(storedTheme);
+$("theme").onchange = () => {
+  showTheme($("theme").value);
+  try { localStorage.setItem(THEME, $("theme").value); } catch { }
+};
+
+document.documentElement.lang = language;
+document.querySelectorAll("[data-text]").forEach(place => place.textContent = text[place.dataset.text]);
+$("title").textContent = data.archive;
+document.title = `${data.archive} – DocScanner`;
+$("saved").hidden = !data.savedAt;
+if (data.savedAt) $("savedAt").textContent = new Date(data.savedAt).toLocaleString(language, { dateStyle: "medium", timeStyle: "short" });
+$("query").placeholder = text.search;
+$("query").setAttribute("aria-label", text.search);
+$("folders").setAttribute("aria-label", text.folders);
+$("sort").setAttribute("aria-label", text.sort);
+$("sort").append(...Object.keys(search.ORDERS).map(order => new Option(text[order], order)));
+fill("kinds", "kind", "kindShown", text.withoutKind);
+fill("senders", "sender", "sender", text.withoutSender);
+$("query").oninput = show;
+for (const id of ["sort", "dateField", "from", "through"]) $(id).onchange = show;
+$("reset").onclick = reset;
+const closeMenus = except => document.querySelectorAll("details[open]").forEach(menu => { if (menu !== except) menu.open = false; });
+document.addEventListener("click", event => closeMenus(event.target.closest("details")));
+document.addEventListener("keydown", event => { if (event.key === "Escape") closeMenus(null); });
+// Every visit starts without filters. `autocomplete="off"` keeps the browser from putting old values back.
+reset();
+</script>
+</body>
+</html>

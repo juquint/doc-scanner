@@ -1,6 +1,6 @@
 # Back up as plain files through Android's folder picker
 
-The backup of an archive is a folder of ordinary PDFs plus one JSON file, `docscanner-backup.json`, in a directory the user picks. The app writes there through Android's folder picker, and a helper app such as CIFS Documents Provider does the networking. So our app needs no `INTERNET` permission, the copies open on any PC, and a web view (#29) or another phone can read them.
+The backup of an archive is a folder of ordinary PDFs plus one JSON file, `docscanner-backup.json`, in a directory the user picks. The app writes there through Android's folder picker, and a helper app such as CIFS Documents Provider does the networking. So our app needs no `INTERNET` permission, the copies open on any PC, and another phone or program can read them. ADR-0004 adds a page that shows them.
 
 ## Considered Options
 

@@ -26,6 +26,7 @@ import com.quint.docscanner.backup.ArchiveBackup
 import com.quint.docscanner.backup.BackupData
 import com.quint.docscanner.backup.BackupDocument
 import com.quint.docscanner.backup.BackupFolder
+import com.quint.docscanner.backup.BackupPage
 import com.quint.docscanner.backup.WorkManagerBackupScheduler
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.FolderColor
@@ -36,6 +37,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.util.concurrent.CountDownLatch
@@ -78,6 +80,14 @@ class BackupWalkthroughTest {
         app.compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         connect()
         waitUntil { app.backupLocation.file("Insurance/Letter.pdf").exists() }
+        waitUntil { runs().all { it.state.isFinished } }
+        val shown = app.backupLocation.pageData().getJSONArray("documents")
+        assertEquals(
+            app.backupLocation.files(),
+            (0 until shown.length()).map { shown.getJSONObject(it).getString("path") }.toSet()
+        )
+        // To look at in a browser, like the screenshots.
+        app.backupLocation.file(BackupPage.FILE_NAME).copyTo(File("build/acceptance/${BackupPage.FILE_NAME}"), overwrite = true)
     }
 
     @Test
@@ -166,8 +176,8 @@ class BackupWalkthroughTest {
         app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
         app.waitForText("5 documents waiting")
         val gate = CountDownLatch(1)
-        // The data file and two PDFs.
-        val isUploading = CountDownLatch(3)
+        // The data file, the page and two PDFs.
+        val isUploading = CountDownLatch(4)
         app.backupLocation.storage.onWrite = {
             isUploading.countDown()
             if (isUploading.count == 0L) gate.await(30, TimeUnit.SECONDS)

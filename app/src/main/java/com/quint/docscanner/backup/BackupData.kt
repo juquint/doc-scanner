@@ -19,6 +19,9 @@ data class BackupData(
     /** Copies of documents that were deleted on the phone. Not part of the archive any more. */
     val trash: List<TrashedDocument> = emptyList()
 ) {
+    /** When the file was written, if that is known. Not compared, because it says nothing about the content. */
+    var savedAt: Instant? = null
+
     fun toJson(savedAt: Instant): String = JSONObject()
         .put("format", FORMAT)
         .put("backupId", backupId)
@@ -50,7 +53,7 @@ data class BackupData(
                 documents = root.getJSONArray("documents").objects().map(BackupDocument::fromJson),
                 // Missing in files from before there was a trash.
                 trash = root.optJSONArray("trash")?.objects().orEmpty().map(TrashedDocument::fromJson)
-            )
+            ).apply { savedAt = runCatching { Instant.parse(root.getString("savedAt")) }.getOrNull() }
         }
     }
 }
