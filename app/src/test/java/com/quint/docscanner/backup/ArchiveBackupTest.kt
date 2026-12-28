@@ -1210,49 +1210,6 @@ class ArchiveBackupTest {
         )
     }
 
-    /** Version 1.8.0 could store this. */
-    @Test
-    fun twoCopiesStoredAtTheSamePlaceInTheTrash_areToldApart() = runBlocking {
-        backUpEverything()
-        saveScan("Invoice", "Insurance", content = "one")
-        saveScan("Invoice", "Medical", content = "two")
-        assertTrue(run())
-        val (first, second) = storedCopies().filter { it.name == "Invoice.pdf" }.sortedBy { it.documentId }
-        delete("Invoice", "Insurance")
-        delete("Invoice", "Medical")
-        location.file(TRASH).mkdir()
-        location.file("Medical/Invoice.pdf").renameTo(location.file("$TRASH/Invoice.pdf"))
-        val shared = second.file!!.copy(path = "$TRASH/Invoice.pdf")
-        backupDao().putDocuments(
-            listOf(
-                first.copy(file = shared, previous = first.file, trashedAt = now),
-                second.copy(file = shared, trashedAt = now)
-            )
-        )
-
-        assertTrue(run())
-
-        assertEquals(ARCHIVED_FILES, location.files().filterNot { it.startsWith("$TRASH/") }.toSet())
-        assertEquals(
-            mapOf("Insurance" to "%PDF one", "Medical" to "%PDF two"),
-            location.data().trash.associate { it.folder to location.file(it.path).readText() }
-        )
-    }
-
-    /** Version 1.8.0 could store this. */
-    @Test
-    fun aCopyStoredAsTrashedThatIsStillInItsFolder_goesToTheTrash() = runBlocking {
-        backUpEverything()
-        delete("Car policy")
-        val copy = storedCopies().single { it.name == "Car policy.pdf" }
-        backupDao().putDocument(copy.copy(trashedAt = now - 40 * DAY))
-
-        assertTrue(run())
-
-        assertEquals("$TRASH/Car policy.pdf", location.data().trash.single().path)
-        assertEquals(ARCHIVED_FILES - "Insurance/Car policy.pdf" + "$TRASH/Car policy.pdf", location.files())
-    }
-
     @Test
     fun aCopyThatCouldNotBeRenamed_isNotMistakenForANewDocument() = runBlocking {
         backUpEverything()
@@ -1460,10 +1417,6 @@ class ArchiveBackupTest {
         val scan = temporaryFolder.newFile().apply { writeText("%PDF $content") }
         repository.savePdf(Uri.fromFile(scan), archive.uri, ArchiveFolder(folder), name, DocumentDetails())
     }
-
-    private fun backupDao() = ArchiveDatabase.getInstance(app).backupDao()
-
-    private suspend fun storedCopies() = backupDao().documents(location.uri.toString())
 
     private fun metadata() = ArchiveDatabase.getInstance(app).documentMetadataDao()
 

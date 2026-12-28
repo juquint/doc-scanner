@@ -334,12 +334,14 @@ class BackupRunner(
          * forgets one only if the user deletes it or a complete listing of the archive lacks it, never
          * because the archive cannot be read. Returns why copies are still in their place, or null. After a
          * failure it ends early if it has taken long, so that there is time left for new documents. The next
-         * run begins with the copies that have not failed yet, and each [attempt] with another one of the rest.
+         * run leaves those whose renaming or move has failed for last, and each [attempt] begins with another
+         * one of them.
          */
         private suspend fun trashDeleted(attempt: Int): BackupException? {
             val known = database.documentMetadataDao().allIds().toSet()
             val deleted = copies.values.filter { it.documentId !in known && !it.isInTrash }.sortedBy { it.documentId }
-            // Once a renaming or move has failed, only the place that the copy should have left is known.
+            // After a failed renaming or move, only the place that the copy should have left is known. The same
+            // goes for a new version that did not get its name, which then only comes later than it could.
             val (failedBefore, others) = deleted.partition { it.file == null }
             var failure: BackupException? = null
             val start = System.nanoTime()
@@ -514,34 +516,10 @@ class BackupRunner(
          * own file, and an incomplete one has no [BackedUpDocumentEntity.file].
          */
         private suspend fun findCopies() {
-            val all = backupDao.documents(location.copiesKey)
-            all.forEach { stored ->
-                val found = found(withoutFileOfAnother(stored, all))
+            backupDao.documents(location.copiesKey).forEach { stored ->
+                val found = found(stored)
                 if (found == stored) copies[stored.documentId] = stored else putCopy(found)
             }
-        }
-
-        /**
-         * Up to version 1.8.0, another copy could get the path that was stored for a failed renaming or move.
-         * The file there is not that of a copy which is still at its previous place. An interrupted run could
-         * also leave a copy marked as trashed in its folder.
-         */
-        private suspend fun withoutFileOfAnother(
-            stored: BackedUpDocumentEntity,
-            all: List<BackedUpDocumentEntity>
-        ): BackedUpDocumentEntity {
-            val file = stored.file ?: return stored
-            val isShared = all.any { it.documentId != stored.documentId && it.file?.path == file.path }
-            if (isShared && stored.previous?.let { isThere(it, orSizeUnknown = true) } == true) {
-                return stored.copy(file = null, isComplete = false)
-            }
-            // Only for a file that is there, because this creates the trash if it is missing.
-            if (stored.trashedAt != null && isThere(file, orSizeUnknown = true) &&
-                folderOf(file.path) != storage.ensureTrash()
-            ) {
-                return stored.copy(trashedAt = null)
-            }
-            return stored
         }
 
         private suspend fun found(stored: BackedUpDocumentEntity): BackedUpDocumentEntity {
