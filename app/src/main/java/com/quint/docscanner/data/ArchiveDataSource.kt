@@ -70,6 +70,17 @@ interface ArchiveDataSource {
     ): String
 
     /**
+     * Has the storage move the document to [target] under the same name. After a [DocumentChangedException]
+     * the archive has to be loaded again; after any other failure the document is where it was.
+     */
+    suspend fun moveDocument(
+        rootUri: Uri,
+        folder: ArchiveFolder,
+        document: ArchiveDocument,
+        target: ArchiveFolder
+    )
+
+    /**
      * After a [ChangeUnconfirmedException] it is not certain whether the document is gone, and the archive
      * has to be loaded again. After any other [ArchiveException] this has deleted nothing.
      */

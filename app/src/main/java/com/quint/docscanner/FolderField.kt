@@ -23,10 +23,10 @@ import androidx.compose.ui.res.stringResource
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.ui.theme.FolderSymbol
 
-/** Shows the folder a scan goes to, null if there is none yet, and offers the others and a new one. */
+/** Shows the folder that is chosen for a document, null if there is none yet, and offers the [folders] and a new one. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScanFolderField(
+fun FolderField(
     folder: ArchiveFolder?,
     folders: List<ArchiveFolder>,
     onChoose: (ArchiveFolder) -> Unit,

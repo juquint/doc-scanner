@@ -40,7 +40,7 @@ class ArchiveRepository(
     private val appContext = context.applicationContext
     private val contentResolver = appContext.contentResolver
 
-    /** Renames whose outcome is unknown, until the next complete listing of the folder shows it. */
+    /** Renames and moves whose outcome is unknown, until the next complete listing of the folder shows it. */
     private val unconfirmedRenames = mutableListOf<Rename>()
 
     private val settings = appContext.archiveDataStore.data
@@ -323,6 +323,57 @@ class ArchiveRepository(
         renamedName
     }
 
+    /**
+     * Never copies the document instead: an interruption could leave half of it or two. Cannot be cancelled
+     * in between, or the file would be in its new folder and the details at the old URI.
+     */
+    override suspend fun moveDocument(
+        rootUri: Uri,
+        folder: ArchiveFolder,
+        document: ArchiveDocument,
+        target: ArchiveFolder
+    ): Unit = withContext(Dispatchers.IO + NonCancellable) {
+        val source = resolveFolder(rootUri, folder)
+        val targetFolder = resolveFolder(rootUri, target)
+        val listed = listFolder(source).entries.firstOrNull { it.uri == document.uri }
+            ?: throw DocumentChangedException(UiText(R.string.cause_document_moved))
+        val inTargetBefore = settleRenamesAndCheckName(rootUri, targetFolder, listed.name)
+        textDao.expectNewDate(rootUri.toString(), document.uri.toString(), listed.version)
+        val startedAt = currentTimeMillis()
+
+        val reportedUri = try {
+            DocumentsContract.moveDocument(contentResolver, document.uri, source.uri, targetFolder.uri)
+        } catch (error: Exception) {
+            Log.w(TAG, "Moving a file was reported as failed: ${error.javaClass.simpleName}")
+            null
+        }
+        val move = Rename(
+            archiveUri = rootUri.toString(),
+            folderName = target.name,
+            documentUri = document.uri,
+            nameBefore = listed.name,
+            requestedName = listed.name,
+            otherUris = knownUris(rootUri, inTargetBefore) - document.uri,
+            startedAt = startedAt,
+            reportedUri = reportedUri,
+            movedFrom = source
+        )
+        // As with a deletion, only the listings are trusted, not the answer.
+        val isInSource = listAllOrNull(source)?.any { it.uri == document.uri }
+        if (isInSource == true) throw ArchiveException(R.string.cause_document_not_moved)
+        val inTarget = listAllOrNull(targetFolder)
+        if (isInSource == null || inTarget == null) {
+            val isAtNewUri = reportedUri != null && reportedUri != document.uri
+            unconfirmedRenames += if (!isAtNewUri) move else move.copy(
+                copiedDetails = copyMetadata(move.archiveUri, from = document.uri, to = reportedUri)
+            )
+            throw ChangeUnconfirmedException(UiText(R.string.cause_move_unconfirmed))
+        }
+        val moved = inTarget.findMoved(move)
+            ?: throw DocumentChangedException(UiText(R.string.cause_document_moved))
+        updateMetadataAfterRename(move, moved.uri, moved.name, moved.lastModified)
+    }
+
     override suspend fun deleteDocument(
         rootUri: Uri,
         folder: ArchiveFolder,
@@ -443,14 +494,25 @@ class ArchiveRepository(
             ?: added.singleOrNull()
     }
 
-    /** Moves the details of documents that turn out to be renamed to where they are now. */
+    /** The document in its new folder if [move] was applied. Its URI can be the same as before. */
+    private fun List<ListedEntry>.findMoved(move: Rename): ListedEntry? =
+        firstOrNull { it.uri == move.documentUri || it.uri == move.reportedUri }
+            ?: firstOrNull {
+                !it.isDirectory && it.uri !in move.otherUris && it.name.equals(move.requestedName, ignoreCase = true)
+            }
+
+    /** Moves the details of documents that turn out to be renamed or moved to where they are now. */
     private suspend fun settleUnconfirmedRenames(
         archiveUri: String,
         folderName: String,
         entries: List<ListedEntry>
     ) {
         unconfirmedRenames.filter { it.archiveUri == archiveUri && it.folderName == folderName }.forEach { rename ->
-            val renamedUri = entries.findRenamed(rename)?.uri
+            val renamedUri = if (rename.movedFrom == null) entries.findRenamed(rename)?.uri else {
+                // If the document has stayed where it was, a file of that name is another one.
+                val isInSource = listAllOrNull(rename.movedFrom)?.any { it.uri == rename.documentUri } ?: return@forEach
+                entries.findMoved(rename)?.uri.takeUnless { isInSource }
+            }
             if (renamedUri != null && renamedUri != rename.documentUri) moveMetadata(rename, renamedUri)
             unconfirmedRenames -= rename
         }
@@ -740,8 +802,10 @@ class ArchiveRepository(
         UNCONFIRMED
     }
 
+    /** Also a move to another folder, which keeps the name. */
     private data class Rename(
         val archiveUri: String,
+        /** Where the document is afterwards. */
         val folderName: String,
         /** Where the document was last listed for certain, or during a case change where it should be. */
         val documentUri: Uri,
@@ -753,7 +817,9 @@ class ArchiveRepository(
         /** Where the document is now according to the storage provider, or its copy, if there is one. */
         val reportedUri: Uri? = null,
         /** What was stored for [reportedUri] then. */
-        val copiedDetails: DocumentDetails? = null
+        val copiedDetails: DocumentDetails? = null,
+        /** The folder a moved document was in. Null for a rename. */
+        val movedFrom: ListedEntry? = null
     )
 
     private companion object {

@@ -226,6 +226,15 @@ class SampleStorage(val directory: File) {
         keptIds[newPath] = id
     }
 
+    /** What happens when a document is about to be moved. */
+    var beforeMoving: () -> Unit = {}
+
+    /** Whether moving reports a failure although the file is in its new folder. */
+    var failsAfterMoving = false
+
+    /** Whether moving a file sets its date to now. */
+    var changesDateWhenMoving = false
+
     /** What happens when a document is about to be renamed. */
     var beforeRenaming: () -> Unit = {}
 
@@ -366,12 +375,15 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
     ): String {
         val fails = storage.fails()
         failIf(fails && !storage.losesOnlyAnswers)
+        storage.beforeMoving()
         val source = existing(sourceDocumentId)
         val target = File(existing(targetParentDocumentId), source.name)
         check(sourceDocumentId !in storage.undeletable) { "In use" }
         check(sameFile(target) == null) { "Exists" }
         check(source.renameTo(target)) { "Could not move $sourceDocumentId" }
+        if (storage.changesDateWhenMoving) target.setLastModified(System.currentTimeMillis())
         failIf(fails)
+        check(!storage.failsAfterMoving) { "Failed after moving $sourceDocumentId" }
         return idOf(target)
     }
 

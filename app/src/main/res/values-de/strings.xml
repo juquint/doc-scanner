@@ -27,6 +27,7 @@
     <string name="delete">Löschen</string>
     <string name="ok">OK</string>
     <string name="rename">Umbenennen</string>
+    <string name="move">Verschieben</string>
     <string name="save">Speichern</string>
     <string name="back">Zurück</string>
 
@@ -181,6 +182,8 @@
     <string name="pdf_unreadable">Dieses PDF lässt sich hier nicht anzeigen</string>
     <string name="pdf_unreadable_text">Vielleicht hat es ein Passwort oder ist beschädigt. Eine andere App kann es möglicherweise öffnen.</string>
     <string name="edit_details">Details bearbeiten</string>
+    <string name="move_title">Dokument verschieben</string>
+    <string name="move_text">„%1$s“ liegt im Ordner „%2$s“. Wohin soll das Dokument?</string>
     <string name="delete_title">Dokument löschen?</string>
     <string name="delete_text">„%1$s“ endgültig löschen? Das lässt sich nicht rückgängig machen.</string>
     <string name="name_scan_title">Gescanntes Dokument benennen</string>
@@ -232,6 +235,7 @@
     <string name="folder_color_updated">Ordnerfarbe geändert</string>
     <string name="document_saved">Dokument gespeichert als %1$s</string>
     <string name="document_renamed">Dokument umbenannt in %1$s</string>
+    <string name="document_moved">Dokument nach „%1$s“ verschoben</string>
     <string name="document_deleted">Dokument gelöscht</string>
     <string name="details_updated">Dokumentdetails geändert</string>
     <string name="backup_location_set">Backup-Ort eingerichtet. Das Backup läuft im Hintergrund</string>
@@ -255,6 +259,7 @@
     <string name="failed_change_folder_color">Die Ordnerfarbe konnte nicht geändert werden</string>
     <string name="failed_save_document">Das Dokument konnte nicht gespeichert werden</string>
     <string name="failed_rename_document">Das Dokument konnte nicht umbenannt werden</string>
+    <string name="failed_move_document">Das Dokument konnte nicht verschoben werden</string>
     <string name="failed_update_details">Die Dokumentdetails konnten nicht geändert werden</string>
     <string name="failed_delete_document">Das Dokument konnte nicht gelöscht werden</string>
     <string name="failed_delete_learned_sender">Der gelernte Absender konnte nicht gelöscht werden</string>
@@ -280,6 +285,8 @@
     <string name="cause_document_moved">Unter diesem Namen gibt es das Dokument nicht mehr</string>
     <string name="cause_document_not_deleted">Es ist noch da. Vielleicht ist es gerade am PC geöffnet</string>
     <string name="cause_deletion_unconfirmed">Die Verbindung ist abgebrochen. Deshalb ist nicht sicher, ob das Dokument gelöscht wurde</string>
+    <string name="cause_document_not_moved">Der Speicher hat es nicht verschoben. Vielleicht kann er das nicht, oder das Dokument ist gerade am PC geöffnet. Es ist unverändert</string>
+    <string name="cause_move_unconfirmed">Die Verbindung ist abgebrochen. Deshalb ist nicht sicher, ob das Dokument verschoben wurde</string>
     <string name="cause_pdf_not_created">Das PDF konnte im Ordner nicht angelegt werden</string>
     <string name="cause_scan_not_readable">Das gescannte PDF konnte nicht geöffnet werden</string>
     <string name="cause_pdf_not_writable">Das neue PDF konnte nicht beschrieben werden</string>

@@ -290,6 +290,18 @@ class ArchiveBackupTest {
     }
 
     @Test
+    fun aMovedDocument_isOnlyInItsNewFolder() = runBlocking {
+        backUpEverything()
+        repository.moveDocument(archive.uri, ArchiveFolder("Insurance"), document("Car policy"), ArchiveFolder("Taxes"))
+
+        assertTrue(run())
+
+        val expected = ARCHIVED_FILES - "Insurance/Car policy.pdf" + "Taxes/Car policy.pdf"
+        assertEquals(expected, location.files())
+        assertEquals(expected, location.data().documents.map { it.path }.toSet())
+    }
+
+    @Test
     fun aNameThatChangesOnlyItsCase_isChangedInTheLocationToo() = runBlocking {
         location.storage.ignoresCase = true
         backUpEverything()

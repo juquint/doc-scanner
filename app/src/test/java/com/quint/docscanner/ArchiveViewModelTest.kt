@@ -886,6 +886,7 @@ class ArchiveViewModelTest {
             "create folder" to { createFolder("Phone") },
             "change colour" to { updateFolderColor(insurance, FolderColor.RED) },
             "rename" to { beginRename(it); renameDocument("New") },
+            "move" to { beginMove(it); chooseMoveTarget(ArchiveFolder("Taxes")); moveDocument() },
             "edit details" to { beginEditDetails(it); updateDocumentDetails(DocumentDetails(kind = "Rechnung")) },
             "delete" to { requestDelete(it); confirmDelete() }
         )
@@ -900,6 +901,7 @@ class ArchiveViewModelTest {
                 assertEquals(name, "Could not open archive: The archive could not be read", viewModel.shownMessage())
                 assertTrue(name, viewModel.uiState.archiveLoadFailed)
                 assertNull(name, viewModel.uiState.documentBeingRenamed)
+                assertNull(name, viewModel.uiState.documentBeingMoved)
                 assertNull(name, viewModel.uiState.documentBeingEdited)
                 assertNull(name, viewModel.uiState.documentPendingDeletion)
             }
@@ -2163,6 +2165,16 @@ class ArchiveViewModelTest {
             val renamedName = "$requestedName.pdf"
             documents[folder.name] = listOf(document.copy(name = renamedName))
             return renamedName
+        }
+
+        override suspend fun moveDocument(
+            rootUri: Uri,
+            folder: ArchiveFolder,
+            document: ArchiveDocument,
+            target: ArchiveFolder
+        ) {
+            documents[folder.name] = documents[folder.name].orEmpty().filterNot { it.uri == document.uri }
+            documents[target.name] = documents[target.name].orEmpty() + document.copy(folderName = target.name)
         }
 
         override suspend fun deleteDocument(

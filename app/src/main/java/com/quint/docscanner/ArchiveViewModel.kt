@@ -80,6 +80,9 @@ data class ArchiveUiState(
     /** What is in the dialog for a new folder, or null if it is closed. */
     val newFolder: NewFolder? = null,
     val documentBeingRenamed: ArchiveDocument? = null,
+    val documentBeingMoved: ArchiveDocument? = null,
+    /** The folder the user has chosen for [documentBeingMoved], or null if none yet. */
+    val moveTarget: ArchiveFolder? = null,
     val documentBeingEdited: ArchiveDocument? = null,
     val documentPendingDeletion: ArchiveDocument? = null,
     /** The document in the viewer, or null if that is closed. */
@@ -355,7 +358,10 @@ class ArchiveViewModel(
         }
     }
 
-    /** Opens the dialog for a new folder. Once that is created, the dialog closes and a scan goes there whose dialog is open. */
+    /**
+     * Opens the dialog for a new folder. Once that is created, the dialog closes, and the folder is chosen for the
+     * document or the scan whose dialog is open.
+     */
     fun beginNewFolder() {
         if (uiState.rootUri == null || uiState.newFolder != null) return
         uiState = uiState.copy(newFolder = NewFolder(), message = null)
@@ -396,17 +402,19 @@ class ArchiveViewModel(
                 }
                 // Before the reload, which can take long or fail.
                 if (rootUri == uiState.rootUri) {
+                    val isMoving = uiState.documentBeingMoved != null
                     uiState = uiState.copy(
                         newFolder = null,
+                        moveTarget = folder.takeIf { isMoving },
                         folders = (uiState.folders.filterNot { it.name == folder.name } + folder)
                             .sortedBy { it.name.lowercase() },
                         // A scan that waits for the archive keeps the folder it was meant for, if any.
-                        chosenScanFolder = if (uiState.isScanWaiting) uiState.chosenScanFolder else folder
+                        chosenScanFolder = if (isMoving || uiState.isScanWaiting) uiState.chosenScanFolder else folder
                     )
                 }
                 finishAndReload(rootUri) {
-                    // The dialog after a scan shows the folder itself, and a message there as an error.
-                    if (it.pendingScanUri != null) it
+                    // The dialog after a scan or for a move shows the folder itself, and a message there as an error.
+                    if (it.pendingScanUri != null || it.documentBeingMoved != null) it
                     else it.copy(message = UiText(R.string.folder_ready, folder.name))
                 }
             }
@@ -467,6 +475,8 @@ class ArchiveViewModel(
             // What was chosen for an earlier scan does not count.
             chosenScanFolder = uiState.copy(chosenScanFolder = null).scanFolder,
             documentBeingRenamed = null,
+            documentBeingMoved = null,
+            moveTarget = null,
             documentBeingEdited = null,
             scannedAt = scannedAt,
             suggestedDocumentName = null,
@@ -626,6 +636,52 @@ class ArchiveViewModel(
         )
     }
 
+    fun beginMove(document: ArchiveDocument) {
+        uiState = uiState.copy(documentBeingMoved = document, moveTarget = null, message = null)
+    }
+
+    /** Has the document moved to [folder]. While it is being moved, that is settled already. */
+    fun chooseMoveTarget(folder: ArchiveFolder) {
+        if (uiState.documentBeingMoved == null || uiState.isLoading) return
+        // An error, such as a taken name, was about the folder before.
+        uiState = uiState.copy(moveTarget = folder, message = null)
+    }
+
+    fun moveDocument() {
+        val rootUri = uiState.rootUri ?: return
+        val document = uiState.documentBeingMoved ?: return
+        val target = uiState.moveTarget ?: return
+        val folder = uiState.folderOf(document) ?: return
+        val done = UiText(R.string.document_moved, target.name)
+
+        viewModelScope.launch {
+            runOperation(R.string.failed_move_document) {
+                changeAndReload(
+                    rootUri,
+                    R.string.failed_move_document,
+                    change = {
+                        repository.moveDocument(rootUri, folder, document, target)
+                        done
+                    },
+                    outcomeIn = { archive ->
+                        when (archive.documents.find { it.metadataId != null && it.metadataId == document.metadataId }?.folderName) {
+                            target.name -> Outcome(isDone = true, done)
+                            folder.name -> Outcome(
+                                isDone = false,
+                                failureText(R.string.failed_move_document, ArchiveException(R.string.cause_document_not_moved))
+                            )
+                            else -> null
+                        }
+                    }
+                ) { it.copy(documentBeingMoved = null, moveTarget = null) }
+            }
+        }
+    }
+
+    fun cancelMove() {
+        uiState = uiState.copy(documentBeingMoved = null, moveTarget = null, message = null)
+    }
+
     fun beginEditDetails(document: ArchiveDocument) {
         uiState = uiState.copy(
             documentBeingEdited = document,
@@ -771,6 +827,8 @@ class ArchiveViewModel(
         documents = emptyList(),
         newFolder = null,
         documentBeingRenamed = null,
+        documentBeingMoved = null,
+        moveTarget = null,
         documentBeingEdited = null,
         documentPendingDeletion = null,
         // Without a previous archive, the app has just started, and the document and the filters belong to this one.
@@ -811,6 +869,8 @@ class ArchiveViewModel(
             // Read the state only now: a scan may have returned while the archive was loading.
             uiState = uiState.withArchive(archive).copy(
                 documentBeingRenamed = null,
+                documentBeingMoved = null,
+                moveTarget = null,
                 documentBeingEdited = null,
                 documentPendingDeletion = null,
                 isLoading = false

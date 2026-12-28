@@ -177,6 +177,9 @@ class AcceptanceRule : TestRule {
     /** What the app has stored about the document with this file name. */
     fun document(name: String): ArchiveDocument = documents().single { it.name == name }
 
+    /** The same for each of those with this file name, in any folder. */
+    fun documents(name: String): List<ArchiveDocument> = documents().filter { it.name == name }
+
     /** The file names of all documents the app has loaded. */
     fun documentNames(): List<String> = documents().map { it.name }
 
