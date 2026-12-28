@@ -355,6 +355,7 @@ class DocumentListWalkthroughTest {
         row(R.string.filter_date).performClick()
         row(R.string.date_filter_month).performClick()
         app.screenshot("$screenshots-months")
+        app.compose.onNodeWithText(dates.format(Month.DECEMBER)).assertIsNotDisplayed()
         Month.entries.forEach { row(dates.format(it)) }
         row(dates.format(Month.DECEMBER)).performClick()
         app.screenshot("$screenshots-months-end")
@@ -365,23 +366,22 @@ class DocumentListWalkthroughTest {
         row(R.string.date_filter_custom_range).performClick()
         val december = YearMonth.of(LocalDate.now().year, Month.DECEMBER)
         val (first, last) = december.atDay(1) to december.atEndOfMonth()
-        // The range is the whole month. It shrinks to the last day, and then, by both dates, to the first.
+        // The range is the whole month. Its start moves to the last day and back, its end to the next year.
         row(dates.format(first)).performClick()
         pickDay(last, dates, "$screenshots-last-day")
         app.compose.onAllNodesWithText(dates.format(last))[1].performScrollTo().performClick()
         // The years have a list of their own that scrolls.
-        val month = DateTimeFormatter.ofPattern("LLLL yyyy", dates.locale).format(december)
-        app.compose.onNodeWithText(month).performClick()
-        app.compose.onNodeWithText((december.year + 1).toString(), substring = true).assertExists()
+        val end = first.plusYears(1)
+        app.compose.onNodeWithText(DateTimeFormatter.ofPattern("LLLL yyyy", dates.locale).format(december)).performClick()
+        val year = app.compose.onNodeWithText(end.year.toString(), substring = true).assertIsDisplayed()
         app.screenshot("$screenshots-years")
-        app.compose.onNodeWithText(month).performClick()
-        pickDay(first, dates, "$screenshots-first-day")
-        app.compose.onNodeWithText(app.text(R.string.date_range_invalid)).performScrollTo().assertIsDisplayed()
-        app.screenshot("$screenshots-range-end")
+        year.performClick()
+        pickDay(end, dates, "$screenshots-end")
         row(dates.format(last)).performClick()
-        pickDay(first, dates, "$screenshots-first-day")
+        pickDay(first, dates, "$screenshots-start")
         button(R.string.apply).assertIsDisplayed().performClick()
         row(R.string.filter_date).assertTextContains(dates.format(first), substring = true)
+            .assertTextContains(dates.format(end), substring = true)
     }
 
     /** In the open calendar, which shows the month of the [day]. */
