@@ -62,6 +62,7 @@ jobs:
             gradle-check-
 
       - run: python3 -m unittest discover scripts
+      - run: node --test scripts/*.test.mjs
 
       # --continue: one run reports broken tests and lint errors together.
       - run: ./gradlew assembleDebug testDebugUnitTest lintDebug --continue

@@ -9,7 +9,7 @@ import com.quint.docscanner.recognition.kindToStore
 /**
  * The kinds or senders to show, kinds as [kindToStore] returns them, because earlier versions stored
  * other terms too. Null stands for documents without one. Without any [values], the filter lets every
- * document through. Case never matters.
+ * document through. Case never matters. `assets/backup-page.html` has the same filters: change both.
  */
 data class DetailFilter(val values: List<String?> = emptyList()) {
     constructor(vararg values: String?) : this(values.toList())

@@ -56,6 +56,10 @@ _Avoid_: Snippet, excerpt, hit
 The copy of an **Archive** in its **Backup location**: the PDFs and a data file with what they do not contain, such as **Document date** and folder colours. It is only written from the phone, never read back except by a **Restore**.
 _Avoid_: Sync, mirror, cloud copy
 
+**Backup page**:
+The page in the **Backup location** that shows the **Backup** in the browser of a PC, to find and open documents there. It changes nothing itself.
+_Avoid_: Web view, website, viewer
+
 **Backup location**:
 The second directory, outside the **Archive**, that the user has chosen for the **Backup**. It holds the backup of one archive from one phone.
 _Avoid_: Target, remote, destination

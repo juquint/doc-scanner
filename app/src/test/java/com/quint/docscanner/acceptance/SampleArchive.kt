@@ -5,11 +5,13 @@ import android.os.Bundle
 import android.provider.DocumentsContract
 import androidx.test.core.app.ApplicationProvider
 import com.quint.docscanner.backup.BackupData
+import com.quint.docscanner.backup.BackupPage
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.DocumentMetadataEntity
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.FolderMetadataEntity
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
@@ -246,12 +248,17 @@ class SampleBackupLocation(parent: File) {
 
     fun file(path: String) = File(directory, path)
 
-    /** Paths of all files, without the data file. */
+    /** Paths of all files, without the data file and the page. */
     fun files(): Set<String> = directory.walkTopDown().filter { it.isFile }
         .map { it.relativeTo(directory).invariantSeparatorsPath }
-        .filter { it != BackupData.FILE_NAME }.toSet()
+        .filter { it != BackupData.FILE_NAME && it != BackupPage.FILE_NAME }.toSet()
 
     fun data(): BackupData = BackupData.fromJson(file(BackupData.FILE_NAME).readText())
+
+    /** What the page tells its script. */
+    fun pageData(name: String = BackupPage.FILE_NAME): JSONObject = JSONObject(
+        file(name).readText().substringAfter("<script type=\"application/json\" id=\"data\">").substringBefore("</script>")
+    )
 
     private companion object {
         const val AUTHORITY = "com.quint.docscanner.samplebackup"

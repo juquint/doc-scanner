@@ -79,11 +79,33 @@ internal class BackupStorage(
         rename(unfinished.name, unfinished.uri, BackupData.FILE_NAME, unfinished.size)
     }
 
-    suspend fun writeData(data: BackupData, savedAt: Instant) {
-        val written = write(BackupData.FILE_NAME, beforeNaming = { delete(BackupData.FILE_NAME) }) { output ->
-            data.toJson(savedAt).toByteArray().let { output.write(it); it.size.toLong() }
+    suspend fun writeData(data: BackupData, savedAt: Instant) = replace(BackupData.FILE_NAME, data.toJson(savedAt))
+
+    /**
+     * Puts [page] into the location unless it is there already. It replaces an earlier page of the app. A
+     * file of the user's that has its name stays, and the page gets a number.
+     */
+    suspend fun savePage(page: String) {
+        val entries = entriesIn(ROOT)
+        // Opens no more files than needed, because one that is locked on a PC would hold up the page.
+        val earlier = entries.asSequence()
+            .filter { !it.isDirectory && BackupPage.FILE_NAMES.matches(it.name) }
+            .sortedBy { it.name.length }
+            .firstNotNullOfOrNull { file -> pageMarkOf(file)?.let { file.name to it } }
+        if (earlier?.second == BackupPage.markOf(page)) return
+        replace(earlier?.first ?: uniqueName(BackupPage.FILE_NAME, entries.map { it.name }), page)
+    }
+
+    private fun pageMarkOf(file: ListedEntry): String? = resolver.openInputStream(file.uri).use { input ->
+        BackupPage.markIn(input ?: throw IOException("The storage provider did not open the page"))
+    }
+
+    /** Writes [text] to the file called [name] directly in the location, whether there is one yet or not. */
+    private suspend fun replace(name: String, text: String) {
+        val written = write(name, beforeNaming = { delete(name) }) { output ->
+            text.toByteArray().let { output.write(it); it.size.toLong() }
         }
-        if (written.name != BackupData.FILE_NAME) throw IOException("The data file got another name")
+        if (written.name != name) throw IOException("A file got another name")
     }
 
     /** Also deletes an unfinished data file. */
@@ -322,9 +344,9 @@ internal class BackupStorage(
         /** Unlike the type of a PDF, this one does not make providers add an extension. */
         private const val UNFINISHED_MIME_TYPE = "application/octet-stream"
 
-        /** Not made of the whole name, which may already be as long as the file system allows. */
+        /** In a folder, not made of the whole name, which may already be as long as the file system allows. */
         fun unfinishedPath(path: String): String =
-            if (path == BackupData.FILE_NAME) path + UNFINISHED
+            if (folderOf(path) == ROOT) path + UNFINISHED
             else "${folderOf(path)}/${nameOf(path).hashCode().toHexString()}$UNFINISHED"
 
         fun folderOf(path: String) = path.substringBeforeLast('/', ROOT)

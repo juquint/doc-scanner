@@ -300,7 +300,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
                 storage.writesLeft = left - 1
             }
         }
-        val target = if (isWrite && (storage.losesWrites || storage.losesPdfs && ".json" !in file.name)) File("/dev/null") else file
+        val target = if (isWrite && (storage.losesWrites || storage.losesPdfs && !file.isDataOrPage())) File("/dev/null") else file
         return ParcelFileDescriptor.open(target, ParcelFileDescriptor.parseMode(mode))
     }
 
@@ -386,9 +386,11 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
         return sameFile(file) ?: throw FileNotFoundException(documentId)
     }
 
+    private fun File.isDataOrPage() = ".json" in name || ".html" in name
+
     private fun reportedSize(file: File): Long {
         if (storage.isStillArriving) return file.length() - 1
-        val step = storage.arrivingBytes.takeIf { file.name.endsWith(BackupStorage.UNFINISHED) && ".json" !in file.name } ?: return file.length()
+        val step = storage.arrivingBytes.takeIf { file.name.endsWith(BackupStorage.UNFINISHED) && !file.isDataOrPage() } ?: return file.length()
         return minOf(file.length(), storage.arrived.merge(file.path, step, Long::plus)!!)
     }
 
