@@ -79,7 +79,8 @@ data class BackedUpDocumentEntity(
     val savedDetailsAt: Long? = null,
     /**
      * When [file] was to be moved to the trash, because the document was deleted on the phone. Stored
-     * before the move, and kept if that fails: only [isInTrash] says that it is there.
+     * before the move, and kept if that fails, until the copy has to be renamed first: only [isInTrash]
+     * says that it is there.
      */
     val trashedAt: Long? = null
 ) {

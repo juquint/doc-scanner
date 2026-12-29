@@ -63,8 +63,9 @@ class BackupRunner(
 
     /**
      * False if something is left to do and it is worth trying again later. [attempt] counts the
-     * tries before this one, so that each begins to send with another document than the one before. It
-     * starts again at 0 when a new run replaces a failed one, as when the user starts it by hand.
+     * tries before this one, so that each begins to send with another document than the one before, and
+     * with another one of the copies that could not be moved to the trash. It starts again at 0 when a
+     * new run replaces a failed one, as when the user starts it by hand.
      * [onProgress] is called before each document with its number and how many there are in this run. It
      * starts again after a restore.
      */
@@ -176,7 +177,7 @@ class BackupRunner(
 
             emptyTrash()
             // First, so that new documents can take the names of deleted ones.
-            val trashFailure = trashDeleted()
+            val trashFailure = trashDeleted(attempt)
             if (!isLocationStillChosen()) return true
             saveData(folders, documents)
             // Already now, because the first backup of a large archive takes many runs that Android stops.
@@ -309,9 +310,13 @@ class BackupRunner(
             return missing.takeIf { isLocationStillChosen() }
         }
 
-        /** Deletes what has been in the trash for long enough. The data file follows afterwards. */
+        /**
+         * Deletes what has been in the trash for long enough. The data file follows afterwards. If the file
+         * at the place that a copy has left could not be deleted yet, the copy stays as long as that file,
+         * which the app would otherwise forget.
+         */
         private suspend fun emptyTrash() {
-            copies.values.filter { it.isExpired(currentTimeMillis()) }.forEach { copy ->
+            copies.values.filter { it.isExpired(currentTimeMillis()) && !it.hasLeftover }.forEach { copy ->
                 try {
                     // One that someone has changed there stays, and is theirs from now on.
                     if (!isUsedByAnother(copy.file!!, copy)) storage.deleteUnchanged(copy.file)
@@ -327,17 +332,27 @@ class BackupRunner(
         /**
          * Moves the copies of documents to the trash that the app no longer knows in any archive. It
          * forgets one only if the user deletes it or a complete listing of the archive lacks it, never
-         * because the archive cannot be read. Returns why copies are still in their place, or null.
+         * because the archive cannot be read. Returns why copies are still in their place, or null. After a
+         * failure it ends early if it has taken long, so that there is time left for new documents. The next
+         * run leaves those whose renaming or move has failed for last, and each [attempt] begins with another
+         * one of them.
          */
-        private suspend fun trashDeleted(): BackupException? {
+        private suspend fun trashDeleted(attempt: Int): BackupException? {
             val known = database.documentMetadataDao().allIds().toSet()
+            val deleted = copies.values.filter { it.documentId !in known && !it.isInTrash }.sortedBy { it.documentId }
+            // After a failed renaming or move, only the place that the copy should have left is known. The same
+            // goes for a new version that did not get its name, which then only comes later than it could.
+            val (failedBefore, others) = deleted.partition { it.file == null }
             var failure: BackupException? = null
-            for (id in copies.keys.filterNot { it in known }) {
+            val start = System.nanoTime()
+            for (id in (others + failedBefore.beginningWith(attempt)).map { it.documentId }) {
                 if (!isLocationStillChosen()) return null
                 try {
                     retryFromWhatIsThere(id) { copies[id]?.let { trash(it) } }
                 } catch (error: IOException) {
                     failure = failure ?: BackupException(BackupProblem.TRASH_FAILED, error)
+                    // A refused renaming takes all the patience, a refused move almost no time.
+                    if ((System.nanoTime() - start) / 1_000_000 >= MAX_FAILURES * patienceMillis) return failure
                 }
             }
             return failure
@@ -354,12 +369,13 @@ class BackupRunner(
             var file = copy.file ?: copy.previous!!
             val folder = folderOf(file.path)
             val trash = storage.ensureTrash()
-            val inTrash = storage.namesIn(trash)
+            val inTrash = takenNamesIn(trash, copy.documentId)
             if (inTrash.any { it.equals(nameOf(file.path), ignoreCase = true) }) {
                 // A move keeps the name, so it must be free in both folders.
-                val name = uniqueName(copy.name, inTrash + storage.namesIn(folder))
+                val name = uniqueName(copy.name, inTrash + takenNamesIn(folder, copy.documentId))
                 val renamed = CopiedFile("$folder/$name", file.size)
-                putCopy(copy.copy(file = renamed, isComplete = false, previous = file))
+                // Not in the trash yet, even if an earlier run has tried to move it.
+                putCopy(copy.copy(file = renamed, isComplete = false, previous = file, trashedAt = null))
                 storage.rename(file, name)
                 file = renamed
             }
@@ -369,6 +385,17 @@ class BackupRunner(
             storage.move(file, trash)
             putCopy(moving.copy(isComplete = true, previous = null))
         }
+
+        /**
+         * What is in [folder], and what the copies of other documents may be called there. If a renaming or
+         * move fails, its new path stays stored, and a file that another document put there meanwhile would
+         * be taken for that copy.
+         */
+        private suspend fun takenNamesIn(folder: String, documentId: Long): List<String> =
+            storage.namesIn(folder) + copies.values.filter { it.documentId != documentId }
+                .flatMap { listOfNotNull(it.file, it.previous) }
+                .filter { folderOf(it.path) == folder }
+                .map { nameOf(it.path) }
 
         /** Whether another document has a copy at that path by now, perhaps even of the same size. */
         private fun isUsedByAnother(file: CopiedFile, copy: BackedUpDocumentEntity) =
@@ -398,12 +425,10 @@ class BackupRunner(
         ): BackupException? {
             val waiting = documents.filterNot { copies[it.id]?.holdsFileOf(it) == true }
             if (waiting.isEmpty()) return null
-            // By one, because a run can end at the very first document, for example a PDF that takes too long.
-            val first = attempt % waiting.size
             var failure: BackupException? = null
             var failures = 0
             var lastSave = System.nanoTime()
-            for ((index, document) in (waiting.drop(first) + waiting.take(first)).withIndex()) {
+            for ((index, document) in waiting.beginningWith(attempt).withIndex()) {
                 if (!isLocationStillChosen()) return null
                 onProgress(index + 1, waiting.size)
                 val problem = try {
@@ -562,7 +587,7 @@ class BackupRunner(
                 .firstNotNullOfOrNull { it.file }
                 ?.let { folderOf(it.path) }
                 .let { storage.ensureFolder(it ?: document.folderName) }
-            val present = storage.namesIn(folder).filterNot { "$folder/$it" == previous?.path }
+            val present = takenNamesIn(folder, document.id).filterNot { "$folder/$it" == previous?.path }
             return "$folder/${uniqueName(document.name, present)}"
         }
 
@@ -679,6 +704,13 @@ class BackupRunner(
 
         /** Waits until no run is going on, and lets none begin during [block]. Cancel the run before. */
         suspend fun <T> betweenRuns(block: suspend () -> T): T = oneAtATime.withLock { block() }
+
+        /**
+         * By one further each time, because a run can end at the very first, for example a PDF that takes
+         * too long.
+         */
+        private fun <T> List<T>.beginningWith(attempt: Int): List<T> =
+            if (isEmpty()) this else (attempt % size).let { drop(it) + take(it) }
 
         private suspend fun InputStream.copyWhileActive(output: OutputStream): Long {
             val buffer = ByteArray(64 * 1024)

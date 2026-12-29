@@ -1,6 +1,7 @@
 package com.quint.docscanner.acceptance
 
 import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -9,11 +10,14 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -37,6 +41,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -141,6 +146,57 @@ class BackupWalkthroughTest {
         val daysLeft = (runs(WorkManagerBackupScheduler.CLEANUP_NAME).single().nextScheduleTimeMillis -
             System.currentTimeMillis()) / (24 * 60 * 60 * 1_000.0)
         assertEquals(30.0, daysLeft, 0.1)
+    }
+
+    /** Both are called the same and have the same size, and the copy of the first is open on a PC when it is deleted. */
+    @Test
+    @Config(qualifiers = "de")
+    fun aDeletedDocumentThatIsOpenOnAPc_isKeptApartFromAnotherOneWithItsName_inGerman() {
+        val location = app.backupLocation
+        app.openSampleArchive()
+        app.archive.file("Insurance/Invoice.pdf").writeText("%PDF one")
+        app.archive.file("Medical/Invoice.pdf").writeText("%PDF two")
+        app.reloadArchive()
+        waitUntil { app.documentNames().count { it == "Invoice.pdf" } == 2 }
+        openSettings()
+        app.pickDirectory(R.string.backup_choose, location.uri)
+        app.waitForText("7 Dokumente warten")
+        connect()
+        waitUntil { location.file("Insurance/Invoice.pdf").exists() && runs().all { it.state.isFinished } }
+        app.compose.onNodeWithContentDescription(app.text(R.string.back)).performClick()
+
+        location.storage.undeletable += "Insurance/Invoice.pdf"
+        repeat(2) {
+            // The menu of the first of those that are left.
+            app.compose.onAllNodesWithContentDescription(app.text(R.string.document_options, "Invoice.pdf"))[0]
+                .performSemanticsAction(SemanticsActions.OnClick)
+            app.compose.onNodeWithText(app.text(R.string.delete)).performClick()
+            app.compose.onNode(hasText(app.text(R.string.delete)) and hasClickAction() and hasAnyAncestor(isDialog()))
+                .performClick()
+            waitUntil { app.documentNames().count { it == "Invoice.pdf" } == 1 - it }
+        }
+        app.archive.file("Medical/Letter.pdf").writeText("%PDF letter")
+        app.reloadArchive()
+        connect()
+        // The open copy does not keep the new document waiting.
+        waitUntil { location.file("Medical/Letter.pdf").exists() && runs().none { it.state == WorkInfo.State.RUNNING } }
+        assertTrue(location.file("Insurance/Invoice.pdf").exists() && !location.file("Medical/Invoice.pdf").exists())
+        openSettings()
+        app.waitForText(app.text(R.string.backup_problem_trash_failed))
+        app.screenshot("backup-trash-open-on-pc-german")
+
+        location.storage.undeletable.clear()
+        connect()
+        waitUntil { runs().all { it.state.isFinished } }
+
+        assertEquals(
+            mapOf("Insurance" to "%PDF one", "Medical" to "%PDF two"),
+            location.data().trash.associate { it.folder to location.file(it.path).readText() }
+        )
+        assertTrue(!location.file("Insurance/Invoice.pdf").exists())
+        app.compose.waitForIdle()
+        app.compose.onAllNodes(hasText(app.text(R.string.backup_problem_trash_failed))).assertCountEquals(0)
+        app.screenshot("backup-trash-closed-on-pc-german")
     }
 
     @Test

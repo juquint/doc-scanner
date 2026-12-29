@@ -1133,8 +1133,8 @@ class ArchiveBackupTest {
         assertEquals(now, status().waitingSince)
     }
 
-    private suspend fun delete(title: String) =
-        repository.deleteDocument(archive.uri, ArchiveFolder("Insurance"), document(title))
+    private suspend fun delete(title: String, folder: String = "Insurance") =
+        repository.deleteDocument(archive.uri, ArchiveFolder(folder), document(title, folder))
 
     @Test
     fun aDeletedDocumentWhoseCopyIsOpen_isMovedLater() = runBlocking {
@@ -1150,6 +1150,130 @@ class ArchiveBackupTest {
         assertTrue(run())
         assertTrue(location.file("$TRASH/Car policy.pdf").exists())
         assertUpToDate()
+    }
+
+    @Test
+    fun copiesThatCannotBeRenamed_neitherKeepNewDocumentsNorOtherCopiesWaiting() = runBlocking {
+        backUpEverything()
+        val titles = (1..4).map { "Letter $it" }
+        // Twice, so that the names are taken in the trash.
+        repeat(2) { round ->
+            titles.forEach { saveScan(it) }
+            assertTrue(run())
+            if (round == 1) titles.take(3).forEach { location.storage.undeletable += "Insurance/$it.pdf" }
+            titles.forEach { delete(it) }
+            if (round == 0) assertTrue(run())
+        }
+        saveScan("New")
+
+        assertFalse(run())
+
+        assertEquals(BackupProblem.TRASH_FAILED, status().problem)
+        assertEquals(0, status().waitingDocuments)
+        assertTrue(location.file("Insurance/New.pdf").exists())
+        // Each copy that is open costs a wait, so the run did not get to the last one.
+        assertTrue(location.file("Insurance/Letter 4.pdf").exists())
+
+        // Its turn comes even if this is not another attempt but a new run, as after a new scan.
+        assertFalse(run())
+        assertTrue(location.file("$TRASH/Letter 4 (2).pdf").exists())
+
+        // Among those that have failed before, each attempt begins with another one.
+        location.storage.undeletable -= "Insurance/Letter 3.pdf"
+        assertFalse(run(attempt = 2))
+        assertTrue(location.file("$TRASH/Letter 3 (2).pdf").exists())
+
+        location.storage.undeletable.clear()
+        assertTrue(run())
+        assertEquals(8, location.data().trash.size)
+        assertUpToDate()
+    }
+
+    @Test
+    fun aCopyThatCouldNotBeMoved_isNotMistakenForAnotherOneInTheTrash() = runBlocking {
+        backUpEverything()
+        saveScan("Invoice", "Insurance", content = "one")
+        saveScan("Invoice", "Medical", content = "two")
+        assertTrue(run())
+        delete("Invoice", "Insurance")
+        delete("Invoice", "Medical")
+        location.storage.undeletable += "Insurance/Invoice.pdf"
+        assertFalse(run())
+        location.storage.undeletable.clear()
+
+        assertTrue(run())
+
+        assertEquals(ARCHIVED_FILES, location.files().filterNot { it.startsWith("$TRASH/") }.toSet())
+        assertEquals(
+            mapOf("Insurance" to "%PDF one", "Medical" to "%PDF two"),
+            location.data().trash.associate { it.folder to location.file(it.path).readText() }
+        )
+    }
+
+    @Test
+    fun aCopyThatCouldNotBeRenamed_isNotMistakenForANewDocument() = runBlocking {
+        backUpEverything()
+        for (content in listOf("one", "two")) {
+            saveScan("Invoice", content = content)
+            assertTrue(run())
+            if (content == "two") location.storage.undeletable += "Insurance/Invoice.pdf"
+            delete("Invoice")
+            if (content == "one") assertTrue(run())
+        }
+        saveScan("Invoice", content = "new")
+        assertFalse(run())
+        location.storage.undeletable.clear()
+
+        assertTrue(run())
+
+        val data = location.data()
+        val copy = data.documents.single { it.name == "Invoice.pdf" }
+        assertEquals("%PDF new", location.file(copy.path).readText())
+        assertEquals(
+            setOf("%PDF one", "%PDF two"), data.trash.map { location.file(it.path).readText() }.toSet()
+        )
+        assertUpToDate()
+    }
+
+    @Test
+    fun aCopyRenamedJustBeforeAnInterruption_stillGoesToTheTrash() = runBlocking {
+        backUpEverything()
+        delete("Car policy")
+        location.storage.undeletable += "Insurance/Car policy.pdf"
+        assertFalse(run())
+        location.storage.undeletable.clear()
+        // Its name gets taken in the trash, so the next run renames it first, and then loses the connection.
+        location.file("$TRASH/Car policy.pdf").writeText("my own")
+        location.storage.fails = { location.file("Insurance/Car policy (2).pdf").exists() }
+        assertFalse(run())
+        assertTrue(location.file("Insurance/Car policy (2).pdf").exists())
+        location.storage.fails = { false }
+
+        assertTrue(run())
+
+        assertFalse(location.file("Insurance/Car policy (2).pdf").exists())
+        assertEquals("$TRASH/Car policy (2).pdf", location.data().trash.single().path)
+        assertTrue(location.file("$TRASH/Car policy (2).pdf").exists())
+        assertEquals("my own", location.file("$TRASH/Car policy.pdf").readText())
+    }
+
+    @Test
+    fun anExpiredCopyWhoseOriginalIsStillOpen_leavesTheTrashOnlyAfterIt() = runBlocking {
+        backUpEverything()
+        delete("Car policy")
+        location.storage.undeletable += "Insurance/Car policy.pdf"
+        assertFalse(run())
+        // As if the location had moved the file by copying it, but could not delete the original.
+        location.file("Insurance/Car policy.pdf").copyTo(location.file("$TRASH/Car policy.pdf"))
+        assertFalse(run())
+        now += 30 * DAY
+
+        assertFalse(run())
+        assertTrue(location.file("$TRASH/Car policy.pdf").exists())
+
+        location.storage.undeletable.clear()
+        assertTrue(run())
+        assertEquals(ARCHIVED_FILES - "Insurance/Car policy.pdf", location.files())
     }
 
     @Test
@@ -1286,11 +1410,11 @@ class ArchiveBackupTest {
     private fun archiveFolder(name: String): Uri =
         DocumentsContract.buildTreeDocumentUri(SampleArchiveProvider.AUTHORITY, name)
 
-    private suspend fun document(title: String): ArchiveDocument = repository
-        .listDocuments(archive.uri, ArchiveFolder("Insurance")).entries.single { it.name == "$title.pdf" }
+    private suspend fun document(title: String, folder: String = "Insurance"): ArchiveDocument = repository
+        .listDocuments(archive.uri, ArchiveFolder(folder)).entries.single { it.name == "$title.pdf" }
 
-    private suspend fun saveScan(name: String, folder: String = "Insurance") {
-        val scan = temporaryFolder.newFile().apply { writeText("%PDF $name") }
+    private suspend fun saveScan(name: String, folder: String = "Insurance", content: String = name) {
+        val scan = temporaryFolder.newFile().apply { writeText("%PDF $content") }
         repository.savePdf(Uri.fromFile(scan), archive.uri, ArchiveFolder(folder), name, DocumentDetails())
     }
 

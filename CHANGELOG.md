@@ -26,6 +26,8 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 - Lässt sich ein Dokument nicht löschen, zum Beispiel weil es am PC geöffnet ist oder die Verbindung abbricht, sagt die App das jetzt. Datum, Art und Absender bleiben erhalten
 - Scheitert das Umbenennen eines Dokuments, das am PC geöffnet ist, bleibt keine Kopie mehr unbemerkt im Ordner
 - Tippst du bei Art oder Absender etwas ein, beginnt die Auswahl darunter jetzt immer beim ersten Treffer, auch wenn du vorher darin gescrollt hast
+- Sind am PC mehrere PDFs geöffnet, die du auf dem Handy gelöscht hast, sichert das Backup neue Dokumente jetzt trotzdem
+- Löschst du mehrere Dokumente mit demselben Namen und eines davon ist noch am PC geöffnet, bleibt jedes davon 30 Tage im Papierkorb des Backups
 
 ## 1.8.0 - 2026-12-27
 
