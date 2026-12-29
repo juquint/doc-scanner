@@ -65,6 +65,7 @@ class BackupViewModel(
                     // What only disappears has been backed up by a run.
                     val outstanding = status?.outstanding.orEmpty()
                     if (!known.containsAll(outstanding)) tryTo("start the backup") { backup.scheduleRun() }
+                    // Stays after scheduleRun(): tests take the noted time as the sign that the run is planned.
                     if (status != null && (status.waitingDocuments > 0) != (status.waitingSince != null)) {
                         tryTo("note since when documents wait") { backup.noteWaiting() }
                     }
