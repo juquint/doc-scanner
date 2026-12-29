@@ -147,6 +147,21 @@ class SelectionWalkthroughTest {
         assertBar(2, notListed = 1)
     }
 
+    /** Until then, it is not known which of the selected documents are still there. */
+    @Test
+    fun aSelectionThatComesBack_isCountedBeforeTheArchiveHasLoaded() {
+        app.openSampleArchive()
+        longPress(CAR_POLICY)
+        tap(VACCINATION)
+        app.returnAfterAndroidEndedTheApp { app.archive.makeSlow() }
+        app.waitForSlowListing()
+        assertBar(2)
+        action(R.string.delete).assertIsNotEnabled()
+        app.finishSlowListing()
+        assertBar(2)
+        action(R.string.delete).assertIsEnabled()
+    }
+
     @Test
     fun aSingleSelectedDocument_isSharedAsOne() {
         app.openSampleArchive()
@@ -215,13 +230,47 @@ class SelectionWalkthroughTest {
         app.waitForText("Nicht verschobene Dokumente")
         app.screenshot("selection-de-move-failed")
         app.compose.onNodeWithText("Dokument nach „Medical“ verschoben").assertExists()
-        app.compose.onNodeWithText("Car policy.pdf: Es gibt bereits ein Dokument mit dem Namen „Car policy.pdf“").assertExists()
-        app.compose.onNodeWithText("Tax return 2024.pdf: Der Speicheranbieter hat es nicht", substring = true).assertExists()
+        app.compose.onNodeWithText("Car policy.pdf (Insurance): Es gibt bereits ein Dokument mit dem Namen „Car policy.pdf“").assertExists()
+        app.compose.onNodeWithText("Tax return 2024.pdf (Taxes): Der Speicheranbieter hat es nicht", substring = true).assertExists()
         app.compose.onNodeWithText("OK").performClick()
         assertBar(2)
         app.compose.onNodeWithText(TAX_RETURN).assertIsSelected()
         assertEquals("Medical", app.document("Home contents.pdf").folderName)
         assertTrue(app.archive.file("Insurance/Car policy.pdf").exists())
+    }
+
+    @Test
+    fun ofTwoDocumentsWithTheSameName_theOneThatFailedIsNamedWithItsFolder() {
+        app.openSampleArchive()
+        // The newest, so it is moved first and takes the name.
+        app.archive.addDocument("Medical/Car policy.pdf")
+        app.reloadArchive()
+        app.openDocumentMenu(HOME_CONTENTS)
+        app.compose.onNodeWithText(app.text(R.string.select)).performClick()
+        tap(HOME_CONTENTS)
+        search("Car")
+        action(R.string.select_all).performClick()
+        assertBar(2)
+        action(R.string.move).performClick()
+        choose("Receipts")
+        confirm(R.string.move)
+        app.waitForTextPart("Car policy.pdf (Insurance): A document named")
+        app.compose.onNodeWithText("Car policy.pdf (Medical)", substring = true).assertDoesNotExist()
+        app.screenshot("selection-same-name")
+    }
+
+    @Test
+    fun deletionsThatAreNotConfirmedForAMoment_areSettledByTheReload() {
+        app.openSampleArchive()
+        app.archive.openOnPc("Insurance/Car policy.pdf")
+        app.archive.loseConnectionBrieflyOnceDeleting()
+        longPress(CAR_POLICY)
+        tap(HOME_CONTENTS)
+        action(R.string.delete).performClick()
+        confirm(R.string.delete)
+        app.waitForTextPart("Car policy.pdf (Insurance): It is still there")
+        app.compose.onNodeWithText("Document deleted").assertExists()
+        app.compose.onNodeWithText("Home contents.pdf", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -253,9 +302,9 @@ class SelectionWalkthroughTest {
         app.waitForText("Documents not moved")
         app.screenshot("selection-move-stopped")
         // Only the first one was tried, and nobody knows yet how that went.
-        app.compose.onNodeWithText("Car policy.pdf: The folders could not be checked", substring = true).assertExists()
+        app.compose.onNodeWithText("Car policy.pdf (Insurance): The folders could not be checked", substring = true).assertExists()
         app.compose.onNodeWithText("Documents left unchanged: 2", substring = true).assertExists()
-        app.compose.onNodeWithText("Home contents.pdf:", substring = true).assertDoesNotExist()
+        app.compose.onNodeWithText("Home contents.pdf", substring = true).assertDoesNotExist()
         assertTrue(app.archive.file("Insurance/Home contents.pdf").exists())
         app.compose.onNodeWithText("OK").performClick()
         app.waitForText(app.text(R.string.reconnect_title))
@@ -316,7 +365,7 @@ class SelectionWalkthroughTest {
         confirm(R.string.delete)
         app.waitForText("Documents not deleted")
         app.compose.onNodeWithText("2 documents deleted").assertExists()
-        app.compose.onNodeWithText("Car policy.pdf: It is still there", substring = true).assertExists()
+        app.compose.onNodeWithText("Car policy.pdf (Insurance): It is still there", substring = true).assertExists()
         app.compose.onNodeWithText("OK").performClick()
         assertBar(1)
         app.compose.onNodeWithText(CAR_POLICY).assertIsSelected()
@@ -334,7 +383,7 @@ class SelectionWalkthroughTest {
         app.waitForText("Documents not deleted")
         app.compose.onNodeWithText("Document deleted").assertExists()
         app.compose.onNodeWithText("Documents left unchanged: 1", substring = true).assertExists()
-        app.compose.onNodeWithText("Home contents.pdf:", substring = true).assertDoesNotExist()
+        app.compose.onNodeWithText("Home contents.pdf", substring = true).assertDoesNotExist()
         app.compose.onNodeWithText("OK").performClick()
         app.reloadArchive()
         assertBar(1)
@@ -349,7 +398,7 @@ class SelectionWalkthroughTest {
         app.archive.file("Insurance/Car policy.pdf").delete()
         action(R.string.delete).performClick()
         confirm(R.string.delete)
-        app.waitForTextPart("Car policy.pdf: The document no longer exists")
+        app.waitForTextPart("Car policy.pdf (Insurance): The document no longer exists")
         app.compose.onNodeWithText("OK").performClick()
         assertBar(0)
     }

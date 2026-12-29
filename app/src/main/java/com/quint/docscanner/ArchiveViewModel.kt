@@ -148,10 +148,13 @@ data class ArchiveUiState(
     val isOpenDocumentGone: Boolean
         get() = openDocument != null && hasLoadedArchive && documents.none(openDocument::shows)
 
-    /** Whether they are in the list or hidden by the search and the filters. */
+    /** Those in the list and those that the search and the filters hide. None before the archive has loaded. */
     val selectedDocuments: List<ArchiveDocument> by lazy {
         selection?.let { ids -> documents.filter { it.metadataId in ids } }.orEmpty()
     }
+
+    /** After Android has ended the app, the selection is back before the archive has loaded. */
+    val selectedCount: Int get() = if (hasLoadedArchive) selectedDocuments.size else selection.orEmpty().size
 
     /** The documents that the search finds without their text. */
     val documentsFoundInFields: List<ArchiveDocument> by lazy { filterAndSortDocuments(documents, searchFilter) }
@@ -507,6 +510,8 @@ class ArchiveViewModel(
             documentBeingRenamed = null,
             move = null,
             documentBeingEdited = null,
+            documentPendingDeletion = null,
+            selectionPendingDeletion = null,
             scannedAt = scannedAt,
             suggestedDocumentName = null,
             recognizedDocument = RecognizedDocument(),
@@ -673,13 +678,13 @@ class ArchiveViewModel(
         uiState = uiState.copy(move = DocumentMove(listOf(document), isSelection = false), message = null)
     }
 
-    /** The same for the selected documents. */
+    /** Like [beginMove] for the selected documents. */
     fun beginMoveSelection() {
         val documents = uiState.selectedDocuments.ifEmpty { return }
         uiState = uiState.copy(move = DocumentMove(documents, isSelection = true), message = null)
     }
 
-    /** Has the documents moved to [folder]. While it is being moved, that is settled already. */
+    /** Has the documents moved to [folder]. While they are being moved, that is settled already. */
     fun chooseMoveTarget(folder: ArchiveFolder) {
         val move = uiState.move?.takeUnless { uiState.isLoading } ?: return
         // An error, such as a taken name, was about the folder before.
@@ -926,7 +931,8 @@ class ArchiveViewModel(
 
     /**
      * Makes the [change] to one of the [documents] after the other and loads the archive again. Those that
-     * failed stay selected, and so do those that were not tried because the archive could not be reached.
+     * failed stay selected unless they are gone, and so do those that were not tried because the archive
+     * could not be reached.
      */
     private fun changeSelected(rootUri: Uri, documents: List<ArchiveDocument>, change: SelectionChange) {
         uiState = uiState.copy(isLoading = true)
@@ -941,11 +947,11 @@ class ArchiveViewModel(
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
-                        val isReachable = isReachable(rootUri)
+                        val canGoOn = settleAndCheckArchive(rootUri)
                         // Nothing has happened to this one, and the reason lies in the archive.
                         val isUntouched = error is ArchiveException && error !is DocumentChangedException
-                        if (isReachable || !isUntouched) failures[document] = error
-                        if (!isReachable) {
+                        if (canGoOn || !isUntouched) failures[document] = error
+                        if (!canGoOn) {
                             untried = documents.drop(if (isUntouched) index else index + 1)
                             break
                         }
@@ -957,13 +963,15 @@ class ArchiveViewModel(
                 // The user has chosen another archive meanwhile, which has no selection yet.
                 if (rootUri != uiState.rootUri) return@runOperation
                 if (archive != null) {
-                    failures.filterValues { it is ChangeUnconfirmedException }.keys.forEach { document ->
-                        when (change.isDoneIn(archive, document)) {
-                            true -> failures -= document
-                            false -> failures[document] = ArchiveException(change.causeIfNotDone)
-                            null -> Unit
+                    // Storing the change can have failed after it was made, which says nothing about the file.
+                    failures.filterValues { it is ChangeUnconfirmedException || it !is ArchiveException }
+                        .forEach { (document, error) ->
+                            val isDone = change.isDoneIn(archive, document)
+                            if (isDone == true) failures -= document
+                            if (isDone == false && error is ChangeUnconfirmedException) {
+                                failures[document] = ArchiveException(change.causeIfNotDone)
+                            }
                         }
-                    }
                 }
                 showResult(change, documents.size, failures, untried, archive)
             }
@@ -989,14 +997,17 @@ class ArchiveViewModel(
             incompleteChange = IncompleteChange(
                 title = change.titleIfIncomplete,
                 done = change.doneText(doneCount).takeIf { doneCount > 0 },
-                failures = failures.map { (document, error) -> failureText(document.name, error) },
+                failures = failures.map { (document, error) -> failureText(document, error) },
                 untried = untried.size
             )
         )
     }
 
-    /** Whether the archive can be read, and whether a move that was not confirmed is out of the way of the next. */
-    private suspend fun isReachable(rootUri: Uri): Boolean = try {
+    /**
+     * Settles a move that was not confirmed, which would be in the way of the next one, and returns whether
+     * that has worked and the archive can be read.
+     */
+    private suspend fun settleAndCheckArchive(rootUri: Uri): Boolean = try {
         repository.settleMove(rootUri)
         repository.listFolders(rootUri)
         true

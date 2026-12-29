@@ -35,7 +35,7 @@ data class IncompleteChange(
     @param:StringRes val title: Int,
     /** What was done, or null if nothing. */
     val done: UiText?,
-    /** The name of each document that failed, with the reason. */
+    /** The name and folder of each document that failed, with the reason. */
     val failures: List<UiText>,
     /** How many documents were not tried any more, because the archive could not be reached. */
     val untried: Int
@@ -57,11 +57,10 @@ class SelectionActions(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SelectionBar(state: ArchiveUiState, actions: SelectionActions) {
-    val count = state.selectedDocuments.size
     val notListed = state.selectedButNotShown
 
     @Composable
-    fun Action(@StringRes text: Int, icon: ImageVector, enabled: Boolean = count > 0, onClick: () -> Unit) {
+    fun Action(@StringRes text: Int, icon: ImageVector, enabled: Boolean = state.selectedDocuments.isNotEmpty(), onClick: () -> Unit) {
         IconButton(onClick = onClick, enabled = enabled) { Icon(icon, stringResource(text)) }
     }
 
@@ -69,7 +68,7 @@ fun SelectionBar(state: ArchiveUiState, actions: SelectionActions) {
         title = {
             Column {
                 Text(
-                    stringResource(R.string.selected_count, count.toString()),
+                    stringResource(R.string.selected_count, state.selectedCount.toString()),
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1
                 )

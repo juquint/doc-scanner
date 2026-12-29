@@ -23,6 +23,10 @@ data class DocumentMove(
     val isSelection: Boolean,
     val target: ArchiveFolder? = null
 ) {
+    init {
+        require(isSelection || documents.size == 1) { "Without a selection, a single document is moved" }
+    }
+
     /** Those that are not in [target] yet. */
     val documentsToMove: List<ArchiveDocument> get() = documents.filterNot { it.folderName == target?.name }
 }

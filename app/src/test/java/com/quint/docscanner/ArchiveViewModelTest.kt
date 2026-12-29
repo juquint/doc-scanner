@@ -792,6 +792,32 @@ class ArchiveViewModelTest {
         }
 
     @Test
+    fun `selected documents that are gone count as deleted, whatever failed afterwards`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithSelection()
+            repository.failureAfterDeleting = IOException("disk full")
+            viewModel.requestDeleteSelection()
+
+            viewModel.confirmDeleteSelection()
+            advanceUntilIdle()
+
+            assertNull(viewModel.uiState.incompleteChange)
+            assertEquals("2 documents deleted", viewModel.shownMessage())
+        }
+
+    @Test
+    fun `a scan that returns closes the questions before deleting`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithSelection()
+        viewModel.requestDeleteSelection()
+        viewModel.requestDelete(viewModel.uiState.documents.first())
+
+        viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+
+        assertNull(viewModel.uiState.selectionPendingDeletion)
+        assertNull(viewModel.uiState.documentPendingDeletion)
+    }
+
+    @Test
     fun `the selection does not outlive its archive`() = runTest(mainDispatcherRule.dispatcher) {
         val viewModel = viewModelWithSelection()
 
@@ -2146,6 +2172,7 @@ class ArchiveViewModelTest {
         var lastRenamedDocument: ArchiveDocument? = null
         var lastDeletedDocument: ArchiveDocument? = null
         var deletions = 0
+        var failureAfterDeleting: Exception? = null
 
         override suspend fun selectArchiveRoot(uri: Uri) {
             root.value = uri
@@ -2261,6 +2288,7 @@ class ArchiveViewModelTest {
             lastDeletedDocument = document
             documents[folder.name] = documents[folder.name].orEmpty()
                 .filterNot { it.uri == document.uri }
+            failureAfterDeleting?.let { throw it }
         }
 
         override suspend fun updateDocumentDetails(

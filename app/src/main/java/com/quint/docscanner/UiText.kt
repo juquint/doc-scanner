@@ -4,6 +4,7 @@ import android.content.res.Resources
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalResources
+import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveException
 
 /**
@@ -30,8 +31,9 @@ fun failureText(
     @StringRes fallback: Int? = null
 ): UiText = UiText(R.string.error_with_cause, UiText(whatFailed), causeOf(error, fallback))
 
-/** The same for the document called [name] in a list of those that failed. */
-fun failureText(name: String, error: Exception): UiText = UiText(R.string.error_with_cause, name, causeOf(error))
+/** The same for one of several documents. With its folder, because another one can have the same name. */
+fun failureText(document: ArchiveDocument, error: Exception): UiText =
+    UiText(R.string.error_with_cause, "${document.name} (${document.folderName})", causeOf(error))
 
 private fun causeOf(error: Exception, @StringRes fallback: Int? = null): Any =
     (error as? ArchiveException)?.text
