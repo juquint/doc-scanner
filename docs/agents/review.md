@@ -8,7 +8,13 @@
 2. **Stay on it** until CI and the review have finished. In a cloud session, subscribe to the PR's activity; locally, use `gh pr checks <n> --watch`. It can stop early, because GitHub lists a job only once those before it are done: CI has finished only when `CI passed` has a result, so run the command again until it does. A failed or incomplete review run is not a review: find the cause and start another. If CI built the PR but no review ran, because the PR first changed only exempt files, start one with the label.
 3. **Settle every finding** as described below, and push the fixes together.
 4. **Report to the user**: what the review found, what you did about it, and what is theirs to decide. The merge is the user's decision.
-5. **Let go of the PR** once it is ready: `CI passed` is green on the newest commit, the review is settled, and no question to the user is open. First do what would otherwise wait for the merge, such as the issue's status and what is still to be checked. Then ask the user to merge on GitHub, unsubscribe from the PR and delete your own scheduled check-ins for it. Every later message to an idle session stores its whole context again. If you push to the PR again, start over at step 2.
+5. **Let go of the PR** once it is ready: `CI passed` is green on the newest commit, the review is settled if the PR needs one, and no question to the user is open. Every later message to an idle session stores its whole context again, so finish here:
+   1. Do what would otherwise wait for the merge, such as the issue's status and what is still to be checked.
+   2. Post a comment on the PR that begins with `Ready at <full commit hash>`. The dispatcher looks for it.
+   3. Unsubscribe from the PR and delete your own scheduled check-ins for it.
+   4. Ask the user to merge on GitHub. Tell them to write to this session only if there is a new review or comment to act on, or if work for an agent is left after the merge.
+
+   If you push to the PR again, go back to "Stay on it". If you only settle something new there, repeat this step.
 
 ## Marks
 
@@ -53,7 +59,7 @@ Post one comment on the PR that lists every finding by its number with its outco
 - move the case to an issue of its own,
 - fix it.
 
-Run a third review only if what you then change brings new logic, or can delete or overwrite PDFs or stored data. A correction at the places the finding named needs none.
+Run a third review only if what you then change brings new logic, or can delete or overwrite PDFs or stored data. Any other correction needs none.
 
 To start a review, add the label `needs-review`. The user can do so at any time. The workflow removes it once the review has ended; if it is still there, for example after a cancelled run, remove it first, because only adding it starts a review. In a cloud session:
 
