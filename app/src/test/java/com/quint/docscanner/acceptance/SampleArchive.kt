@@ -186,6 +186,16 @@ class SampleArchive(parent: File) {
         storage.beforeRenaming = { failOnce(accessesBefore = 0) }
     }
 
+    /** The same after a move. */
+    fun loseConnectionBrieflyOnceMoving() {
+        storage.beforeMoving = { failOnce(accessesBefore = 0) }
+    }
+
+    /** The storage provider fails to list the content of the [folders] once it was asked to move a document. */
+    fun makeUnlistableOnceMoving(vararg folders: String) {
+        storage.beforeMoving = { folders.forEach { makeUnlistable(it) } }
+    }
+
     private fun failOnce(accessesBefore: Int) {
         var accesses = 0
         storage.fails = { accesses++ == accessesBefore }
@@ -200,6 +210,7 @@ class SampleArchive(parent: File) {
     fun makeReadable() {
         storage.unlistable.clear()
         storage.beforeRenaming = {}
+        storage.beforeMoving = {}
         storage.beforeDeleting = {}
         storage.beforeCreatingFolder = {}
         storage.listedInPart.clear()

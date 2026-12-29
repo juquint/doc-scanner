@@ -70,6 +70,25 @@ interface ArchiveDataSource {
     ): String
 
     /**
+     * Has the storage move the document to [target] under the same name. After a [DocumentChangedException]
+     * the archive has to be loaded again; after any other failure the document is where it was.
+     */
+    suspend fun moveDocument(
+        rootUri: Uri,
+        folder: ArchiveFolder,
+        document: ArchiveDocument,
+        target: ArchiveFolder
+    )
+
+    /**
+     * Takes the details of a document to its new folder if a move was interrupted before. Call it before
+     * each load, which could take them for those of a deleted document, and before anything else that puts
+     * a PDF into the archive. If it fails, do neither. [savePdf], [renameDocument] and [moveDocument] do it
+     * themselves.
+     */
+    suspend fun settleMove(rootUri: Uri)
+
+    /**
      * After a [ChangeUnconfirmedException] it is not certain whether the document is gone, and the archive
      * has to be loaded again. After any other [ArchiveException] this has deleted nothing.
      */

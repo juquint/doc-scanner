@@ -21,7 +21,7 @@ enum class ReadingState {
  *
  * [fileSize] and [fileModifiedAt] say which version of the file was read last, completely or not. Each
  * is null if it is not known: before the first try, or if the storage provider does not say. The date is
- * also forgotten when the app renames the document, until the archive is listed again.
+ * also forgotten when the app renames or moves the document, until the archive is listed again.
  */
 @Entity(
     tableName = "document_reading",

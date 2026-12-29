@@ -53,7 +53,7 @@ data class BackedUpDocumentEntity(
     /** See [BackupLocationEntity.copiesKey]. */
     val locationUri: String,
     /**
-     * The id of the [DocumentMetadataEntity], which stays the same when a document is renamed. Negative
+     * The id of the [DocumentMetadataEntity], which stays the same when a document is renamed or moved. Negative
      * for what was in the trash of a restored backup, because the document was never in this archive.
      */
     val documentId: Long,

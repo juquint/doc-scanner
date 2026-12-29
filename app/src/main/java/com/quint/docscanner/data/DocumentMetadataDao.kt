@@ -74,7 +74,8 @@ interface DocumentMetadataDao {
 
     /**
      * Changes the stored row, which a restore may have changed since the caller last read it. Returns
-     * the new one, or null if there is none.
+     * the new one, or null if there is none. If its URI changes, another row with the new one is left
+     * over, as in [insertReplacing].
      */
     @Transaction
     suspend fun change(
@@ -84,7 +85,7 @@ interface DocumentMetadataDao {
     ): DocumentMetadataEntity? {
         val existing = findByUri(archiveUri, documentUri) ?: return null
         val changed = change(existing)
-        if (changed != existing) update(changed)
+        if (changed != existing) updateReplacing(changed)
         return changed
     }
 

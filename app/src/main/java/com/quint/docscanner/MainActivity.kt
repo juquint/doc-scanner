@@ -249,8 +249,15 @@ class MainActivity : ComponentActivity() {
             onShare = ::shareDocument,
             onOpenElsewhere = ::openElsewhere,
             onBeginRename = archiveViewModel::beginRename,
+            onBeginMove = archiveViewModel::beginMove,
             onBeginEditDetails = archiveViewModel::beginEditDetails,
             onRequestDelete = archiveViewModel::requestDelete
+        )
+
+        val moveActions = MoveActions(
+            onChooseFolder = archiveViewModel::chooseMoveTarget,
+            onMove = archiveViewModel::moveDocument,
+            onCancel = archiveViewModel::cancelMove
         )
 
         setContent {
@@ -280,6 +287,7 @@ class MainActivity : ComponentActivity() {
                     onCancelPendingScan = archiveViewModel::cancelPendingScan,
                     onRenameDocument = archiveViewModel::renameDocument,
                     onCancelRename = archiveViewModel::cancelRename,
+                    moveActions = moveActions,
                     onUpdateDocumentDetails = archiveViewModel::updateDocumentDetails,
                     onCancelEditDetails = archiveViewModel::cancelEditDetails,
                     onConfirmDelete = archiveViewModel::confirmDelete,
@@ -423,6 +431,7 @@ fun ArchiveScreen(
     onCancelPendingScan: () -> Unit,
     onRenameDocument: (String) -> Unit,
     onCancelRename: () -> Unit,
+    moveActions: MoveActions,
     onUpdateDocumentDetails: (DocumentDetails) -> Unit,
     onCancelEditDetails: () -> Unit,
     onConfirmDelete: () -> Unit,
@@ -462,7 +471,8 @@ fun ArchiveScreen(
     val resources = LocalResources.current
 
     LaunchedEffect(state.message) {
-        state.message?.takeUnless { state.scanToName != null || state.documentBeingRenamed != null }
+        state.message
+            ?.takeUnless { state.scanToName != null || state.documentBeingRenamed != null || state.move != null }
             ?.let {
                 snackbarHostState.showSnackbar(it.resolve(resources))
                 onMessageShown()
@@ -654,6 +664,7 @@ fun ArchiveScreen(
             onCancelRename = onCancelRename
         )
     }
+    MoveDocumentDialog(state, busy, moveActions, onNewFolder = newFolderActions.onBegin)
     key(state.documentBeingEdited?.uri) {
         DocumentDetailsDialog(
             state = state,
@@ -1334,7 +1345,7 @@ private fun DocumentNameDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (isNamingScan) {
-                        ScanFolderField(
+                        FolderField(
                             folder = state.scanFolder,
                             folders = state.folders,
                             onChoose = onChooseScanFolder,

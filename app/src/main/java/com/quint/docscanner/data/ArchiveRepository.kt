@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.IOException
 import java.time.LocalDate
 
@@ -269,6 +270,8 @@ class ArchiveRepository(
         // A network drive would refuse some characters only when the finished PDF is to get the name.
         val fileName = DocumentNamePolicy.normalizePdfName(requestedName.withoutForbiddenCharacters())
         savingScans.withLock {
+            // The details of a document whose move is not settled are still at its old address, which is free now.
+            settleMove(rootUri)
             val earlier = findEarlierSave(sourceUri, rootUri)
             val (folderName, file) = earlier
                 ?: SavedPdf(folder.name, writePdf(sourceUri, rootUri, folder, fileName))
@@ -356,6 +359,8 @@ class ArchiveRepository(
         document: ArchiveDocument,
         requestedName: String
     ): String = withContext(Dispatchers.IO + NonCancellable) {
+        // As before saving a scan.
+        settleMove(rootUri)
         val fileName = DocumentNamePolicy.normalizePdfName(requestedName)
         val archiveFolder = resolveFolder(rootUri, folder)
         val before = settleRenamesAndCheckName(rootUri, archiveFolder, fileName, document.uri)
@@ -402,6 +407,103 @@ class ArchiveRepository(
         )
         renamedName
     }
+
+    /**
+     * Never copies the document instead: an interruption could leave half of it or two. What is about to
+     * happen is stored first, so that the details still find the document after the app was ended.
+     */
+    override suspend fun moveDocument(
+        rootUri: Uri,
+        folder: ArchiveFolder,
+        document: ArchiveDocument,
+        target: ArchiveFolder
+    ): Unit = withContext(Dispatchers.IO + NonCancellable) {
+        // A move goes on after its screen is gone. A load of the next screen waits for it.
+        movingDocument.withLock { moveNow(rootUri, folder, document, target) }
+    }
+
+    private suspend fun moveNow(rootUri: Uri, folder: ArchiveFolder, document: ArchiveDocument, target: ArchiveFolder) {
+        // There is one note for each archive.
+        settleNotedMove(rootUri)
+        val source = resolveFolder(rootUri, folder)
+        val targetFolder = resolveFolder(rootUri, target)
+        val listed = listAll(source).firstOrNull { it.uri == document.uri }
+            ?: throw DocumentChangedException(UiText(R.string.cause_document_moved))
+        settleRenamesAndCheckName(rootUri, targetFolder, listed.name)
+        textDao.expectNewDate(rootUri.toString(), document.uri.toString(), listed.version)
+        val move = Move(document.uri, listed.name, from = folder.name, to = target.name)
+        // Without the note, nothing is moved.
+        try {
+            appContext.archiveDataStore.edit { it[moveKey(rootUri)] = move.toJson() }
+        } catch (error: IOException) {
+            throw ArchiveException(UiText(R.string.cause_move_not_noted), error)
+        }
+
+        val reportedUri = try {
+            DocumentsContract.moveDocument(contentResolver, document.uri, source.uri, targetFolder.uri)
+        } catch (error: Exception) {
+            Log.w(TAG, "Moving a file was reported as failed: ${error.javaClass.simpleName}")
+            null
+        }
+        val outcome = try {
+            settle(rootUri, move, reportedUri)
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not confirm a move: ${error.javaClass.simpleName}")
+            throw ChangeUnconfirmedException(UiText(R.string.cause_move_unconfirmed))
+        }
+        when (outcome) {
+            MoveOutcome.MOVED -> Unit
+            MoveOutcome.NOT_MOVED -> throw ArchiveException(R.string.cause_document_not_moved)
+            MoveOutcome.GONE -> throw DocumentChangedException(UiText(R.string.cause_document_moved))
+        }
+    }
+
+    override suspend fun settleMove(rootUri: Uri): Unit = withContext(Dispatchers.IO) {
+        movingDocument.withLock { settleNotedMove(rootUri) }
+    }
+
+    private suspend fun settleNotedMove(rootUri: Uri) {
+        val move = settings.first()[moveKey(rootUri)]?.let(Move::fromJson) ?: return
+        settle(rootUri, move)
+    }
+
+    /**
+     * Looks where the document of [move] is, takes its details there and forgets the note. As with a
+     * deletion, only the listings are trusted, not the answer of the storage provider: that is just another
+     * way to recognise the document, as [reportedUri]. Fails if a folder cannot be read, and keeps the note.
+     */
+    private suspend fun settle(rootUri: Uri, move: Move, reportedUri: Uri? = null): MoveOutcome {
+        val folders = listAll(root(rootUri).uri, UiText(R.string.cause_archive_not_read)).filter { it.isDirectory }
+        // A folder can have been deleted or renamed meanwhile.
+        suspend fun entriesIn(name: String) = folders.find { it.name == name }?.let { listAll(it) }.orEmpty()
+
+        val outcome = if (entriesIn(move.from).any { it.uri == move.documentUri }) MoveOutcome.NOT_MOVED else {
+            val inTarget = entriesIn(move.to)
+            // Its URI can be the same as before. Its name was free there.
+            val moved = inTarget.find { it.uri == move.documentUri || it.uri == reportedUri }
+                ?: inTarget.find { !it.isDirectory && it.name.equals(move.name, ignoreCase = true) }
+            if (moved == null) MoveOutcome.GONE else {
+                changeAddress(
+                    rootUri.toString(),
+                    from = move.documentUri,
+                    to = moved.uri,
+                    name = moved.name,
+                    folderName = move.to,
+                    fileLastModifiedAt = moved.lastModified
+                )
+                MoveOutcome.MOVED
+            }
+        }
+        try {
+            appContext.archiveDataStore.edit { it -= moveKey(rootUri) }
+        } catch (error: IOException) {
+            // Settling it once more changes nothing.
+            Log.w(TAG, "Could not forget a move: ${error.javaClass.simpleName}")
+        }
+        return outcome
+    }
+
+    private fun moveKey(rootUri: Uri) = stringPreferencesKey("move:$rootUri")
 
     override suspend fun deleteDocument(
         rootUri: Uri,
@@ -543,13 +645,14 @@ class ArchiveRepository(
     }
 
     private suspend fun moveMetadata(rename: Rename, renamedUri: Uri) {
-        val existing = metadataDao.findByUri(rename.archiveUri, rename.documentUri.toString()) ?: return
         val new = metadataDao.findByUri(rename.archiveUri, renamedUri.toString())
         // An older row is left over from a deleted document. In a newer one the user has entered the
         // details, unless they are the copied ones.
         val hasNewDetails = new != null && new.updatedAt >= rename.startedAt &&
             new.details() != DocumentDetails() && new.details() != rename.copiedDetails
-        if (!hasNewDetails) metadataDao.updateReplacing(existing.copy(documentUri = renamedUri.toString()))
+        if (!hasNewDetails) {
+            metadataDao.change(rename.archiveUri, rename.documentUri.toString()) { it.copy(documentUri = renamedUri.toString()) }
+        }
     }
 
     /** Null if the storage provider reports no success. The file can be there all the same. */
@@ -572,12 +675,22 @@ class ArchiveRepository(
         return if (entries.none { it.uri == file }) Deletion.DONE else Deletion.FAILED
     }
 
-    /** Null if the folder cannot be read completely right now. */
-    private suspend fun listAllOrNull(folder: ListedEntry): List<ListedEntry>? = try {
-        contentResolver.listAllEntriesIn(folder.uri)
+    private suspend fun listAll(folder: ListedEntry) =
+        listAll(folder.uri, UiText(R.string.cause_folder_not_read, folder.name))
+
+    /** Fails if the folder cannot be read completely. */
+    private suspend fun listAll(folder: Uri, whatFailed: UiText): List<ListedEntry> = try {
+        contentResolver.listAllEntriesIn(folder)
     } catch (error: CancellationException) {
         throw error
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        throw ArchiveException(whatFailed, error)
+    }
+
+    /** Null if the folder cannot be read completely right now. */
+    private suspend fun listAllOrNull(folder: ListedEntry): List<ListedEntry>? = try {
+        listAll(folder)
+    } catch (_: ArchiveException) {
         null
     }
 
@@ -775,9 +888,15 @@ class ArchiveRepository(
         renamedName: String,
         fileLastModifiedAt: Long?
     ) {
-        val existing = metadataDao.findByUri(rename.archiveUri, rename.documentUri.toString())
-        val now = currentTimeMillis()
-        if (existing == null) {
+        val isKnown = changeAddress(
+            rename.archiveUri,
+            from = rename.documentUri,
+            to = renamedUri,
+            name = renamedName,
+            folderName = rename.folderName,
+            fileLastModifiedAt = fileLastModifiedAt
+        )
+        if (!isKnown) {
             metadataFor(
                 rename.archiveUri,
                 renamedUri.toString(),
@@ -785,19 +904,26 @@ class ArchiveRepository(
                 rename.folderName,
                 fileLastModifiedAt
             )
-            return
         }
-
-        metadataDao.updateReplacing(
-            existing.copy(
-                documentUri = renamedUri.toString(),
-                name = renamedName,
-                folderName = rename.folderName,
-                updatedAt = now,
-                fileLastModifiedAt = fileLastModifiedAt
-            )
-        )
     }
+
+    /** The details of the document that was at [from] follow it to [to]. False if none are stored. */
+    private suspend fun changeAddress(
+        archiveUri: String,
+        from: Uri,
+        to: Uri,
+        name: String,
+        folderName: String,
+        fileLastModifiedAt: Long?
+    ): Boolean = metadataDao.change(archiveUri, from.toString()) {
+        it.copy(
+            documentUri = to.toString(),
+            name = name,
+            folderName = folderName,
+            updatedAt = currentTimeMillis(),
+            fileLastModifiedAt = fileLastModifiedAt
+        )
+    } != null
 
     private fun DocumentMetadataEntity.toArchiveDocument(uri: Uri, lastModified: Long) =
         ArchiveDocument(
@@ -847,6 +973,20 @@ class ArchiveRepository(
         val copiedDetails: DocumentDetails? = null
     )
 
+    /** A document that is about to be moved from one folder to another, or was, until that is settled. */
+    private data class Move(val documentUri: Uri, val name: String, val from: String, val to: String) {
+        fun toJson(): String = JSONObject()
+            .put("uri", documentUri.toString()).put("name", name).put("from", from).put("to", to).toString()
+
+        companion object {
+            fun fromJson(json: String) = JSONObject(json).run {
+                Move(Uri.parse(getString("uri")), getString("name"), getString("from"), getString("to"))
+            }
+        }
+    }
+
+    private enum class MoveOutcome { MOVED, NOT_MOVED, GONE }
+
     private companion object {
         const val TAG = "ArchiveRepository"
         val ARCHIVE_ROOT_URI = stringPreferencesKey("archive_root_uri")
@@ -862,5 +1002,6 @@ class ArchiveRepository(
         val NAMING_FOLDER = stringPreferencesKey("naming_scan_folder")
 
         val savingScans = Mutex()
+        val movingDocument = Mutex()
     }
 }

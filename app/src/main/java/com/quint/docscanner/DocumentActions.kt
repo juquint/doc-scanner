@@ -3,6 +3,7 @@ package com.quint.docscanner
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
@@ -30,6 +31,7 @@ class DocumentActions(
     val onShare: (ArchiveDocument) -> Unit,
     val onOpenElsewhere: (ArchiveDocument) -> Unit,
     val onBeginRename: (ArchiveDocument) -> Unit,
+    val onBeginMove: (ArchiveDocument) -> Unit,
     val onBeginEditDetails: (ArchiveDocument) -> Unit,
     val onRequestDelete: (ArchiveDocument) -> Unit
 )
@@ -64,6 +66,7 @@ fun DocumentMenu(
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             if (offersShare) Item(R.string.share, Icons.Default.Share, true, actions.onShare)
             Item(R.string.rename, Icons.Default.Edit, canChange, actions.onBeginRename)
+            Item(R.string.move, Icons.AutoMirrored.Filled.DriveFileMove, canChange, actions.onBeginMove)
             Item(R.string.edit_details, Icons.Default.CalendarMonth, canChange, actions.onBeginEditDetails)
             Item(R.string.open_elsewhere, Icons.AutoMirrored.Filled.OpenInNew, true, actions.onOpenElsewhere)
             Item(R.string.delete, Icons.Default.Delete, canChange, actions.onRequestDelete)

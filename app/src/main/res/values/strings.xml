@@ -31,6 +31,7 @@
     <string name="delete">Delete</string>
     <string name="ok">OK</string>
     <string name="rename">Rename</string>
+    <string name="move">Move</string>
     <string name="save">Save</string>
     <string name="back">Back</string>
 
@@ -187,6 +188,8 @@
     <string name="pdf_unreadable">This PDF cannot be shown here</string>
     <string name="pdf_unreadable_text">It may have a password or be damaged. Another app may be able to open it.</string>
     <string name="edit_details">Edit details</string>
+    <string name="move_title">Move document</string>
+    <string name="move_text">\'%1$s\' is in the folder \'%2$s\'. Where should the document go?</string>
     <string name="delete_title">Delete document?</string>
     <string name="delete_text">Delete \'%1$s\' permanently? This cannot be undone.</string>
     <string name="name_scan_title">Name scanned document</string>
@@ -240,6 +243,7 @@
     <string name="document_saved">Document saved as %1$s</string>
     <string name="document_saved_before">This scan was already saved as %1$s in folder \'%2$s\'</string>
     <string name="document_renamed">Document renamed to %1$s</string>
+    <string name="document_moved">Document moved to \'%1$s\'</string>
     <string name="document_deleted">Document deleted</string>
     <string name="details_updated">Document details updated</string>
     <string name="backup_location_set">Backup location set. The backup runs in the background</string>
@@ -263,6 +267,7 @@
     <string name="failed_change_folder_color">Could not change folder color</string>
     <string name="failed_save_document">Could not save document</string>
     <string name="failed_rename_document">Could not rename document</string>
+    <string name="failed_move_document">Could not move document</string>
     <string name="failed_update_details">Could not update document details</string>
     <string name="failed_delete_document">Could not delete document</string>
     <string name="failed_delete_learned_sender">Could not delete learned sender</string>
@@ -288,6 +293,9 @@
     <string name="cause_document_moved">The document is no longer found under this name</string>
     <string name="cause_document_not_deleted">It is still there. It may be open on a computer</string>
     <string name="cause_deletion_unconfirmed">The connection was lost, so it is not certain whether the document was deleted</string>
+    <string name="cause_document_not_moved">The storage provider did not move it. It may not be able to, or the document may be open on a computer. It is unchanged</string>
+    <string name="cause_move_unconfirmed">The folders could not be checked, so it is not certain whether the document was moved</string>
+    <string name="cause_move_not_noted">The phone could not store anything. Its storage may be full. The document is unchanged</string>
     <string name="cause_pdf_not_saved">The PDF could not be saved, or this could not be confirmed. Save the scan again</string>
     <string name="cause_scan_not_readable">Could not open scanned PDF</string>
     <string name="cause_metadata_missing">Document metadata is unavailable</string>

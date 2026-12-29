@@ -185,6 +185,9 @@ class SampleStorage(val directory: File) {
     /** Ids of folders whose content cannot be listed. The folders themselves can be queried. */
     val unlistable = mutableSetOf<String>()
 
+    /** Ids of folders that cannot be listed the next time. */
+    val unlistableOnce = mutableSetOf<String>()
+
     /** Ids of folders whose listing stops after one entry, with the extras that say why. */
     val listedInPart = mutableMapOf<String, Bundle>()
 
@@ -225,6 +228,18 @@ class SampleStorage(val directory: File) {
         keptIds.values -= id
         keptIds[newPath] = id
     }
+
+    /** What happens when a document is about to be moved. */
+    var beforeMoving: () -> Unit = {}
+
+    /** Whether moving reports a failure although the file is in its new folder. */
+    var failsAfterMoving = false
+
+    /** Whether moving reports success although the file stays where it is. */
+    var pretendsMoving = false
+
+    /** Whether moving a file sets its date to now. */
+    var changesDateWhenMoving = false
 
     /** What happens when a document is about to be renamed. */
     var beforeRenaming: () -> Unit = {}
@@ -273,6 +288,7 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
             failIf(!storage.listingGate.await(30, TimeUnit.SECONDS))
         }
         failIf(parentDocumentId in storage.unlistable)
+        failIf(storage.unlistableOnce.remove(parentDocumentId))
         val whyInPart = storage.listedInPart[parentDocumentId]
         whyInPart?.let { extras = it }
         storage.outdatedListings[parentDocumentId]?.let { files ->
@@ -366,12 +382,16 @@ private class DirectoryDocumentsProvider(private val storage: SampleStorage) : D
     ): String {
         val fails = storage.fails()
         failIf(fails && !storage.losesOnlyAnswers)
+        storage.beforeMoving()
         val source = existing(sourceDocumentId)
         val target = File(existing(targetParentDocumentId), source.name)
         check(sourceDocumentId !in storage.undeletable) { "In use" }
         check(sameFile(target) == null) { "Exists" }
+        if (storage.pretendsMoving) return idOf(target)
         check(source.renameTo(target)) { "Could not move $sourceDocumentId" }
+        if (storage.changesDateWhenMoving) target.setLastModified(System.currentTimeMillis())
         failIf(fails)
+        check(!storage.failsAfterMoving) { "Failed after moving $sourceDocumentId" }
         return idOf(target)
     }
 

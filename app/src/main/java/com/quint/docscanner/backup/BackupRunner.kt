@@ -270,6 +270,8 @@ class BackupRunner(
                     val isThere = retryOnce {
                         currentTry = RestoreTry(document, isFirst)
                         try {
+                            // Its PDF could get the address that the details of a moved document are still at.
+                            archiveRepository.settleMove(location.archiveUri.toUri())
                             restorer.restore(left.getValue(document.path))
                         } catch (error: Exception) {
                             // A read that hangs can fail long after the run was stopped, which then still counts.
@@ -576,7 +578,7 @@ class BackupRunner(
             resolver.openInputStream(document.documentUri.toUri())
                 ?: throw IllegalStateException("The storage provider did not open the document")
         } catch (error: Exception) {
-            // Renamed or deleted since the run has started. The change itself starts another one.
+            // Renamed, moved or deleted since the run has started. The change itself starts another one.
             val current = database.documentMetadataDao().findByUri(location.archiveUri, document.documentUri)
             throw if (current == null) DocumentGoneException() else DocumentNotReadableException(error)
         }

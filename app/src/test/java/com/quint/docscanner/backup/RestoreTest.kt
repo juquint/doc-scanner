@@ -17,6 +17,7 @@ import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveException
 import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
+import com.quint.docscanner.data.ChangeUnconfirmedException
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.hasLastingAccess
@@ -185,6 +186,29 @@ class RestoreTest {
         location.data().documents.forEach {
             assertArrayEquals(newFile("${it.folder}/${it.name}").readBytes(), location.file(it.path).readBytes())
         }
+    }
+
+    /** The move is not settled yet, so its details are still at the address that the restored PDF gets. */
+    @Test
+    fun aDocumentJustMoved_keepsItsDetailsWhenItsOldNameIsRestored() = runBlocking {
+        saveScan("Car policy")
+        val own = DocumentDetails(LocalDate.of(2020, 5, 4), "Own kind", "Own sender")
+        repository.updateDocumentDetails(newArchive, document("Insurance", "Car policy"), own)
+        repository.createFolder(newArchive, "Moved")
+        newStorage.failsAfterMoving = true
+        newStorage.beforeMoving = { newStorage.unlistable += "Moved" }
+        val moved = runCatching {
+            repository.moveDocument(
+                newArchive, ArchiveFolder("Insurance"), document("Insurance", "Car policy"), ArchiveFolder("Moved")
+            )
+        }
+        assertTrue(moved.exceptionOrNull() is ChangeUnconfirmedException)
+        newStorage.unlistable.clear()
+        restore()
+
+        val document = document("Moved", "Car policy")
+        assertEquals(own, DocumentDetails(document.documentDate, document.kind, document.sender))
+        assertEquals("Police", document("Insurance", "Car policy").kind)
     }
 
     /** As after the app was installed again: the PDFs are still there, their details are lost. */
