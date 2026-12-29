@@ -28,10 +28,13 @@ fun failureText(
     @StringRes whatFailed: Int,
     error: Exception,
     @StringRes fallback: Int? = null
-): UiText {
-    val cause = (error as? ArchiveException)?.text
+): UiText = UiText(R.string.error_with_cause, UiText(whatFailed), causeOf(error, fallback))
+
+/** The same for the document called [name] in a list of those that failed. */
+fun failureText(name: String, error: Exception): UiText = UiText(R.string.error_with_cause, name, causeOf(error))
+
+private fun causeOf(error: Exception, @StringRes fallback: Int? = null): Any =
+    (error as? ArchiveException)?.text
         ?: error.message?.takeIf(String::isNotBlank)
         ?: fallback?.let { UiText(it) }
         ?: error.javaClass.simpleName
-    return UiText(R.string.error_with_cause, UiText(whatFailed), cause)
-}

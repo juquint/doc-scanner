@@ -84,6 +84,14 @@ data class ArchiveUiState(
     val move: DocumentMove? = null,
     val documentBeingEdited: ArchiveDocument? = null,
     val documentPendingDeletion: ArchiveDocument? = null,
+    /**
+     * The [ArchiveDocument.metadataId] of each selected document, which stays the same when it is moved. Null
+     * if the user is not selecting any.
+     */
+    val selection: Set<Long>? = null,
+    /** The selected documents that the user is asked about before they are deleted, or null. */
+    val selectionPendingDeletion: List<ArchiveDocument>? = null,
+    val incompleteChange: IncompleteChange? = null,
     /** The document in the viewer, or null if that is closed. */
     val openDocument: OpenDocument? = null,
     val scannedAt: LocalDateTime? = null,
@@ -139,6 +147,24 @@ data class ArchiveUiState(
     /** Whether the archive was read and does not have [openDocument] any more, for example because it was deleted on a PC. */
     val isOpenDocumentGone: Boolean
         get() = openDocument != null && hasLoadedArchive && documents.none(openDocument::shows)
+
+    /** Whether they are in the list or hidden by the search and the filters. */
+    val selectedDocuments: List<ArchiveDocument> by lazy {
+        selection?.let { ids -> documents.filter { it.metadataId in ids } }.orEmpty()
+    }
+
+    /** The documents that the search finds without their text. */
+    val documentsFoundInFields: List<ArchiveDocument> by lazy { filterAndSortDocuments(documents, searchFilter) }
+
+    /** All documents in the list right now. */
+    val shownDocuments: List<ArchiveDocument>
+        get() = documentsFoundInFields + documentsFoundInText.orEmpty().map { it.document }
+
+    /** How many of [selectedDocuments] the search and the filters hide. */
+    val selectedButNotShown: Int by lazy {
+        val shown = shownDocuments.map { it.metadataId }.toSet()
+        selectedDocuments.count { it.metadataId !in shown }
+    }
 
     /** Whether the archive is known to have no folders. */
     val hasNoFolders: Boolean get() = areFoldersComplete && !archiveLoadFailed && folders.isEmpty()
@@ -222,7 +248,7 @@ class ArchiveViewModel(
     private val documentRecognizer: DocumentRecognizer,
     private val learnedSenders: LearnedSenders,
     private val textSearch: TextSearch,
-    /** Keeps an unsaved scan, and the open document with the search behind it, when Android ends the app. */
+    /** Keeps an unsaved scan, and the open document or the selection with the search, when Android ends the app. */
     private val savedState: SavedStateHandle,
     private val currentTime: () -> LocalDateTime = LocalDateTime::now
 ) : ViewModel() {
@@ -231,6 +257,7 @@ class ArchiveViewModel(
         ArchiveUiState(
             isFindingArchive = true,
             openDocument = savedState.get<Bundle>(OPEN_DOCUMENT)?.let(OpenDocument::fromBundle),
+            selection = savedState.get<Bundle>(SELECTION)?.getLongArray(SELECTION)?.toSet(),
             searchFilter = savedState.get<Bundle>(SEARCH_FILTER)?.let(::searchFilterFrom) ?: DocumentSearchFilter()
         )
     )
@@ -272,9 +299,14 @@ class ArchiveViewModel(
             (unsavedScan() ?: returningScan ?: uiState.lostScan)?.toBundle() ?: Bundle()
         }
         savedState.setSavedStateProvider(OPEN_DOCUMENT) { uiState.openDocument?.toBundle() ?: Bundle() }
-        // Going back leads to the same list. Without an open document, the app starts with the whole archive.
+        // Sharing leads to another app, and the selection is to be there afterwards.
+        savedState.setSavedStateProvider(SELECTION) {
+            Bundle().apply { uiState.selection?.let { putLongArray(SELECTION, it.toLongArray()) } }
+        }
+        // Going back leads to the same list. Without an open document or a selection, the app starts with the
+        // whole archive.
         savedState.setSavedStateProvider(SEARCH_FILTER) {
-            uiState.openDocument?.let { uiState.searchFilter.toBundle() } ?: Bundle()
+            if (uiState.openDocument != null || uiState.selection != null) uiState.searchFilter.toBundle() else Bundle()
         }
         viewModelScope.launch {
             // Scanning works without them, so a failure is not worth a message.
@@ -638,21 +670,33 @@ class ArchiveViewModel(
     }
 
     fun beginMove(document: ArchiveDocument) {
-        uiState = uiState.copy(move = DocumentMove(document), message = null)
+        uiState = uiState.copy(move = DocumentMove(listOf(document), isSelection = false), message = null)
     }
 
-    /** Has the document moved to [folder]. While it is being moved, that is settled already. */
+    /** The same for the selected documents. */
+    fun beginMoveSelection() {
+        val documents = uiState.selectedDocuments.ifEmpty { return }
+        uiState = uiState.copy(move = DocumentMove(documents, isSelection = true), message = null)
+    }
+
+    /** Has the documents moved to [folder]. While it is being moved, that is settled already. */
     fun chooseMoveTarget(folder: ArchiveFolder) {
         val move = uiState.move?.takeUnless { uiState.isLoading } ?: return
         // An error, such as a taken name, was about the folder before.
         uiState = uiState.copy(move = move.copy(target = folder), message = null)
     }
 
-    fun moveDocument() {
+    /** Moves the document, or the selected ones, to the folder that was chosen. */
+    fun moveDocuments() {
         val rootUri = uiState.rootUri ?: return
         // The second of two quick taps finds it moving already.
-        val (document, target) = uiState.move?.takeUnless { uiState.isLoading } ?: return
-        if (target == null) return
+        val move = uiState.move?.takeUnless { uiState.isLoading } ?: return
+        val target = move.target ?: return
+        if (move.isSelection) {
+            changeSelected(rootUri, move.documentsToMove, moveTo(rootUri, target))
+            return
+        }
+        val document = move.documents.single()
         val folder = uiState.folderOf(document) ?: return
         val done = UiText(R.string.document_moved, target.name)
 
@@ -667,13 +711,11 @@ class ArchiveViewModel(
                         done
                     },
                     outcomeIn = { archive ->
-                        when (archive.documents.find { it.metadataId != null && it.metadataId == document.metadataId }?.folderName) {
-                            target.name -> Outcome(isDone = true, done)
-                            folder.name -> Outcome(
+                        archive.hasMoved(document, target)?.let { isMoved ->
+                            if (isMoved) Outcome(isDone = true, done) else Outcome(
                                 isDone = false,
                                 failureText(R.string.failed_move_document, ArchiveException(R.string.cause_document_not_moved))
                             )
-                            else -> null
                         }
                     }
                 ) { it.copy(move = null) }
@@ -790,16 +832,14 @@ class ArchiveViewModel(
                         UiText(R.string.document_deleted)
                     },
                     outcomeIn = { archive ->
-                        when {
-                            archive.documents.any { it.uri == document.uri } -> Outcome(
+                        archive.hasDeleted(document)?.let { isDeleted ->
+                            if (isDeleted) Outcome(isDone = true, UiText(R.string.document_deleted)) else Outcome(
                                 isDone = false,
                                 failureText(
                                     R.string.failed_delete_document,
                                     ArchiveException(R.string.cause_document_not_deleted)
                                 )
                             )
-                            archive.isComplete -> Outcome(isDone = true, UiText(R.string.document_deleted))
-                            else -> null
                         }
                     }
                 ) { it.copy(documentPendingDeletion = null) }
@@ -808,6 +848,163 @@ class ArchiveViewModel(
                 }
             }
         }
+    }
+
+    /** Selects [document], or deselects it. The first one begins the selection, which stays until [endSelection]. */
+    fun toggleSelected(document: ArchiveDocument) {
+        val id = document.metadataId ?: return
+        val selection = uiState.selection.orEmpty()
+        uiState = uiState.copy(selection = if (id in selection) selection - id else selection + id)
+    }
+
+    /** Adds what the search and the filters show right now. What they hide stays selected. */
+    fun selectAllShown() {
+        uiState = uiState.copy(
+            selection = uiState.selection.orEmpty() + uiState.shownDocuments.mapNotNull { it.metadataId }
+        )
+    }
+
+    fun endSelection() {
+        uiState = uiState.copy(selection = null)
+    }
+
+    fun requestDeleteSelection() {
+        val documents = uiState.selectedDocuments.ifEmpty { return }
+        uiState = uiState.copy(selectionPendingDeletion = documents, message = null)
+    }
+
+    fun cancelDeleteSelection() {
+        uiState = uiState.copy(selectionPendingDeletion = null)
+    }
+
+    /** Deletes the documents that the user was asked about, whatever has happened to the selection since. */
+    fun confirmDeleteSelection() {
+        val rootUri = uiState.rootUri ?: return
+        // The second of two quick taps finds them being deleted already.
+        val documents = uiState.selectionPendingDeletion?.takeUnless { uiState.isLoading } ?: return
+        changeSelected(rootUri, documents, deletionIn(rootUri))
+    }
+
+    fun forgetIncompleteChange() {
+        uiState = uiState.copy(incompleteChange = null)
+    }
+
+    /** What to do with each of several documents, and how to speak about it. */
+    private class SelectionChange(
+        @param:StringRes val whatFailed: Int,
+        @param:StringRes val titleIfIncomplete: Int,
+        @param:StringRes val causeIfNotDone: Int,
+        val make: suspend (ArchiveDocument, ArchiveFolder) -> Unit,
+        /** Whether an archive that was loaded afterwards shows it as done, or null if it does not tell. */
+        val isDoneIn: (LoadedArchive, ArchiveDocument) -> Boolean?,
+        val doneText: (count: Int) -> UiText
+    )
+
+    private fun moveTo(rootUri: Uri, target: ArchiveFolder) = SelectionChange(
+        whatFailed = R.string.failed_move_document,
+        titleIfIncomplete = R.string.not_moved_title,
+        causeIfNotDone = R.string.cause_document_not_moved,
+        make = { document, folder -> repository.moveDocument(rootUri, folder, document, target) },
+        isDoneIn = { archive, document -> archive.hasMoved(document, target) },
+        doneText = { count ->
+            if (count == 1) UiText(R.string.document_moved, target.name)
+            else UiText(R.string.documents_moved, count.toString(), target.name)
+        }
+    )
+
+    private fun deletionIn(rootUri: Uri) = SelectionChange(
+        whatFailed = R.string.failed_delete_document,
+        titleIfIncomplete = R.string.not_deleted_title,
+        causeIfNotDone = R.string.cause_document_not_deleted,
+        make = { document, folder -> repository.deleteDocument(rootUri, folder, document) },
+        isDoneIn = { archive, document -> archive.hasDeleted(document) },
+        doneText = { count ->
+            if (count == 1) UiText(R.string.document_deleted)
+            else UiText(R.string.documents_deleted, count.toString())
+        }
+    )
+
+    /**
+     * Makes the [change] to one of the [documents] after the other and loads the archive again. Those that
+     * failed stay selected, and so do those that were not tried because the archive could not be reached.
+     */
+    private fun changeSelected(rootUri: Uri, documents: List<ArchiveDocument>, change: SelectionChange) {
+        uiState = uiState.copy(isLoading = true)
+        viewModelScope.launch {
+            runOperation(change.whatFailed) {
+                val failures = LinkedHashMap<ArchiveDocument, Exception>()
+                var untried = emptyList<ArchiveDocument>()
+                for ((index, document) in documents.withIndex()) {
+                    try {
+                        val folder = uiState.folderOf(document) ?: throw ArchiveException(R.string.cause_document_gone)
+                        change.make(document, folder)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        val isReachable = isReachable(rootUri)
+                        // Nothing has happened to this one, and the reason lies in the archive.
+                        val isUntouched = error is ArchiveException && error !is DocumentChangedException
+                        if (isReachable || !isUntouched) failures[document] = error
+                        if (!isReachable) {
+                            untried = documents.drop(if (isUntouched) index else index + 1)
+                            break
+                        }
+                    }
+                }
+                val archive = finishAndReload(rootUri) {
+                    it.copy(move = null, selectionPendingDeletion = null, message = null)
+                }
+                // The user has chosen another archive meanwhile, which has no selection yet.
+                if (rootUri != uiState.rootUri) return@runOperation
+                if (archive != null) {
+                    failures.filterValues { it is ChangeUnconfirmedException }.keys.forEach { document ->
+                        when (change.isDoneIn(archive, document)) {
+                            true -> failures -= document
+                            false -> failures[document] = ArchiveException(change.causeIfNotDone)
+                            null -> Unit
+                        }
+                    }
+                }
+                showResult(change, documents.size, failures, untried, archive)
+            }
+        }
+    }
+
+    /** If all is done, the selection ends. The message of a failed reload stays, as it matters more. */
+    private fun showResult(
+        change: SelectionChange,
+        count: Int,
+        failures: Map<ArchiveDocument, Exception>,
+        untried: List<ArchiveDocument>,
+        archive: LoadedArchive?
+    ) {
+        val doneCount = count - failures.size - untried.size
+        if (failures.isEmpty() && untried.isEmpty()) {
+            uiState = uiState.copy(selection = null, message = uiState.message ?: change.doneText(doneCount))
+            return
+        }
+        val left = (failures.keys + untried).mapNotNull { it.metadataId }.toSet()
+        uiState = uiState.copy(
+            selection = archive?.withoutGone(left) ?: left,
+            incompleteChange = IncompleteChange(
+                title = change.titleIfIncomplete,
+                done = change.doneText(doneCount).takeIf { doneCount > 0 },
+                failures = failures.map { (document, error) -> failureText(document.name, error) },
+                untried = untried.size
+            )
+        )
+    }
+
+    /** Whether the archive can be read, and whether a move that was not confirmed is out of the way of the next. */
+    private suspend fun isReachable(rootUri: Uri): Boolean = try {
+        repository.settleMove(rootUri)
+        repository.listFolders(rootUri)
+        true
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        Log.w(TAG, "Stopped, because the archive cannot be read: ${error.javaClass.simpleName}")
+        false
     }
 
     fun showMessage(message: UiText) {
@@ -833,8 +1030,11 @@ class ArchiveViewModel(
         move = null,
         documentBeingEdited = null,
         documentPendingDeletion = null,
-        // Without a previous archive, the app has just started, and the document and the filters belong to this one.
+        selectionPendingDeletion = null,
+        incompleteChange = null,
+        // Without a previous archive, the app has just started, and all of these belong to this one.
         openDocument = openDocument.takeIf { rootUri == null },
+        selection = selection.takeIf { rootUri == null },
         readingProgress = null,
         hasLoadedArchive = false,
         areFoldersComplete = false,
@@ -874,6 +1074,7 @@ class ArchiveViewModel(
                 move = null,
                 documentBeingEdited = null,
                 documentPendingDeletion = null,
+                selectionPendingDeletion = null,
                 isLoading = false
             )
         } catch (error: CancellationException) {
@@ -957,7 +1158,26 @@ class ArchiveViewModel(
         val documents: List<ArchiveDocument>,
         /** Whether a document that is not among [documents] is really gone. */
         val isComplete: Boolean
-    )
+    ) {
+        /** Whether [document] is in [target] now, or null if that is not certain. */
+        fun hasMoved(document: ArchiveDocument, target: ArchiveFolder): Boolean? =
+            when (documents.find { it.metadataId != null && it.metadataId == document.metadataId }?.folderName) {
+                target.name -> true
+                document.folderName -> false
+                else -> null
+            }
+
+        /** Whether [document] is gone, or null if that is not certain. */
+        fun hasDeleted(document: ArchiveDocument): Boolean? = when {
+            documents.any { it.uri == document.uri } -> false
+            isComplete -> true
+            else -> null
+        }
+
+        /** The [ids] of documents without those that are certain to be gone. */
+        fun withoutGone(ids: Set<Long>): Set<Long> =
+            if (isComplete) ids intersect documents.mapNotNull { it.metadataId }.toSet() else ids
+    }
 
     /** What a reload has shown about a change that was not confirmed. */
     private class Outcome(val isDone: Boolean, val message: UiText)
@@ -992,6 +1212,7 @@ class ArchiveViewModel(
         lastScanFolder = lastScanFolder ?: archive.lastScanFolder,
         documents = archive.documents,
         openDocument = openDocument?.updatedFrom(archive.documents),
+        selection = selection?.let(archive::withoutGone),
         searchFilter = searchFilter.copy(
             folderName = searchFilter.folderName?.takeIf { name ->
                 !archive.folders.isComplete || archive.folders.entries.any { it.name == name }
@@ -1017,6 +1238,7 @@ class ArchiveViewModel(
         const val TAG = "ArchiveViewModel"
         const val OPEN_DOCUMENT = "open_document"
         const val SEARCH_FILTER = "search_filter"
+        const val SELECTION = "selection"
         const val UNSAVED_SCAN = "unsaved_scan"
         const val MAX_RETRIES = 4
         const val FIRST_RETRY_MILLIS = 1_000L

@@ -50,6 +50,10 @@ _Avoid_: Failed document, broken document, locked document
 The short piece of the **Document text** around a match, which the search shows with its page.
 _Avoid_: Snippet, excerpt, hit
 
+**Selection**:
+The documents the user has picked in the list to share, move or delete them together. A document stays in it when the search or a filter hides it.
+_Avoid_: Marked documents, multi-select, batch
+
 ### Backing up
 
 **Backup**:

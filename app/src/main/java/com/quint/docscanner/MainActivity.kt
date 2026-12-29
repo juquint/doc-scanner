@@ -4,8 +4,10 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
 import android.os.Bundle
+import android.os.RemoteException
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
@@ -13,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -44,6 +48,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CalendarLocale
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
@@ -92,6 +97,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -245,8 +251,9 @@ class MainActivity : ComponentActivity() {
         )
 
         val documentActions = DocumentActions(
+            onToggleSelected = archiveViewModel::toggleSelected,
             onOpen = archiveViewModel::openDocument,
-            onShare = ::shareDocument,
+            onShare = { shareDocuments(listOf(it)) },
             onOpenElsewhere = ::openElsewhere,
             onBeginRename = archiveViewModel::beginRename,
             onBeginMove = archiveViewModel::beginMove,
@@ -256,8 +263,19 @@ class MainActivity : ComponentActivity() {
 
         val moveActions = MoveActions(
             onChooseFolder = archiveViewModel::chooseMoveTarget,
-            onMove = archiveViewModel::moveDocument,
+            onMove = archiveViewModel::moveDocuments,
             onCancel = archiveViewModel::cancelMove
+        )
+
+        val selectionActions = SelectionActions(
+            onSelectAll = archiveViewModel::selectAllShown,
+            onEnd = archiveViewModel::endSelection,
+            onShare = { shareDocuments(archiveViewModel.uiState.selectedDocuments) },
+            onBeginMove = archiveViewModel::beginMoveSelection,
+            onRequestDelete = archiveViewModel::requestDeleteSelection,
+            onConfirmDelete = archiveViewModel::confirmDeleteSelection,
+            onCancelDelete = archiveViewModel::cancelDeleteSelection,
+            onIncompleteChangeSeen = archiveViewModel::forgetIncompleteChange
         )
 
         setContent {
@@ -279,6 +297,7 @@ class MainActivity : ComponentActivity() {
                     onUpdateFolderColor = archiveViewModel::updateFolderColor,
                     onScan = ::startScan,
                     documentActions = documentActions,
+                    selectionActions = selectionActions,
                     pdfContent = pdfContent,
                     onRetryOpening = viewerViewModel::retry,
                     onCloseDocument = archiveViewModel::closeDocument,
@@ -376,15 +395,21 @@ class MainActivity : ComponentActivity() {
             }
     }
 
-    private fun shareDocument(document: ArchiveDocument) {
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/pdf"
-            putExtra(Intent.EXTRA_STREAM, document.uri)
-            // Android takes the document that the other app may read from here.
-            clipData = ClipData.newRawUri(null, document.uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    private fun shareDocuments(documents: List<ArchiveDocument>) {
+        val uris = documents.map { it.uri }.ifEmpty { return }
+        // More apps take a single document than several.
+        val intent = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris.single())
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
         }
-        handOver(Intent.createChooser(intent, null))
+        intent.type = "application/pdf"
+        // Android takes the documents that the other app may read from here.
+        intent.clipData = ClipData.newRawUri(null, uris.first()).apply {
+            uris.drop(1).forEach { addItem(ClipData.Item(it)) }
+        }
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        handOver(Intent.createChooser(intent, null), isSeveral = uris.size > 1)
     }
 
     private fun openElsewhere(document: ArchiveDocument) {
@@ -395,8 +420,8 @@ class MainActivity : ComponentActivity() {
         handOver(intent)
     }
 
-    /** Starts another app with an [intent] that lets it read a document. */
-    private fun handOver(intent: Intent) {
+    /** Starts another app with an [intent] that lets it read a document, or several. */
+    private fun handOver(intent: Intent, isSeveral: Boolean = false) {
         try {
             startActivity(intent)
         } catch (_: ActivityNotFoundException) {
@@ -404,7 +429,13 @@ class MainActivity : ComponentActivity() {
         } catch (error: SecurityException) {
             // The app itself has lost access to the archive.
             Log.w("MainActivity", "Could not hand over a document: ${error.javaClass.simpleName}")
-            archiveViewModel.showMessage(UiText(R.string.document_not_handed_over))
+            archiveViewModel.showMessage(
+                UiText(if (isSeveral) R.string.documents_not_handed_over else R.string.document_not_handed_over)
+            )
+        } catch (error: RuntimeException) {
+            // Android limits how much one app can hand to another. Many hundreds of addresses are too much.
+            if (error.cause !is RemoteException) throw error
+            archiveViewModel.showMessage(UiText(R.string.too_many_to_share))
         }
     }
 }
@@ -422,6 +453,7 @@ fun ArchiveScreen(
     onUpdateFolderColor: (ArchiveFolder, FolderColor) -> Unit,
     onScan: () -> Unit,
     documentActions: DocumentActions,
+    selectionActions: SelectionActions,
     /** What there is to show of the document in the viewer. */
     pdfContent: PdfContent,
     onRetryOpening: (OpenDocument) -> Unit,
@@ -464,15 +496,20 @@ fun ArchiveScreen(
     // Opened through the notice. The settings open the page themselves, because it leads back to them.
     var whatsNewOpen by rememberSaveable { mutableStateOf(false) }
     val busy = state.isLoading || isScannerOpening
-    val showsScanButton =
-        destination == ArchiveDestination.DOCUMENTS && state.scanFolder != null && !state.isScanWaiting
+    // On the page for reconnecting and on that with the folders, the selection waits until its list is back.
+    val isSelecting =
+        state.selection != null && destination == ArchiveDestination.DOCUMENTS && !state.archiveLoadFailed
+    val showsScanButton = destination == ArchiveDestination.DOCUMENTS && !isSelecting &&
+        state.scanFolder != null && !state.isScanWaiting
     val snackbarHostState = remember { SnackbarHostState() }
     val screenStates = rememberSaveableStateHolder()
     val resources = LocalResources.current
 
-    LaunchedEffect(state.message) {
+    LaunchedEffect(state.message, state.incompleteChange == null) {
         state.message
             ?.takeUnless { state.scanToName != null || state.documentBeingRenamed != null || state.move != null }
+            // It would pass unseen behind that dialog.
+            ?.takeIf { state.incompleteChange == null }
             ?.let {
                 snackbarHostState.showSnackbar(it.resolve(resources))
                 onMessageShown()
@@ -529,12 +566,13 @@ fun ArchiveScreen(
             notice = { UnsavedScanNotice(state, onDismissLostScan) }
         )
     } else {
+        BackHandler(enabled = isSelecting, onBack = selectionActions.onEnd)
         // Keeps the place in the list while another screen is in front of it.
         screenStates.SaveableStateProvider("archive") {
             Scaffold(
                 modifier = modifier,
                 topBar = {
-                    TopAppBar(
+                    if (isSelecting) SelectionBar(state, selectionActions) else TopAppBar(
                         title = {
                             Column {
                                 Text(stringResource(R.string.my_documents), fontWeight = FontWeight.SemiBold)
@@ -679,6 +717,8 @@ fun ArchiveScreen(
         onConfirm = onConfirmDelete,
         onCancel = onCancelDelete
     )
+    state.selectionPendingDeletion?.let { DeleteSelectionDialog(it, busy, selectionActions) }
+    state.incompleteChange?.let { IncompleteChangeDialog(it, selectionActions.onIncompleteChangeSeen) }
     // Last, so that it is in front of a dialog that opens it. With the key, it opens again in front of the
     // dialog for a scan that returns while it is open.
     key(state.scanToName) {
@@ -707,7 +747,7 @@ private fun DocumentsContent(
 ) {
     val language = textLanguage()
     val kinds = rememberKinds(state, language)
-    val visibleDocuments = remember(state.documents, filter) { filterAndSortDocuments(state.documents, filter) }
+    val visibleDocuments = remember(state.documents, filter) { state.documentsFoundInFields }
     // From the same documents and filter, so that no document is in both.
     val foundInText = state.documentsFoundInText
     val folderColors = remember(state.folders) { state.folders.associate { it.name to it.color } }
@@ -793,6 +833,7 @@ private fun DocumentsContent(
                     // Every document comes from a listed folder.
                     folderColors[document.folderName] ?: FolderColor.BLUE,
                     passage,
+                    isSelected = state.selection?.contains(document.metadataId),
                     documentActions
                 )
             }
@@ -1042,14 +1083,25 @@ private fun DocumentCard(
     folderColor: FolderColor,
     /** Where the search found the document, if only its text shows why. */
     passage: Passage?,
+    /** Null if the user is not selecting documents. */
+    isSelected: Boolean?,
     actions: DocumentActions
 ) {
     val dates = dateFormats()
+    val select = { actions.onToggleSelected(document) }
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { actions.onOpen(document, passage?.page ?: 1) },
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+            .combinedClickable(
+                onLongClick = select,
+                onClick = { if (isSelected == null) actions.onOpen(document, passage?.page ?: 1) else select() }
+            )
+            .semantics { if (isSelected != null) selected = isSelected },
+        colors = CardDefaults.cardColors(
+            containerColor = with(MaterialTheme.colorScheme) {
+                if (isSelected == true) secondaryContainer else surfaceContainerLow
+            }
+        )
     ) {
         Row(
             modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 6.dp),
@@ -1087,7 +1139,9 @@ private fun DocumentCard(
                 )
                 if (passage != null) PassageText(passage)
             }
-            DocumentMenu(document, actions)
+            if (isSelected == null) DocumentMenu(document, actions)
+            // As large as the button of the menu, so that the text does not wrap anew.
+            else Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Checkbox(isSelected, null) }
         }
     }
 }

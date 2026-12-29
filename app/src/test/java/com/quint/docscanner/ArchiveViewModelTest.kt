@@ -751,13 +751,67 @@ class ArchiveViewModelTest {
         viewModel.beginMove(viewModel.uiState.documents.single())
         viewModel.chooseMoveTarget(ArchiveFolder("Taxes"))
 
-        viewModel.moveDocument()
-        viewModel.moveDocument()
+        viewModel.moveDocuments()
+        viewModel.moveDocuments()
         advanceUntilIdle()
 
         // The second move would add it once more.
         assertEquals("Taxes", viewModel.uiState.documents.single().folderName)
         assertEquals("Document moved to 'Taxes'", viewModel.shownMessage())
+    }
+
+    @Test
+    fun `the second of two quick taps does not delete the selected documents again`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithSelection()
+            viewModel.requestDeleteSelection()
+
+            viewModel.confirmDeleteSelection()
+            viewModel.confirmDeleteSelection()
+            advanceUntilIdle()
+
+            assertEquals(2, repository.deletions)
+            assertEquals("2 documents deleted", viewModel.shownMessage())
+            assertNull(viewModel.uiState.selection)
+            assertNull(viewModel.uiState.selectionPendingDeletion)
+        }
+
+    @Test
+    fun `selected documents that were deleted are not reported as failed when the reload fails`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithSelection()
+            viewModel.requestDeleteSelection()
+            repository.archiveUnreadable = true
+
+            viewModel.confirmDeleteSelection()
+            advanceUntilIdle()
+
+            assertEquals("Could not open archive: The archive could not be read", viewModel.shownMessage())
+            assertNull(viewModel.uiState.incompleteChange)
+            assertNull(viewModel.uiState.selection)
+        }
+
+    @Test
+    fun `the selection does not outlive its archive`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithSelection()
+
+        repository.root.value = mock(Uri::class.java)
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.selection)
+    }
+
+    /** Two documents, both selected. */
+    private fun TestScope.viewModelWithSelection(): ArchiveViewModel {
+        repository.folders = listOf(insurance)
+        repository.documents[insurance.name] = List(2) {
+            ArchiveDocument("Bill $it.pdf", Uri.parse("content://archive/$it"), 1L, insurance.name, metadataId = it + 1L)
+        }
+        repository.root.value = rootUri
+        return viewModel().also {
+            advanceUntilIdle()
+            it.selectAllShown()
+        }
     }
 
     @Test
@@ -903,7 +957,7 @@ class ArchiveViewModelTest {
             "create folder" to { createFolder("Phone") },
             "change colour" to { updateFolderColor(insurance, FolderColor.RED) },
             "rename" to { beginRename(it); renameDocument("New") },
-            "move" to { beginMove(it); chooseMoveTarget(ArchiveFolder("Taxes")); moveDocument() },
+            "move" to { beginMove(it); chooseMoveTarget(ArchiveFolder("Taxes")); moveDocuments() },
             "edit details" to { beginEditDetails(it); updateDocumentDetails(DocumentDetails(kind = "Rechnung")) },
             "delete" to { requestDelete(it); confirmDelete() }
         )
@@ -2091,6 +2145,7 @@ class ArchiveViewModelTest {
         var fateOfScan = ScanFate.UNSAVED
         var lastRenamedDocument: ArchiveDocument? = null
         var lastDeletedDocument: ArchiveDocument? = null
+        var deletions = 0
 
         override suspend fun selectArchiveRoot(uri: Uri) {
             root.value = uri
@@ -2201,6 +2256,7 @@ class ArchiveViewModelTest {
             folder: ArchiveFolder,
             document: ArchiveDocument
         ) {
+            deletions++
             deleteFailure?.let { throw it }
             lastDeletedDocument = document
             documents[folder.name] = documents[folder.name].orEmpty()

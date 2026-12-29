@@ -169,6 +169,11 @@
     <!-- Documents -->
     <string name="file_date_line">Datei: %1$s</string>
     <string name="document_options">Weitere Optionen für %1$s</string>
+    <string name="select">Auswählen</string>
+    <string name="select_all">Alle auswählen</string>
+    <string name="end_selection">Auswahl beenden</string>
+    <string name="selected_count">%1$s ausgewählt</string>
+    <string name="selected_not_listed">%1$s davon nicht in der Liste</string>
     <string name="share">Teilen</string>
     <string name="open_elsewhere">In anderer App öffnen</string>
     <string name="pdf_loading">Dokument wird geladen …</string>
@@ -179,13 +184,22 @@
     <string name="pdf_gone_text">Es wurde gelöscht, verschoben oder umbenannt. Die Dokumentenliste ist auf dem neuesten Stand.</string>
     <string name="back_to_documents">Zurück zu den Dokumenten</string>
     <string name="document_not_handed_over">Das Dokument konnte nicht weitergegeben werden. Die App hat keinen Zugriff auf das Archiv</string>
+    <string name="documents_not_handed_over">Die Dokumente konnten nicht weitergegeben werden. Die App hat keinen Zugriff auf das Archiv</string>
+    <string name="too_many_to_share">So viele Dokumente kann Android nicht auf einmal weitergeben. Wähle weniger aus</string>
     <string name="pdf_unreadable">Dieses PDF lässt sich hier nicht anzeigen</string>
     <string name="pdf_unreadable_text">Vielleicht hat es ein Passwort oder ist beschädigt. Eine andere App kann es möglicherweise öffnen.</string>
     <string name="edit_details">Details bearbeiten</string>
     <string name="move_title">Dokument verschieben</string>
     <string name="move_text">„%1$s“ liegt im Ordner „%2$s“. Wohin soll das Dokument?</string>
+    <string name="move_title_several">Dokumente verschieben</string>
+    <string name="move_text_several">Wohin sollen die %1$s Dokumente?</string>
+    <string name="not_moved_title">Nicht verschobene Dokumente</string>
     <string name="delete_title">Dokument löschen?</string>
     <string name="delete_text">„%1$s“ endgültig löschen? Das lässt sich nicht rückgängig machen.</string>
+    <string name="delete_title_several">%1$s Dokumente löschen?</string>
+    <string name="delete_text_several">Sie werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.</string>
+    <string name="not_deleted_title">Nicht gelöschte Dokumente</string>
+    <string name="change_stopped">Das Archiv ist nicht mehr erreichbar, deshalb hat die App angehalten. Unverändert gebliebene Dokumente: %1$s</string>
     <string name="name_scan_title">Gescanntes Dokument benennen</string>
     <string name="discard_scan_title">Scan verwerfen?</string>
     <string name="discard_scan_text">Die gescannten Seiten sind noch nicht gespeichert. Verwirfst du sie, musst du das Dokument noch einmal scannen.</string>
@@ -237,7 +251,9 @@
     <string name="document_saved_before">Dieser Scan war schon als %1$s im Ordner „%2$s“ gespeichert</string>
     <string name="document_renamed">Dokument umbenannt in %1$s</string>
     <string name="document_moved">Dokument nach „%1$s“ verschoben</string>
+    <string name="documents_moved">%1$s Dokumente nach „%2$s“ verschoben</string>
     <string name="document_deleted">Dokument gelöscht</string>
+    <string name="documents_deleted">%1$s Dokumente gelöscht</string>
     <string name="details_updated">Dokumentdetails geändert</string>
     <string name="backup_location_set">Backup-Ort eingerichtet. Das Backup läuft im Hintergrund</string>
     <string name="backup_restore_started">Wiederherstellung gestartet. Sie läuft im Hintergrund</string>
