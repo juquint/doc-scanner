@@ -175,6 +175,11 @@
     <!-- Documents -->
     <string name="file_date_line">File: %1$s</string>
     <string name="document_options">More options for %1$s</string>
+    <string name="select">Select</string>
+    <string name="select_all">Select all</string>
+    <string name="end_selection">End selection</string>
+    <string name="selected_count">%1$s selected</string>
+    <string name="selected_not_listed">%1$s of them not in the list</string>
     <string name="share">Share</string>
     <string name="open_elsewhere">Open in another app</string>
     <string name="pdf_loading">Loading the document…</string>
@@ -185,13 +190,22 @@
     <string name="pdf_gone_text">It was deleted, moved or renamed. The list of documents is up to date.</string>
     <string name="back_to_documents">Back to the documents</string>
     <string name="document_not_handed_over">Could not hand over the document. The app has no access to the archive</string>
+    <string name="documents_not_handed_over">Could not hand over the documents. The app has no access to the archive</string>
+    <string name="too_many_to_share">Android cannot hand over that many documents at once. Select fewer</string>
     <string name="pdf_unreadable">This PDF cannot be shown here</string>
     <string name="pdf_unreadable_text">It may have a password or be damaged. Another app may be able to open it.</string>
     <string name="edit_details">Edit details</string>
     <string name="move_title">Move document</string>
     <string name="move_text">\'%1$s\' is in the folder \'%2$s\'. Where should the document go?</string>
+    <string name="move_title_several">Move documents</string>
+    <string name="move_text_several">Where should the %1$s documents go?</string>
+    <string name="not_moved_title">Documents not moved</string>
     <string name="delete_title">Delete document?</string>
     <string name="delete_text">Delete \'%1$s\' permanently? This cannot be undone.</string>
+    <string name="delete_title_several">Delete %1$s documents?</string>
+    <string name="delete_text_several">They are deleted permanently. This cannot be undone.</string>
+    <string name="not_deleted_title">Documents not deleted</string>
+    <string name="change_stopped">The archive can no longer be reached, so the app has stopped. Documents left unchanged: %1$s</string>
     <string name="name_scan_title">Name scanned document</string>
     <string name="discard_scan_title">Discard scan?</string>
     <string name="discard_scan_text">The scanned pages are not saved yet. If you discard them, you have to scan the document again.</string>
@@ -244,7 +258,9 @@
     <string name="document_saved_before">This scan was already saved as %1$s in folder \'%2$s\'</string>
     <string name="document_renamed">Document renamed to %1$s</string>
     <string name="document_moved">Document moved to \'%1$s\'</string>
+    <string name="documents_moved">%1$s documents moved to \'%2$s\'</string>
     <string name="document_deleted">Document deleted</string>
+    <string name="documents_deleted">%1$s documents deleted</string>
     <string name="details_updated">Document details updated</string>
     <string name="backup_location_set">Backup location set. The backup runs in the background</string>
     <string name="backup_restore_started">Restoring started. It runs in the background</string>

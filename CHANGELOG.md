@@ -10,6 +10,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 - Findet die Suche ein Dokument über seinen Text, öffnet es sich auf der Seite des Treffers
 - Dokumente kannst du jetzt in einen anderen Ordner verschieben, aus der Liste und aus dem geöffneten Dokument. Datum, Art und Absender bleiben dabei erhalten
 - Dokumente kannst du jetzt teilen, aus der Liste und aus dem geöffneten Dokument
+- Mehrere Dokumente kannst du jetzt auf einmal teilen, verschieben oder löschen: Halte eines in der Liste gedrückt oder wähle „Auswählen“ in seinem Menü und tippe dann die anderen an. Das gestrichelte Quadrat oben wählt alles aus, was Suche und Filter gerade zeigen
 - Dein Backup kannst du jetzt am PC durchsuchen: Die App legt am Backup-Ort die Seite DocScanner.html neben deine PDFs. Öffne sie zum Beispiel über das Netzlaufwerk im Browser. Du findest Dokumente wie in der App über Suche, Ordner, Art, Absender und Datum und öffnest sie mit einem Klick, nur im Text der Dokumente sucht sie nicht. Die Seite zeigt nur an und ändert nichts, und sie braucht kein Internet. Hast du schon ein Backup, entsteht sie nach dem Update, sobald du die App öffnest
 
 ### Geändert

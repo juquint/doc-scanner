@@ -71,7 +71,7 @@ fun ViewerScreen(
                     IconButton(onClick = { actions.onShare(document) }) {
                         Icon(Icons.Default.Share, stringResource(R.string.share))
                     }
-                    DocumentMenu(document, actions, offersShare = false, canChange = canChange)
+                    DocumentMenu(document, actions, isInList = false, canChange = canChange)
                 }
             )
         },

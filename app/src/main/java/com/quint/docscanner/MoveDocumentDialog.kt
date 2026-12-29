@@ -16,8 +16,20 @@ import androidx.compose.ui.unit.dp
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveFolder
 
-/** A document that the user wants to move, and the folder they have chosen for it, or null if none yet. */
-data class DocumentMove(val document: ArchiveDocument, val target: ArchiveFolder? = null)
+/** The documents that the user wants to move, and the folder they have chosen for them, or null if none yet. */
+data class DocumentMove(
+    val documents: List<ArchiveDocument>,
+    /** Whether they are the selected ones. Otherwise it is a single document. */
+    val isSelection: Boolean,
+    val target: ArchiveFolder? = null
+) {
+    init {
+        require(isSelection || documents.size == 1) { "Without a selection, a single document is moved" }
+    }
+
+    /** Those that are not in [target] yet. */
+    val documentsToMove: List<ArchiveDocument> get() = documents.filterNot { it.folderName == target?.name }
+}
 
 class MoveActions(
     val onChooseFolder: (ArchiveFolder) -> Unit,
@@ -27,10 +39,12 @@ class MoveActions(
 
 @Composable
 fun MoveDocumentDialog(state: ArchiveUiState, busy: Boolean, actions: MoveActions, onNewFolder: () -> Unit) {
-    val (document, target) = state.move ?: return
+    val move = state.move ?: return
+    val single = move.documents.singleOrNull()
+    val target = move.target
     AlertDialog(
         onDismissRequest = { if (!busy) actions.onCancel() },
-        title = { Text(stringResource(R.string.move_title)) },
+        title = { Text(stringResource(if (single != null) R.string.move_title else R.string.move_title_several)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // On a small screen, not everything fits. An error stays in view below.
@@ -38,10 +52,16 @@ fun MoveDocumentDialog(state: ArchiveUiState, busy: Boolean, actions: MoveAction
                     modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(stringResource(R.string.move_text, document.name, document.folderName.orEmpty()))
+                    Text(
+                        if (single != null) stringResource(R.string.move_text, single.name, single.folderName.orEmpty())
+                        else stringResource(R.string.move_text_several, move.documents.size.toString())
+                    )
                     FolderField(
                         folder = target,
-                        folders = state.folders.filterNot { it.name == document.folderName },
+                        // Without the one that all of them are in already.
+                        folders = state.folders.filterNot { folder ->
+                            move.documents.all { it.folderName == folder.name }
+                        },
                         onChoose = actions.onChooseFolder,
                         onNewFolder = onNewFolder,
                         enabled = !busy
