@@ -63,6 +63,7 @@ class BackupWalkthroughTest {
 
         app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
         app.waitForText("5 documents waiting")
+        waitUntilRunIsPlanned()
         app.waitForText("Last successful backup: none yet")
         assertEquals(NetworkType.UNMETERED, waitingRun().constraints.requiredNetworkType)
         app.waitForText(app.text(R.string.backup_waits_for_wifi))
@@ -103,6 +104,7 @@ class BackupWalkthroughTest {
         openSettings()
         app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
         app.waitForText("5 documents waiting")
+        waitUntilRunIsPlanned()
         app.backupLocation.storage.isUnreachable = true
         connect()
         app.waitForText(app.text(R.string.backup_problem_not_reachable))
@@ -133,6 +135,7 @@ class BackupWalkthroughTest {
         openSettings()
         app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
         app.waitForText("5 documents waiting")
+        waitUntilRunIsPlanned()
         connect()
         app.waitForText("No documents waiting")
         waitUntil { runs().all { it.state.isFinished } }
@@ -165,6 +168,7 @@ class BackupWalkthroughTest {
         openSettings()
         app.pickDirectory(R.string.backup_choose, location.uri)
         app.waitForText("7 Dokumente warten")
+        waitUntilRunIsPlanned()
         connect()
         waitUntil { location.file("Insurance/Invoice.pdf").exists() && runs().all { it.state.isFinished } }
         app.compose.onNodeWithContentDescription(app.text(R.string.back)).performClick()
@@ -181,6 +185,7 @@ class BackupWalkthroughTest {
         }
         app.archive.file("Medical/Letter.pdf").writeText("%PDF letter")
         app.reloadArchive()
+        waitUntilRunIsPlanned()
         connect()
         // The open copy does not keep the new document waiting.
         waitUntil { location.file("Medical/Letter.pdf").exists() && runs().none { it.state == WorkInfo.State.RUNNING } }
@@ -209,6 +214,7 @@ class BackupWalkthroughTest {
         openSettings()
         app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
         app.waitForText("5 documents waiting")
+        waitUntilRunIsPlanned()
         app.backupLocation.storage.isUnreachable = true
         connect()
         app.waitForText(app.text(R.string.backup_problem_not_reachable))
@@ -232,6 +238,7 @@ class BackupWalkthroughTest {
         openSettings()
         app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
         app.waitForText("5 documents waiting")
+        waitUntilRunIsPlanned()
         val gate = CountDownLatch(1)
         // The data file, the page and two PDFs.
         val isUploading = CountDownLatch(4)
@@ -259,6 +266,7 @@ class BackupWalkthroughTest {
         openSettings()
         app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
         app.waitForText("5 documents waiting")
+        waitUntilRunIsPlanned()
         app.backupLocation.storage.isUnreachable = true
         connect()
         waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 1 } }
@@ -284,6 +292,7 @@ class BackupWalkthroughTest {
         openSettings()
         app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
         app.waitForText("5 documents waiting")
+        waitUntilRunIsPlanned()
         holdUpRun()
         val scheduler = WorkManagerBackupScheduler(RuntimeEnvironment.getApplication())
         // A run that is going on is left alone.
@@ -335,6 +344,7 @@ class BackupWalkthroughTest {
         openSettings()
         app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
         app.waitForText("5 documents waiting")
+        waitUntilRunIsPlanned()
         holdUpRun()
 
         val scheduler = WorkManagerBackupScheduler(RuntimeEnvironment.getApplication())
@@ -524,6 +534,7 @@ class BackupWalkthroughTest {
         openSettings()
         app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
         app.waitForText("5 documents waiting")
+        waitUntilRunIsPlanned()
 
         val mobileData = app.compose.onNode(hasText(app.text(R.string.backup_mobile_data)))
         mobileData.performScrollTo().assertIsOff().performClick()
@@ -536,6 +547,16 @@ class BackupWalkthroughTest {
         app.compose.onNode(hasText(app.text(R.string.backup_remove)) and hasAnyAncestor(isDialog())).performClick()
         app.waitForText(app.text(R.string.backup_choose))
         assertTrue(runs().all { it.state.isFinished })
+    }
+
+    /**
+     * Until the app has planned the run for the documents that wait. It does so after the screen has
+     * counted them, and notes since when they wait only after that. A run that starts earlier can get
+     * another one queued behind it, which nothing here would start, or be replaced once it has failed.
+     */
+    private fun waitUntilRunIsPlanned() {
+        val dao = ArchiveDatabase.getInstance(RuntimeEnvironment.getApplication()).backupDao()
+        waitUntil { runBlocking { dao.allLocations().single().waitingSince != null } }
     }
 
     private fun openSettings() {
