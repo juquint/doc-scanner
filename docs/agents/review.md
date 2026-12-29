@@ -11,10 +11,10 @@
 5. **Let go of the PR** once it is ready: `CI passed` is green on the newest commit, the review is settled if the PR needs one, and no question to the user is open. Every later message to an idle session stores its whole context again, so finish here:
    1. Do what would otherwise wait for the merge, such as the issue's status and what is still to be checked.
    2. Post a comment on the PR that begins with `Ready at <full commit hash>`. The dispatcher looks for it.
-   3. Unsubscribe from the PR and delete your own scheduled check-ins for it.
-   4. Ask the user to merge on GitHub. Tell them to write to this session only if there is a new review or comment to act on, or if work for an agent is left after the merge.
+   3. Unsubscribe from the PR and delete your own scheduled check-ins for it. The exception is a PR whose merge leaves work for an agent on its issue: stay subscribed, and go on with that work after the merge.
+   4. Ask the user to merge on GitHub. If you have unsubscribed, tell them that you no longer see the PR and that they need to write here if a new review or comment on it needs an answer.
 
-   If you push to the PR again, go back to "Stay on it". If you only settle something new there, repeat this step.
+   If you push to the PR again, go back to "Stay on it". If you only settle something new there, repeat this step, and read the newest comments and reviews once more before you post the comment.
 
 ## Marks
 

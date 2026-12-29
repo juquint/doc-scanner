@@ -10,9 +10,8 @@ A **dispatched session** carries the tag `dispatch`, and `issue-<n>` for its iss
 2. **Finished**: its issue is closed; or the issue has the label `ready-for-human` and the session's PR is no longer open.
 3. **Working**: its bucket is `working` and it is not `disconnected`.
 4. **Interrupted**: its bucket is `failed`, it is `disconnected`, or its last turn ended in an error (below). This comes before the next state because the summary can be older than the error.
-5. **Interrupted**: it has let go of its newest PR (a comment there begins with `Ready at`, step 5 in `docs/agents/review.md`), and since the session's `updated_at` that PR has got a comment, a review or a commit, or was merged or closed. No event told the session.
-6. **Waiting for the user**: its summary has a `needs_action`, or the newest comment on its open PR begins with `Ready at <commit>` and names the newest commit.
-7. **Working**, if it was updated less than two hours ago: it is waiting for CI or the review. Otherwise **interrupted**.
+5. **Waiting for the user**: its summary has a `needs_action`, or the newest comment on its open PR begins with `Ready at <commit>` and names the newest commit.
+6. **Working**, if it was updated less than two hours ago: it is waiting for CI or the review. Otherwise **interrupted**.
 
 For how the **last turn ended**, call `list_events` with kinds `["result"]` and `limit` 30, and go back a page if none comes. Take the newest result whose `num_turns` is above 0: an event that arrives during a usage limit leaves an empty one behind. `is_error` marks an error, and `api_error` `usage_limit_reached` a usage limit.
 

@@ -37,6 +37,4 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 7. Once all tickets are complete, run the acceptance check where `CLAUDE.md` asks for one. Then rewrite the draft PR's body (keeping the closing references) and mark it ready for review. That starts the review, which takes the place of one in this session.
 
-8. Follow `docs/agents/review.md` to its last step. Make all fixes in a single fresh **implementer subagent**, started like one for a risky ticket.
-
-9. Clean up all **implementer subagent** worktrees.
+8. Follow `docs/agents/review.md` to its last step. Make all fixes in a single fresh **implementer subagent**, started like one for a risky ticket. Clean up all **implementer subagent** worktrees before you let go of the PR.
