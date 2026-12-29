@@ -70,6 +70,8 @@ class BackupWalkthroughTest {
 
         connect()
         app.waitForText("No documents waiting")
+        // The run writes the page after that, at first as an unfinished file.
+        waitUntil { runs().all { it.state.isFinished } }
         assertEquals(5, app.backupLocation.files().size)
         app.compose.waitForIdle()
         app.screenshot("backup-done")
@@ -120,6 +122,8 @@ class BackupWalkthroughTest {
         app.backupLocation.storage.isUnreachable = false
         connect()
         app.waitForText("No documents waiting")
+        // The run writes the page after that, at first as an unfinished file.
+        waitUntil { runs().all { it.state.isFinished } }
         assertEquals(5, app.backupLocation.files().size)
     }
 
