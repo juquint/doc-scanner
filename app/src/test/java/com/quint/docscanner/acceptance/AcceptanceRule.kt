@@ -82,6 +82,10 @@ class AcceptanceRule : TestRule {
     lateinit var backupLocation: SampleBackupLocation
         private set
 
+    /** A second folder of that kind, on another network drive. */
+    fun otherBackupLocation(name: String) =
+        SampleBackupLocation(temporaryFolder.root, name, "com.quint.docscanner.otherbackup")
+
     private var scans = 0
 
     /** The file that the scanner returned last. It gives every scan a file of its own. */

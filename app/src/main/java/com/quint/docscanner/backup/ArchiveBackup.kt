@@ -205,16 +205,17 @@ class ArchiveBackup(
 
     private suspend fun chooseLocation(uri: Uri, offered: OtherBackup?) = withContext(Dispatchers.IO) {
         val archive = archiveRootUri.first() ?: throw ArchiveException(R.string.cause_no_archive)
-        if (resolver.overlap(archive, uri)) throw ArchiveException(R.string.cause_backup_overlaps_archive)
         val hadAccess = resolver.hasLastingAccess(uri)
-        resolver.takePersistableUriPermission(uri, ACCESS)
         try {
             if (offered != null && offered.archive != archive) {
                 throw ArchiveException(R.string.cause_backup_archive_changed)
             }
+            if (resolver.overlap(archive, uri)) throw ArchiveException(R.string.cause_backup_overlaps_archive)
+            resolver.takePersistableUriPermission(uri, ACCESS)
             adopt(archive, uri, restores = offered != null)
         } catch (error: Exception) {
-            if (!hadAccess) release(uri) else if (offered != null) releaseUnlessUsed(uri)
+            // Also when the user has closed the app. A location that is stored by then keeps its access.
+            withContext(NonCancellable) { if (!hadAccess || offered != null) releaseUnlessUsed(uri) }
             throw when (error) {
                 is CancellationException, is ArchiveException -> error
                 is BackupException -> ArchiveException(UiText(error.problem.text), error)
@@ -231,48 +232,88 @@ class ArchiveBackup(
         val data = storage.readData()
         val stored = backupDao.ownLocation(archive.toString(), identity)
         val isCurrent = stored?.locationUri == uri.toString()
-        val otherId = data?.backupId?.takeUnless { it == backupId || isCurrent && it == stored.restoresFrom }
         // A backup that is to be restored but gone is no empty folder. It may come back.
         if (data == null && (restores || isCurrent && stored.restoresFrom != null)) {
             throw BackupException(BackupProblem.DATA_NOT_READABLE)
         }
-        if (otherId != null && !restores) return OtherBackup(uri, data.documents.size, archive)
+        val isOther = data?.otherIdFor(uri, backupId, stored) != null
+        if (isOther && !restores) return OtherBackup(uri, data.documents.size, archive)
         // The same folder can have several addresses, so comparing them is not enough.
         if (!isCurrent && storage.withProbe { resolver.holds(archive, it) }) {
             throw ArchiveException(R.string.cause_backup_overlaps_archive)
         }
         if (data == null) claim(storage, backupId)
         val name = storage.rootName()
+        if (!isOther) {
+            store(archive, uri, name, backupId, data, otherId = null)
+            startRun(archive)
+            return null
+        }
+        // The user has accepted, so closing the app does not end this. The run before is stopped already.
+        withContext(NonCancellable) {
+            // One that is still going on would mix its copies with those of the new restore.
+            scheduler.cancel()
+            try {
+                BackupRunner.betweenRuns {
+                    // That run may just have made the backup this phone's own.
+                    storage.forgetListings()
+                    val latest = storage.readData() ?: throw BackupException(BackupProblem.DATA_NOT_READABLE)
+                    val otherId = latest.otherIdFor(uri, backupId, backupDao.ownLocation(archive.toString(), identity))
+                    store(archive, uri, name, backupId, latest, otherId)
+                }
+            } finally {
+                // After a failure, the backup that was there before goes on.
+                startRun(archive)
+            }
+        }
+        return null
+    }
 
-        // Read only now: the user may have switched mobile data during the slow steps above.
+    /** Whose backup this is, unless it is the one that this phone has at [uri] or is restoring from there. */
+    private fun BackupData.otherIdFor(uri: Uri, ownId: String, current: BackupLocationEntity?): String? =
+        backupId.takeUnless {
+            it == ownId || current?.locationUri == uri.toString() && it == current.restoresFrom
+        }
+
+    /**
+     * Sets up the location with what is there, [data], or starts to restore the backup of [otherId]. It
+     * reads the settings itself: the user may have switched mobile data during the slow steps before.
+     */
+    private suspend fun store(
+        archive: Uri,
+        uri: Uri,
+        name: String?,
+        backupId: String,
+        data: BackupData?,
+        otherId: String?
+    ) {
         val current = backupDao.ownLocation(archive.toString(), identity)
-
         if (otherId == null && current?.locationUri == uri.toString()) {
             // Chosen again to renew an expired access.
-            backupDao.putLocation(current.copy(problem = null, problemDetail = null))
-        } else {
-            val location = BackupLocationEntity(
-                archiveUri = archive.toString(),
-                locationUri = uri.toString(),
-                backupId = backupId,
-                name = name,
-                allowsMobileData = current?.allowsMobileData ?: false,
-                restoresFrom = otherId
-            )
-            if (otherId != null) {
-                // One that is still going on would mix its copies with those of the new restore.
-                scheduler.cancel()
-                BackupRunner.betweenRuns { backupDao.startRestore(location) }
-            } else backupDao.startLocation(
-                location,
-                data?.documents.orEmpty().map { it.asCopyIn(uri) } +
-                    data?.trash.orEmpty().map { it.asCopyIn(uri.toString()) }
-            )
-            current?.takeIf { it.locationUri != uri.toString() }?.let { releaseUnlessUsed(it.locationUri.toUri()) }
+            backupDao.clearProblem(current.archiveUri, current.locationUri)
+            return
         }
-        // Another archive that the user has switched to meanwhile has a setting of its own.
-        if (archiveRootUri.first() == archive) scheduler.restart(current?.allowsMobileData ?: false) else scheduleRun()
-        return null
+        val location = BackupLocationEntity(
+            archiveUri = archive.toString(),
+            locationUri = uri.toString(),
+            backupId = backupId,
+            name = name,
+            allowsMobileData = current?.allowsMobileData ?: false,
+            restoresFrom = otherId
+        )
+        if (otherId != null) backupDao.startRestore(location) else backupDao.startLocation(
+            location,
+            data?.documents.orEmpty().map { it.asCopyIn(uri) } +
+                data?.trash.orEmpty().map { it.asCopyIn(uri.toString()) }
+        )
+        current?.takeIf { it.locationUri != uri.toString() }?.let { releaseUnlessUsed(it.locationUri.toUri()) }
+    }
+
+    /** Starts the run of [archive] anew, unless the user has switched to another one meanwhile. */
+    private suspend fun startRun(archive: Uri) {
+        // Another archive has a setting of its own, and its run may be going on.
+        if (archiveRootUri.first() != archive) return scheduleRun()
+        backupDao.ownLocation(archive.toString(), identity)?.let { scheduler.restart(it.allowsMobileData) }
     }
 
     /** Takes the folder for this phone, which also shows right away whether the app can write there. */

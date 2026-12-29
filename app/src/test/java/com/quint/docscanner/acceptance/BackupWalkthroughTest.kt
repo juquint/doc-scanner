@@ -221,7 +221,7 @@ class BackupWalkthroughTest {
         app.compose.onNodeWithContentDescription(app.text(R.string.back)).performClick()
         app.compose.onNodeWithText(app.text(R.string.backup_stalled_title, 7)).assertDoesNotExist()
 
-        val dao = ArchiveDatabase.getInstance(RuntimeEnvironment.getApplication()).backupDao()
+        val dao = backupDao()
         runBlocking {
             dao.putLocation(dao.allLocations().single().copy(waitingSince = System.currentTimeMillis() - 8 * 24 * 60 * 60 * 1_000L))
         }
@@ -474,6 +474,47 @@ class BackupWalkthroughTest {
         assertTrue(app.backupLocation.file("Taxes/Tax return 2024.pdf").exists())
     }
 
+    /** The run before is copying to the phone's own backup and needs a while to stop. */
+    @Test
+    fun aRestoreThatWaitsForTheRunBefore_keepsWhatTheUserDoesMeanwhile() {
+        val newLocation = app.otherBackupLocation("Backup of my old phone")
+        putOtherPhonesBackup(newLocation)
+        app.openSampleArchive()
+        openSettings()
+        app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
+        app.waitForText("5 documents waiting")
+        waitUntilRunIsPlanned()
+        val mobileData = app.compose.onNode(hasText(app.text(R.string.backup_mobile_data)))
+        mobileData.performScrollTo().performClick()
+        waitUntil { waitingRun().constraints.requiredNetworkType == NetworkType.CONNECTED }
+        holdUpRun()
+        app.pickDirectory(R.string.backup_change, newLocation.uri)
+        app.waitForText(app.text(R.string.backup_restore_title))
+        app.compose.onNodeWithText(app.text(R.string.backup_restore)).performClick()
+        waitUntil { runs().all { it.state.isFinished } }
+
+        mobileData.performScrollTo().assertIsOn().performClick()
+        waitUntil { runBlocking { !backupDao().allLocations().single().allowsMobileData } }
+        app.compose.onNodeWithText(app.text(R.string.backup_checking)).assertExists()
+        app.screenshot("restore-waits")
+        app.compose.onNodeWithContentDescription(app.text(R.string.back)).performClick()
+        app.restartApp()
+        openSettings()
+        letRunContinue()
+
+        app.waitForText(app.text(R.string.backup_restore_unfinished))
+        app.compose.onNodeWithText("Backup of my old phone").assertExists()
+        mobileData.performScrollTo().assertIsOff()
+        waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED } }
+        assertEquals(NetworkType.UNMETERED, waitingRun().constraints.requiredNetworkType)
+        app.screenshot("restore-waited")
+        connect()
+        app.waitForText("No documents waiting")
+        assertTrue(app.archive.file("Home/Rental contract.pdf").exists())
+        waitUntil { newLocation.file("Taxes/Tax return 2024.pdf").exists() }
+        mobileData.performScrollTo().assertIsOff()
+    }
+
     /** What the run has restored counts as something new, and the app may notice it only afterwards. */
     @Test
     fun whatAFailedRestoreHasBrought_doesNotReplaceItsNextTry() {
@@ -501,13 +542,13 @@ class BackupWalkthroughTest {
     }
 
     /** Two documents that the sample archive lacks, and one whose PDF someone has deleted. */
-    private fun putOtherPhonesBackup() {
+    private fun putOtherPhonesBackup(location: SampleBackupLocation = app.backupLocation) {
         val names = listOf("Rental contract", "Power bill", "Lost letter")
         val documents = names.mapIndexed { index, name ->
             val path = "Home/$name.pdf"
             val pdf = samplePdf(name)
             if (name != "Lost letter") {
-                app.backupLocation.file(path).apply { parentFile!!.mkdirs() }.writeBytes(pdf)
+                location.file(path).apply { parentFile!!.mkdirs() }.writeBytes(pdf)
             }
             BackupDocument(
                 id = index + 1L, folder = "Home", name = "$name.pdf", path = path, size = pdf.size.toLong(),
@@ -516,7 +557,7 @@ class BackupWalkthroughTest {
             )
         }
         val data = BackupData("another phone", listOf(BackupFolder("Home", FolderColor.PURPLE)), documents)
-        app.backupLocation.file(BackupData.FILE_NAME).writeText(data.toJson(Instant.EPOCH))
+        location.file(BackupData.FILE_NAME).writeText(data.toJson(Instant.EPOCH))
     }
 
     @Test
@@ -560,7 +601,7 @@ class BackupWalkthroughTest {
      */
     private fun waitUntilRunIsPlanned() {
         waitUntilLocationIsSetUp()
-        val dao = ArchiveDatabase.getInstance(RuntimeEnvironment.getApplication()).backupDao()
+        val dao = backupDao()
         waitUntil { runBlocking { dao.allLocations().single().waitingSince != null } }
     }
 
@@ -568,6 +609,8 @@ class BackupWalkthroughTest {
     private fun waitUntilLocationIsSetUp() = waitUntil {
         app.compose.onAllNodes(hasText(app.text(R.string.backup_checking))).fetchSemanticsNodes().isEmpty()
     }
+
+    private fun backupDao() = ArchiveDatabase.getInstance(RuntimeEnvironment.getApplication()).backupDao()
 
     private fun openSettings() {
         app.compose.onNodeWithContentDescription(app.text(R.string.settings)).performClick()

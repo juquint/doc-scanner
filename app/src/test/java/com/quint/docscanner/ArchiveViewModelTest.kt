@@ -1342,6 +1342,24 @@ class ArchiveViewModelTest {
         }
 
     @Test
+    fun `a missed reload is not made up for once a change has loaded the archive`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithDocument()
+            repository.archiveUnreadable = true
+            viewModel.reloadQuietly()
+            advanceUntilIdle()
+            repository.archiveUnreadable = false
+            viewModel.createFolder("Phone")
+            advanceUntilIdle()
+
+            var reloads = 0
+            repository.beforeReconciling = { reloads++ }
+            viewModel.appOpened()
+            advanceUntilIdle()
+            assertEquals(0, reloads)
+        }
+
+    @Test
     fun `an operation that waits for a quiet reload already shows as busy`() =
         runTest(mainDispatcherRule.dispatcher) {
             val viewModel = viewModelWithDocument()

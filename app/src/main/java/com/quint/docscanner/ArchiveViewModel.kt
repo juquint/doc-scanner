@@ -287,7 +287,7 @@ class ArchiveViewModel(
     private var returningScan: UnsavedScan? = savedState.get<Bundle>(UNSAVED_SCAN)?.let(UnsavedScan::from)
     private val selectionObserver: Job
 
-    /** Whether the last quiet reload has failed, so that what is shown may be outdated. */
+    /** Whether a quiet reload has failed and nothing was loaded since, so that what is shown may be outdated. */
     private var hasMissedReload = false
 
     /**
@@ -382,7 +382,6 @@ class ArchiveViewModel(
             try {
                 val archive = readArchive(rootUri)
                 if (rootUri == uiState.rootUri) uiState = uiState.withArchive(archive)
-                hasMissedReload = false
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -1204,6 +1203,7 @@ class ArchiveViewModel(
         }
         // A scan whose reading could not be scheduled, or on a phone the app has just moved to.
         repository.readUnreadDocuments(rootUri)
+        hasMissedReload = false
         return LoadedArchive(rootName, repository.lastScanFolder(rootUri), folders, documents, isComplete)
     }
 
