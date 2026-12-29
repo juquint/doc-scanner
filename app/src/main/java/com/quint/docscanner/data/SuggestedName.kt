@@ -43,7 +43,7 @@ fun suggestName(
 /** [name], with a number if one of [takenNames] is already called that. */
 internal fun firstFreeName(name: String, takenNames: Collection<String>): String =
     (sequenceOf(name) + generateSequence(2) { it + 1 }.map { "$name ($it)" }).first { candidate ->
-        val fileName = DocumentNamePolicy.normalizePdfName(candidate)
+        val fileName = DocumentNamePolicy.withExtension(candidate)
         takenNames.none { it.equals(fileName, ignoreCase = true) }
     }
 

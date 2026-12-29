@@ -268,7 +268,7 @@ class ArchiveRepository(
         details: DocumentDetails
     ): SavedScan = withContext(Dispatchers.IO + NonCancellable) {
         // A network drive would refuse some characters only when the finished PDF is to get the name.
-        val fileName = DocumentNamePolicy.normalizePdfName(requestedName.withoutForbiddenCharacters())
+        val fileName = DocumentNamePolicy.normalizeScanName(requestedName)
         savingScans.withLock {
             // The details of a document whose move is not settled are still at its old address, which is free now.
             settleMove(rootUri)

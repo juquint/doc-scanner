@@ -253,9 +253,22 @@ class InterruptedSaveTest {
 
     @Test
     fun aNameOfSuchCharactersOnly_isRefusedAsEmpty() {
-        val error = assertThrows(ArchiveException::class.java) { save(name = "??") }
+        listOf("??", ".pdf", "?.pdf", "-.pdf", "/.pdf", "?.pdf?").forEach { name ->
+            val error = assertThrows(name, ArchiveException::class.java) { save(name = name) }
 
-        assertEquals(context.getString(R.string.cause_document_name_empty), error.text.resolve(context.resources))
+            assertEquals(context.getString(R.string.cause_document_name_empty), error.text.resolve(context.resources))
+        }
+        assertTrue(archive.fileNames("Taxes").none { it.equals(".pdf", ignoreCase = true) })
+    }
+
+    @Test
+    fun suchCharactersJustBeforeTheExtension_leaveNoTrace() {
+        assertEquals("Bill.pdf", save(name = "Bill ?.pdf").name)
+    }
+
+    @Test
+    fun aColonJustBeforeTheExtension_leavesNoTrace() {
+        assertEquals("Bill.PDF", save(name = "Bill:.PDF").name)
     }
 
     /** CIFS Documents Provider may go on sending an unfinished file, or pretend to delete it. */

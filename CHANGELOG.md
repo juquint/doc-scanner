@@ -30,6 +30,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 - Tippst du bei Art oder Absender etwas ein, beginnt die Auswahl darunter jetzt immer beim ersten Treffer, auch wenn du vorher darin gescrollt hast
 - Sind am PC mehrere PDFs geöffnet, die du auf dem Handy gelöscht hast, sichert das Backup neue Dokumente jetzt trotzdem
 - Löschst du mehrere Dokumente mit demselben Namen und eines davon ist noch am PC geöffnet, bleibt jedes davon 30 Tage im Papierkorb des Backups
+- Löschst du beim Speichern oder Umbenennen alles vor „.pdf“, sagt die App jetzt, dass der Name nicht leer sein darf. Bisher stand das Dokument danach ohne Namen in der Liste
 
 ## 1.8.0 - 2026-12-27
 

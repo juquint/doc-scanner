@@ -53,6 +53,12 @@ class SuggestedNameTest {
         assertEquals("Ratenplan-Mahnung Strom", suggest(null, "Ratenplan / Mahnung \"Strom\"", null))
     }
 
+    /** The dialog asks for a suggestion with every character typed. Only saving refuses the name. */
+    @Test
+    fun `a sender that looks like the extension does not break the suggestion`() {
+        assertEquals(".pdf", suggest(null, null, ".pdf"))
+    }
+
     @Test
     fun `an empty kind or sender is left out`() {
         assertEquals("2026-12-03 Stadtwerke Berlin", suggest(date, " ", "Stadtwerke Berlin"))
