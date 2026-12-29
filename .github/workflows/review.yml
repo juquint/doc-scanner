@@ -79,6 +79,8 @@ jobs:
             - Find the spec through the issues that the PR body and the commits refer to. Read them
               with `gh pr view <n> --json title,body,comments` and
               `gh issue view <n> --json title,body,comments`.
+            - Start the Standards sub-agent with the model `sonnet` and the effort `medium`. The
+              others get no model, so that they run on yours.
             - Run a third sub-agent in parallel, for the axis **Bugs**: inputs or states in which
               the changed code does the wrong thing. It gets the diff commands, the spec and
               docs/agents/failure-cases.md, and applies every question of the checklist there to

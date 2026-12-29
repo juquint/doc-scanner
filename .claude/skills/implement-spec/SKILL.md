@@ -25,7 +25,7 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 3. Create the integration branch. Open a draft PR after the first merge in step 5 (a branch with no commits ahead of main can't open one), marked as closing the spec and tickets.
 
-4. Use a fresh **implementer subagent** for each ticket, each in its own worktree on its own branch. Each implementer subagent:
+4. Use a fresh **implementer subagent** for each ticket, each in its own worktree on its own branch. Start it with model `sonnet` and effort `medium`; if the ticket touches files, stored data or background work, with model `opus` and effort `medium`. Each implementer subagent:
    - confirms its worktree is based on the integration branch before starting, and resets onto it if not;
    - if the ticket touches files, stored data or background work, first does what `docs/agents/failure-cases.md` asks for before coding;
    - calls the Skill tool with `tdd` to build the ticket;
@@ -37,6 +37,6 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 7. Once all tickets are complete, run the acceptance check where `CLAUDE.md` asks for one. Then rewrite the draft PR's body (keeping the closing references) and mark it ready for review. That starts the review, which takes the place of one in this session.
 
-8. Follow `docs/agents/review.md` until the review is settled. Make all fixes in a single fresh **implementer subagent**.
+8. Follow `docs/agents/review.md` until the review is settled. Make all fixes in a single fresh **implementer subagent** with model `opus` and effort `medium`.
 
 9. Clean up all **implementer subagent** worktrees.

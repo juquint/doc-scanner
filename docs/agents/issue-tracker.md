@@ -22,7 +22,7 @@ Keep the issue in step with the work, without being asked:
 
 1. **Start**: set the status to `In progress` before the first change.
 2. **While working**: tick a checkbox in the issue as soon as its point is proven, not merely written.
-3. **PR opened**: set the status to `In review`. If the issue stays open after the merge, set it back to `In progress`.
+3. **PR opened**: set the status to `In review`. If the issue will stay open after the merge, set it back to `In progress` when you report the PR as ready: no session is watching any more when the user merges.
 4. **Done**: `Closes #<n>` in the PR sets `Done` on merge. If something is still unproven, write `Part of #<n>` instead and say in the issue what is missing. If only checks are missing that the user has to do, replace the label `ready-for-agent` with `ready-for-human`.
 
 Set the status with `gh api --method PATCH repos/juquint/doc-scanner/issues/<n> -f status="In progress"`. It is GitHub's own issue status, not a label. The other values are `Backlog`, `Todo` and `Not planned`.

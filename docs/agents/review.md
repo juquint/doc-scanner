@@ -8,6 +8,7 @@
 2. **Stay on it** until CI and the review have finished. In a cloud session, subscribe to the PR's activity; locally, use `gh pr checks <n> --watch`. It can stop early, because GitHub lists a job only once those before it are done: CI has finished only when `CI passed` has a result, so run the command again until it does. A failed or incomplete review run is not a review: find the cause and start another. If CI built the PR but no review ran, because the PR first changed only exempt files, start one with the label.
 3. **Settle every finding** as described below, and push the fixes together.
 4. **Report to the user**: what the review found, what you did about it, and what is theirs to decide. The merge is the user's decision.
+5. **Let go of the PR** once it is ready: `CI passed` is green on the newest commit, the review is settled, and no question to the user is open. First do what would otherwise wait for the merge, such as the issue's status and what is still to be checked. Then ask the user to merge on GitHub, unsubscribe from the PR and delete your own scheduled check-ins for it. Every later message to an idle session stores its whole context again. If you push to the PR again, start over at step 2.
 
 ## Marks
 
@@ -48,9 +49,11 @@ Post one comment on the PR that lists every finding by its number with its outco
 
 **Two reviews are the limit.** After the second, fix only what leaves the logic alone; everything else gets its outcome without a fix here. If a **must fix** of the second holds, or you lowered its mark, stop before fixing it: tell the user what keeps causing these findings, and recommend one way on:
 
-- simplify the change, so that the cause goes away, and run one more review,
-- move the case to an issue of its own, without another review,
-- fix it and run one more review.
+- simplify the change, so that the cause goes away,
+- move the case to an issue of its own,
+- fix it.
+
+Run a third review only if what you then change brings new logic, or can delete or overwrite PDFs or stored data. A correction at the places the finding named needs none.
 
 To start a review, add the label `needs-review`. The user can do so at any time. The workflow removes it once the review has ended; if it is still there, for example after a cancelled run, remove it first, because only adding it starts a review. In a cloud session:
 
