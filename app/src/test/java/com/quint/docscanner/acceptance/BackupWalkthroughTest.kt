@@ -389,6 +389,7 @@ class BackupWalkthroughTest {
         app.waitForText(app.text(R.string.backup_restore_title))
         app.compose.onNodeWithText(app.text(R.string.backup_restore)).performClick()
         app.waitForText(app.text(R.string.backup_restore_unfinished))
+        waitUntilLocationIsSetUp()
         val gate = CountDownLatch(1)
         val isRestoring = CountDownLatch(2)
         app.archive.storage.onWrite = {
@@ -435,6 +436,7 @@ class BackupWalkthroughTest {
         app.waitForText(app.text(R.string.backup_restore_title))
         app.compose.onNodeWithText(app.text(R.string.backup_restore)).performClick()
         app.waitForText(app.text(R.string.backup_restore_unfinished))
+        waitUntilLocationIsSetUp()
         connect()
 
         app.waitForText(blocked)
@@ -483,6 +485,7 @@ class BackupWalkthroughTest {
         app.waitForText(app.text(R.string.backup_restore_title))
         app.compose.onNodeWithText(app.text(R.string.backup_restore)).performClick()
         app.waitForText(app.text(R.string.backup_restore_unfinished))
+        waitUntilLocationIsSetUp()
         connect()
         waitUntil { runs().any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 1 } }
         val nextTry = runs().single { it.runAttemptCount == 1 }.id
@@ -550,13 +553,20 @@ class BackupWalkthroughTest {
     }
 
     /**
-     * Until the app has planned the run for the documents that wait. It does so after the screen has
-     * counted them, and notes since when they wait only after that. A run that starts earlier can get
-     * another one queued behind it, which nothing here would start, or be replaced once it has failed.
+     * Until the app has planned the run for the documents that wait, both times: for the chosen location
+     * and for what the screen has counted. It notes since when they wait only after the second. A run
+     * that starts earlier can get another one queued behind it, which nothing here would start, or be
+     * replaced.
      */
     private fun waitUntilRunIsPlanned() {
+        waitUntilLocationIsSetUp()
         val dao = ArchiveDatabase.getInstance(RuntimeEnvironment.getApplication()).backupDao()
         waitUntil { runBlocking { dao.allLocations().single().waitingSince != null } }
+    }
+
+    /** The app plans a run at the end of this, which can be after the screen shows what it has stored. */
+    private fun waitUntilLocationIsSetUp() = waitUntil {
+        app.compose.onAllNodes(hasText(app.text(R.string.backup_checking))).fetchSemanticsNodes().isEmpty()
     }
 
     private fun openSettings() {
