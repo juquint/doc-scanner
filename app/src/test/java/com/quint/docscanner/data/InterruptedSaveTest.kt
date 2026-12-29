@@ -271,6 +271,16 @@ class InterruptedSaveTest {
         assertEquals("Bill.PDF", save(name = "Bill:.PDF").name)
     }
 
+    /** Such a space comes with text pasted from elsewhere. */
+    @Test
+    fun noBreakSpacesAtTheEnd_leaveNoTraceEither() {
+        assertEquals("Bill.pdf", save(name = "Bill ?.pdf\u00A0").name)
+        listOf("Letter:.pdf\u00A0", "Letter -\u00A0", "Letter\u00A0.pdf", "Letter ?.pdf\u00A0?").forEach { name ->
+            assertEquals(name, "Letter.pdf", DocumentNamePolicy.normalizePdfName(DocumentNamePolicy.cleanScanName(name)))
+        }
+        assertThrows(ArchiveException::class.java) { save(name = "\u00A0-\u00A0") }
+    }
+
     /** CIFS Documents Provider may go on sending an unfinished file, or pretend to delete it. */
     @Test
     fun whileDeletingTheOldUnfinishedFileOnlyPretendsToWork_theScanCanBeSavedAgain() {

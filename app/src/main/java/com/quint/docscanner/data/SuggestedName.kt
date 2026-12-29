@@ -49,4 +49,4 @@ internal fun firstFreeName(name: String, takenNames: Collection<String>): String
     }
 
 internal fun String.withoutForbiddenCharacters() =
-    replace(Regex("""\s*[/\\:|]\s*"""), "-").replace(Regex("""[*?"<>\p{Cc}]"""), "").trim(' ', '-')
+    replace(Regex("""\s*[/\\:|]\s*"""), "-").replace(Regex("""[*?"<>\p{Cc}]"""), "").trim { it.isWhitespace() || it == '-' }
