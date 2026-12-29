@@ -252,10 +252,33 @@ class InterruptedSaveTest {
     }
 
     @Test
-    fun aNameOfSuchCharactersOnly_isRefusedAsEmpty() {
-        val error = assertThrows(ArchiveException::class.java) { save(name = "??") }
+    fun aNameWithNothingBeforeTheExtension_isRefusedAsEmpty() {
+        listOf("??", ".pdf", "?.pdf", "-.pdf", "/.pdf", "?.pdf?").forEach { name ->
+            val error = assertThrows(name, ArchiveException::class.java) { save(name = name) }
 
-        assertEquals(context.getString(R.string.cause_document_name_empty), error.text.resolve(context.resources))
+            assertEquals(context.getString(R.string.cause_document_name_empty), error.text.resolve(context.resources))
+        }
+        assertTrue(archive.fileNames("Taxes").none { it.equals(".pdf", ignoreCase = true) })
+    }
+
+    @Test
+    fun suchCharactersJustBeforeTheExtension_leaveNoTrace() {
+        assertEquals("Bill.pdf", save(name = "Bill ?.pdf").name)
+    }
+
+    @Test
+    fun aColonJustBeforeTheExtension_leavesNoTrace() {
+        assertEquals("Bill.PDF", save(name = "Bill:.PDF").name)
+    }
+
+    /** Such a space comes with text pasted from elsewhere. */
+    @Test
+    fun noBreakSpacesAtTheEnd_leaveNoTraceEither() {
+        assertEquals("Bill.pdf", save(name = "Bill ?.pdf\u00A0").name)
+        listOf("Letter:.pdf\u00A0", "Letter -\u00A0", "Letter\u00A0.pdf", "Letter ?.pdf\u00A0?").forEach { name ->
+            assertEquals(name, "Letter.pdf", DocumentNamePolicy.normalizePdfName(DocumentNamePolicy.cleanScanName(name)))
+        }
+        assertThrows(ArchiveException::class.java) { save(name = "\u00A0-\u00A0") }
     }
 
     /** CIFS Documents Provider may go on sending an unfinished file, or pretend to delete it. */

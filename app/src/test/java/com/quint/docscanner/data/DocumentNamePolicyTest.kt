@@ -28,6 +28,13 @@ class DocumentNamePolicyTest {
     }
 
     @Test
+    fun `rejects names that consist of the extension only`() {
+        listOf(".pdf", ".PDF", "  .pdf ").forEach { name ->
+            assertThrows(name, ArchiveException::class.java) { DocumentNamePolicy.normalizePdfName(name) }
+        }
+    }
+
+    @Test
     fun `rejects path separators`() {
         assertThrows(ArchiveException::class.java) {
             DocumentNamePolicy.normalizePdfName("Taxes/2026")

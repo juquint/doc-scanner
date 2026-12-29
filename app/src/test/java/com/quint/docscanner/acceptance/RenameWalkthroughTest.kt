@@ -58,6 +58,18 @@ class RenameWalkthroughTest {
         assertLetterIsNow("Letter")
     }
 
+    /** The name in between is ".pdf", which the user could not choose. */
+    @Test
+    fun changingOnlyTheCaseOfADoubledExtension_renamesTheFileWhereTheStorageOnlyPretendsTo() {
+        openArchiveWithLetter()
+        app.renameDocument("letter", ".pdf.pdf")
+        app.waitForText("Document renamed to .pdf.pdf")
+        app.archive.pretendCaseChanges()
+        app.renameDocument(".pdf", ".pdf.PDF")
+        app.waitForText("Document renamed to .pdf.PDF")
+        assertEquals(setOf("Car policy.pdf", "Home contents.pdf", ".pdf.PDF"), app.archive.fileNames("Insurance"))
+    }
+
     /** The provider's answer about the single document cannot be relied on; the folder's listing can. */
     @Test
     fun changingOnlyTheCase_renamesTheFileWhoseNameCannotBeQueried() {
