@@ -37,7 +37,8 @@ fun suggestName(
     // LocalDate prints as yyyy-MM-dd.
     val name = (listOfNotNull(details.date?.toString()) + content.ifEmpty { listOf(documentTermIn(language)) })
         .joinToString(" ")
-    return firstFreeName(name, takenNames)
+    // As when saving, or a taken name could look free.
+    return firstFreeName(DocumentNamePolicy.cleanScanName(name), takenNames)
 }
 
 /** [name], with a number if one of [takenNames] is already called that. */

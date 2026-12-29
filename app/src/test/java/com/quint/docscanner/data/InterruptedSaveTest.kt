@@ -252,7 +252,7 @@ class InterruptedSaveTest {
     }
 
     @Test
-    fun aNameOfSuchCharactersOnly_isRefusedAsEmpty() {
+    fun aNameWithNothingBeforeTheExtension_isRefusedAsEmpty() {
         listOf("??", ".pdf", "?.pdf", "-.pdf", "/.pdf", "?.pdf?").forEach { name ->
             val error = assertThrows(name, ArchiveException::class.java) { save(name = name) }
 

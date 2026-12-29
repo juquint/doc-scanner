@@ -3,7 +3,7 @@ package com.quint.docscanner.data
 import com.quint.docscanner.R
 
 object DocumentNamePolicy {
-    private const val EXTENSION = ".pdf"
+    const val EXTENSION = ".pdf"
 
     /** The file name for a document that the user wants to call [requestedName], which must not be empty. */
     fun normalizePdfName(requestedName: String): String {
@@ -14,13 +14,13 @@ object DocumentNamePolicy {
     }
 
     /**
-     * Like [normalizePdfName], but without the characters that a network drive refuses. They leave no
-     * trace at the end of the name, whether or not it was typed with its extension.
+     * [name] without the characters that a network drive refuses. They leave no trace at its end, whether
+     * or not it has its extension.
      */
-    fun normalizeScanName(requestedName: String): String {
-        val fileName = withExtension(requestedName.withoutForbiddenCharacters())
-        val name = fileName.dropLast(EXTENSION.length).withoutForbiddenCharacters()
-        return normalizePdfName(name + fileName.takeLast(EXTENSION.length))
+    fun cleanScanName(name: String): String {
+        val cleaned = name.withoutForbiddenCharacters()
+        if (!cleaned.endsWith(EXTENSION, ignoreCase = true)) return cleaned
+        return cleaned.dropLast(EXTENSION.length).withoutForbiddenCharacters() + cleaned.takeLast(EXTENSION.length)
     }
 
     /** [name] as a file name, even if nothing but the extension is left of it. */

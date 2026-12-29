@@ -57,6 +57,7 @@ class SuggestedNameTest {
     @Test
     fun `a sender that looks like the extension does not break the suggestion`() {
         assertEquals(".pdf", suggest(null, null, ".pdf"))
+        assertEquals("2026-12-03.pdf (2)", suggest(date, null, ".pdf", "2026-12-03.pdf"))
     }
 
     @Test

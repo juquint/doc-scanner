@@ -268,7 +268,7 @@ class ArchiveRepository(
         details: DocumentDetails
     ): SavedScan = withContext(Dispatchers.IO + NonCancellable) {
         // A network drive would refuse some characters only when the finished PDF is to get the name.
-        val fileName = DocumentNamePolicy.normalizeScanName(requestedName)
+        val fileName = DocumentNamePolicy.normalizePdfName(DocumentNamePolicy.cleanScanName(requestedName))
         savingScans.withLock {
             // The details of a document whose move is not settled are still at its old address, which is free now.
             settleMove(rootUri)
@@ -742,8 +742,8 @@ class ArchiveRepository(
 
         if (originalName != fileName) rename(fileName)
         if (isConfirmed && confirmed.name != fileName && confirmed.name.equals(fileName, ignoreCase = true)) {
-            val nameInBetween = firstFreeName(fileName.dropLast(PDF_EXTENSION.length), entries.map { it.name })
-            rename(DocumentNamePolicy.normalizePdfName(nameInBetween))
+            val nameInBetween = firstFreeName(fileName.dropLast(DocumentNamePolicy.EXTENSION.length), entries.map { it.name })
+            rename(DocumentNamePolicy.withExtension(nameInBetween))
         }
         if (isHalfway()) rename(fileName)
         if (isHalfway()) rename(originalName)
@@ -994,7 +994,6 @@ class ArchiveRepository(
         /** The URI of the scan that was saved last. The scanner gives every scan a file of its own. */
         val LAST_SAVED_SCAN = stringPreferencesKey("last_saved_scan")
         const val PDF_MIME_TYPE = "application/pdf"
-        const val PDF_EXTENSION = ".pdf"
 
         /** The last [Naming]. */
         val NAMING_SCAN = stringPreferencesKey("naming_scan")

@@ -276,9 +276,9 @@ class AcceptanceRule : TestRule {
     /** Renames through the menu of the document; both names are without ".pdf". */
     fun renameDocument(from: String, to: String) {
         openDocumentMenu(from)
-        compose.onNodeWithText("Rename").performClick()
-        compose.onNodeWithText("PDF name").performTextReplacement(to)
-        compose.onNode(hasText("Rename") and hasClickAction()).performClick()
+        compose.onNodeWithText(text(R.string.rename)).performClick()
+        compose.onNodeWithText(text(R.string.pdf_name)).performTextReplacement(to)
+        compose.onNode(hasText(text(R.string.rename)) and hasClickAction()).performClick()
     }
 
     /** Deletes through the menu of the [document], which is without ".pdf", and confirms it. */

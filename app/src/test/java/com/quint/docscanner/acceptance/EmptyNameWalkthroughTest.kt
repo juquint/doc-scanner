@@ -39,10 +39,7 @@ class EmptyNameWalkthroughTest {
     fun aDocumentRenamedToOnlyPdf_keepsItsName() {
         app.openSampleArchive()
         val before = app.archive.fileNames("Insurance")
-        app.openDocumentMenu("Car policy")
-        app.compose.onNodeWithText(app.text(R.string.rename)).performClick()
-        app.compose.onNodeWithText(app.text(R.string.pdf_name)).performTextReplacement(".pdf")
-        app.compose.onNodeWithText(app.text(R.string.rename)).performClick()
+        app.renameDocument("Car policy", ".pdf")
 
         assertRefused(R.string.failed_rename_document)
         app.screenshot("empty-name-rename-german")
