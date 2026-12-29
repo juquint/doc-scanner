@@ -24,7 +24,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -489,6 +488,13 @@ class ArchiveBackupTest {
     }
 
     @Test
+    fun removingTheLocation_stopsItsRun() = runBlocking {
+        backUpEverything()
+        backup.removeLocation()
+        assertEquals(1, scheduler.cancellations)
+    }
+
+    @Test
     fun aLocationThatIsRemovedAndChosenAgain_keepsItsCopies() = runBlocking {
         backUpEverything()
         backup.removeLocation()
@@ -939,6 +945,28 @@ class ArchiveBackupTest {
         archive.makeReadable()
         choice.await()
 
+        assertNull(scheduler.lastAllowsMobileData)
+        assertEquals(0, scheduler.schedules)
+    }
+
+    /** Its own run was replaced or cancelled for the choice, or never planned. */
+    @Test
+    fun anArchiveWithABackup_getsItsRunAfterTheSwitchWhileALocationIsChecked() = runBlocking {
+        val second = archiveFolder("Insurance")
+        selectArchive(second)
+        backup.chooseLocation(otherLocation("Second location", "com.quint.docscanner.secondbackup"))
+        selectArchive(archive.uri)
+        archive.makeSlow("Taxes")
+        val other = otherLocation("Other location")
+        val choice = async(Dispatchers.IO) { backup.chooseLocation(other) }
+        while (!archive.isListingWaiting()) delay(10)
+        scheduler.lastAllowsMobileData = null
+
+        selectArchive(second)
+        archive.makeReadable()
+        choice.await()
+
+        assertEquals(1, scheduler.schedules)
         assertNull(scheduler.lastAllowsMobileData)
     }
 
@@ -1413,8 +1441,7 @@ class ArchiveBackupTest {
     }
 
     /** Another empty location, under an address of its own. */
-    private fun otherLocation(name: String): Uri {
-        val authority = "com.quint.docscanner.otherbackup"
+    private fun otherLocation(name: String, authority: String = "com.quint.docscanner.otherbackup"): Uri {
         SampleArchiveProvider.start(authority, SampleStorage(temporaryFolder.newFolder(name)))
         return DocumentsContract.buildTreeDocumentUri(authority, SampleArchiveProvider.ROOT_ID)
     }
@@ -1431,24 +1458,6 @@ class ArchiveBackupTest {
     }
 
     private fun metadata() = ArchiveDatabase.getInstance(app).documentMetadataDao()
-
-    private class RecordingScheduler : BackupScheduler {
-        var lastAllowsMobileData: Boolean? = null
-        override val activity = flowOf(null)
-
-        override suspend fun schedule(allowsMobileData: Boolean, keepsNextTry: Boolean) = Unit
-        var retries = 0
-
-        override suspend fun retry(allowsMobileData: Boolean) {
-            retries++
-        }
-
-        override suspend fun restart(allowsMobileData: Boolean) {
-            lastAllowsMobileData = allowsMobileData
-        }
-
-        override fun cancel() = Unit
-    }
 
     private companion object {
         const val PATIENCE = 1_000L

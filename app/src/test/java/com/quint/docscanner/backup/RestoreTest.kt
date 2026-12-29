@@ -23,10 +23,14 @@ import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.hasLastingAccess
 import com.quint.docscanner.reading.DocumentReader
 import com.quint.docscanner.reading.ReadingResult
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -57,6 +61,7 @@ class RestoreTest {
     private lateinit var location: SampleBackupLocation
     private lateinit var repository: ArchiveRepository
     private lateinit var backup: ArchiveBackup
+    private val scheduler = RecordingScheduler()
     private lateinit var newStorage: SampleStorage
     private lateinit var newArchive: Uri
     private lateinit var oldData: BackupData
@@ -66,7 +71,7 @@ class RestoreTest {
     fun moveToANewPhone() = runBlocking {
         forgetProcessSingletons()
         repository = ArchiveRepository(app)
-        backup = ArchiveBackup(app, IdleScheduler, PATIENCE)
+        backup = ArchiveBackup(app, scheduler, PATIENCE)
         val archive = SampleArchive(temporaryFolder.root)
         location = SampleBackupLocation(temporaryFolder.root)
         select(archive.uri)
@@ -479,6 +484,163 @@ class RestoreTest {
         assertTrue(run())
         assertEquals(FILES, newFiles())
         assertEquals(FILES, location.data().documents.map { it.path }.toSet())
+    }
+
+    @Test
+    fun mobileDataSwitchedOffWhileARestoreWaits_staysOff() = runBlocking {
+        backUpElsewhere()
+        acceptDuringARun { backup.allowMobileData(false) }.getOrThrow()
+
+        assertTrue(status().isRestoring)
+        assertFalse(status().allowsMobileData)
+        assertEquals(false, scheduler.lastAllowsMobileData)
+    }
+
+    /** The old run has stored the backup as this phone's own by the time the new restore may begin. */
+    @Test
+    fun aRestoreThatFinishesWhileANewOneWaits_isContinuedWithoutSendingItAgain() = runBlocking {
+        val copies = location.files()
+        startRestore()
+        val isSaving = CountDownLatch(1)
+        val gate = CountDownLatch(1)
+        // Everything is on the phone, and the data file is the first that the run writes in the location.
+        location.storage.onWrite = {
+            isSaving.countDown()
+            gate.await(30, TimeUnit.SECONDS)
+        }
+        val oldRun = async(Dispatchers.IO) { run() }
+        withContext(Dispatchers.IO) { assertTrue(isSaving.await(30, TimeUnit.SECONDS)) }
+        backup.removeLocation()
+        val offered = backup.chooseLocation(location.uri)!!
+        val before = scheduler.cancellations
+        val restart = async(Dispatchers.IO) { backup.restore(offered) }
+        awaitCancellationAfter(before)
+
+        location.storage.onWrite = {}
+        gate.countDown()
+        oldRun.await()
+        restart.await()
+        assertFalse(status().isRestoring)
+        assertTrue(run())
+        assertEquals(copies, location.files())
+        assertEquals(FILES, newFiles())
+        assertEquals(FILES, location.data().documents.map { it.path }.toSet())
+        assertEquals(emptySet<OutstandingChange>(), status().outstanding)
+    }
+
+    @Test
+    fun aRestoreThatFinishesWhileItsFolderIsChosenAgain_doesNotStartAnew() = runBlocking {
+        startRestore()
+        var hasReadData = false
+        location.storage.onRead = { if (it.endsWith(BackupData.FILE_NAME)) hasReadData = true }
+        var hasRun = false
+        // At the next access after the data file was read.
+        location.storage.fails = {
+            if (hasReadData && !hasRun) {
+                hasRun = true
+                assertTrue(runBlocking { run() })
+            }
+            false
+        }
+        assertNull(backup.chooseLocation(location.uri))
+
+        assertTrue(hasRun)
+        assertFalse(status().isRestoring)
+        assertEquals(emptySet<OutstandingChange>(), status().outstanding)
+    }
+
+    @Test
+    fun closingTheAppWhileARestoreWaits_doesNotLoseIt() = runBlocking {
+        backUpElsewhere()
+        scheduler.lastAllowsMobileData = null
+        acceptDuringARun { it.cancel() }
+
+        assertTrue(status().isRestoring)
+        assertEquals(true, scheduler.lastAllowsMobileData)
+        assertTrue(app.contentResolver.hasLastingAccess(location.uri))
+        assertTrue(run())
+        assertEquals(FILES + "Insurance/Letter.pdf", newFiles())
+    }
+
+    @Test
+    fun aBackupThatGoesWhileItsRestoreWaits_leavesTheEarlierBackupRunning() = runBlocking {
+        backUpElsewhere()
+        val before = status()
+        scheduler.lastAllowsMobileData = null
+        val result = acceptDuringARun { location.file(BackupData.FILE_NAME).delete() }
+
+        assertTrue(result.exceptionOrNull() is ArchiveException)
+        assertEquals(before, status())
+        assertEquals(true, scheduler.lastAllowsMobileData)
+        assertFalse(app.contentResolver.hasLastingAccess(location.uri))
+    }
+
+    /** The phone has a backup in another folder, which may use mobile data. */
+    private suspend fun backUpElsewhere() {
+        saveScan("Letter")
+        val authority = "$AUTHORITY.backup"
+        SampleArchiveProvider.start(authority, SampleStorage(temporaryFolder.newFolder("Other location")))
+        backup.chooseLocation(DocumentsContract.buildTreeDocumentUri(authority, SampleArchiveProvider.ROOT_ID))
+        backup.allowMobileData(true)
+        assertTrue(run())
+    }
+
+    /** Accepts the restore while a run is going on, which ends only after [meanwhile]. */
+    private suspend fun acceptDuringARun(meanwhile: suspend (restore: Job) -> Unit): Result<Unit> = coroutineScope {
+        val offered = backup.chooseLocation(location.uri)!!
+        val hasBegun = CompletableDeferred<Unit>()
+        val mayEnd = CompletableDeferred<Unit>()
+        launch {
+            BackupRunner.betweenRuns {
+                hasBegun.complete(Unit)
+                mayEnd.await()
+            }
+        }
+        hasBegun.await()
+        val before = scheduler.cancellations
+        var result = Result.success(Unit)
+        val restore = launch(Dispatchers.IO) { result = runCatching { backup.restore(offered) } }
+        awaitCancellationAfter(before)
+        meanwhile(restore)
+        mayEnd.complete(Unit)
+        restore.join()
+        result
+    }
+
+    /** From then on the new restore only waits for the run before. */
+    private suspend fun awaitCancellationAfter(before: Int) =
+        withTimeout(30_000) { while (scheduler.cancellations == before) delay(10) }
+
+    @Test
+    fun anOfferWhoseFolderNowOverlapsTheArchive_givesTheAccessBack() = runBlocking {
+        val offered = backup.chooseLocation(location.uri)!!
+        select(DocumentsContract.buildTreeDocumentUri(location.uri.authority, "Insurance"))
+
+        assertTrue(runCatching { backup.restore(offered) }.exceptionOrNull() is ArchiveException)
+
+        assertFalse(app.contentResolver.hasLastingAccess(location.uri))
+        assertEquals(oldData, location.data())
+    }
+
+    @Test
+    fun aLocationRemovedJustBeforeTheRestoreEnds_keepsTheOldDataFile() = runBlocking {
+        startRestore()
+        var dataReads = 0
+        location.storage.onRead = { if (it.endsWith(BackupData.FILE_NAME)) dataReads++ }
+        // The data file is read again once every PDF is there. Next, the run lists the folders of the archive.
+        var isRemoved = false
+        newStorage.fails = {
+            if (dataReads == 2 && !isRemoved) {
+                isRemoved = true
+                runBlocking { backup.removeLocation() }
+            }
+            false
+        }
+        run()
+
+        assertTrue(isRemoved)
+        assertEquals(FILES, newFiles())
+        assertEquals(oldData, location.data())
     }
 
     @Test

@@ -289,13 +289,13 @@ class SampleArchive(parent: File) {
 }
 
 /** An empty folder on a stand-in for the network drive that the archive is backed up to. */
-class SampleBackupLocation(parent: File) {
-    val directory = File(parent, "Backup of my phone").apply { mkdirs() }
-    val uri: Uri = DocumentsContract.buildTreeDocumentUri(AUTHORITY, SampleArchiveProvider.ROOT_ID)
+class SampleBackupLocation(parent: File, name: String = "Backup of my phone", authority: String = AUTHORITY) {
+    val directory = File(parent, name).apply { mkdirs() }
+    val uri: Uri = DocumentsContract.buildTreeDocumentUri(authority, SampleArchiveProvider.ROOT_ID)
     val storage = SampleStorage(directory)
 
     init {
-        SampleArchiveProvider.start(AUTHORITY, storage)
+        SampleArchiveProvider.start(authority, storage)
     }
 
     fun file(path: String) = File(directory, path)
