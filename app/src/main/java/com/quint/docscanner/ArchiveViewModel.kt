@@ -502,16 +502,11 @@ class ArchiveViewModel(
     fun prepareScannedPdf(sourceUri: Uri, pages: List<Uri>, scannedAt: LocalDateTime = currentTime()) {
         recognition?.cancel()
         scannedPages = pages
-        uiState = uiState.copy(
+        uiState = uiState.withoutDialogs().copy(
             pendingScanUri = sourceUri,
             lostScan = null,
             // What was chosen for an earlier scan does not count.
             chosenScanFolder = uiState.copy(chosenScanFolder = null).scanFolder,
-            documentBeingRenamed = null,
-            move = null,
-            documentBeingEdited = null,
-            documentPendingDeletion = null,
-            selectionPendingDeletion = null,
             scannedAt = scannedAt,
             suggestedDocumentName = null,
             recognizedDocument = RecognizedDocument(),
@@ -1027,8 +1022,17 @@ class ArchiveViewModel(
         uiState = uiState.copy(message = null)
     }
 
+    /** Closes every dialog that asks for a change to documents. A new one belongs here too. */
+    private fun ArchiveUiState.withoutDialogs() = copy(
+        documentBeingRenamed = null,
+        move = null,
+        documentBeingEdited = null,
+        documentPendingDeletion = null,
+        selectionPendingDeletion = null
+    )
+
     /** Another archive starts without anything that belongs to the previous one. A pending scan stays. */
-    private fun ArchiveUiState.withRoot(uri: Uri) = if (uri == rootUri) this else copy(
+    private fun ArchiveUiState.withRoot(uri: Uri) = if (uri == rootUri) this else withoutDialogs().copy(
         isFindingArchive = false,
         rootUri = uri,
         rootName = null,
@@ -1037,11 +1041,6 @@ class ArchiveViewModel(
         chosenScanFolder = null,
         documents = emptyList(),
         newFolder = null,
-        documentBeingRenamed = null,
-        move = null,
-        documentBeingEdited = null,
-        documentPendingDeletion = null,
-        selectionPendingDeletion = null,
         incompleteChange = null,
         // Without a previous archive, the app has just started, and all of these belong to this one.
         openDocument = openDocument.takeIf { rootUri == null },
@@ -1080,14 +1079,7 @@ class ArchiveViewModel(
         try {
             val archive = readArchive(rootUri)
             // Read the state only now: a scan may have returned while the archive was loading.
-            uiState = uiState.withArchive(archive).copy(
-                documentBeingRenamed = null,
-                move = null,
-                documentBeingEdited = null,
-                documentPendingDeletion = null,
-                selectionPendingDeletion = null,
-                isLoading = false
-            )
+            uiState = uiState.withArchive(archive).withoutDialogs().copy(isLoading = false)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {

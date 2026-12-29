@@ -806,6 +806,43 @@ class ArchiveViewModelTest {
         }
 
     @Test
+    fun `selected documents that are still there keep the reason why they were not deleted`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithSelection()
+            repository.deleteFailure = IOException("disk full")
+            viewModel.requestDeleteSelection()
+
+            viewModel.confirmDeleteSelection()
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf("Bill 0.pdf (Insurance): disk full", "Bill 1.pdf (Insurance): disk full"),
+                viewModel.shownFailures()
+            )
+            assertEquals(setOf(1L, 2L), viewModel.uiState.selection)
+        }
+
+    @Test
+    fun `a deletion of selected documents stays uncertain while folders are still loading`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithSelection()
+            repository.failureAfterDeleting =
+                ChangeUnconfirmedException(UiText(R.string.cause_deletion_unconfirmed))
+            repository.foldersStillLoading += "Taxes"
+            viewModel.requestDeleteSelection()
+
+            viewModel.confirmDeleteSelection()
+            advanceUntilIdle()
+
+            val cause = "The connection was lost, so it is not certain whether the document was deleted"
+            assertEquals(
+                listOf("Bill 0.pdf (Insurance): $cause", "Bill 1.pdf (Insurance): $cause"),
+                viewModel.shownFailures()
+            )
+            assertEquals(setOf(1L, 2L), viewModel.uiState.selection)
+        }
+
+    @Test
     fun `a scan that returns closes the questions before deleting`() = runTest(mainDispatcherRule.dispatcher) {
         val viewModel = viewModelWithSelection()
         viewModel.requestDeleteSelection()
@@ -2093,6 +2130,9 @@ class ArchiveViewModelTest {
 
     private fun ArchiveViewModel.shownMessage(phoneLanguages: String = "en-US") =
         uiState.message?.resolve(contextFor(phoneLanguages).resources)
+
+    private fun ArchiveViewModel.shownFailures() =
+        uiState.incompleteChange?.failures?.map { it.resolve(contextFor("en-US").resources) }
 
     /** Starts the app with what Android has kept of a scan for "Taxes". */
     private fun returnWithScan() = viewModel(
