@@ -87,7 +87,7 @@ _Avoid_: Pending upload, dirty document, unsynced document
 ### Working through issues
 
 **Dispatcher**:
-The hourly run that starts issues released for agents, one after the other, and keeps the sessions it started going. It never changes code itself.
+The run every two hours that starts issues released for agents, one after the other, and keeps the sessions it started going. It never changes code itself.
 _Avoid_: Scheduler, bot, automation
 
 ### Verifying changes

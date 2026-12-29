@@ -15,4 +15,4 @@ Run typechecking regularly, single test files regularly, and the full test suite
 
 Once done, commit your work on the PR's branch (see "Implementation and review" and "Branch names" in `CLAUDE.md`).
 
-Then open a PR and follow `docs/agents/review.md` until its review is settled. That review takes the place of one in this session.
+Then open a PR and follow `docs/agents/review.md` to its last step. The review there takes the place of one in this session.
