@@ -269,7 +269,8 @@
     <string name="unsaved_scan_gone">Der noch nicht gespeicherte Scan ist nicht mehr da. Scanne das Dokument noch einmal.</string>
     <string name="unsaved_scan_waiting">Dein noch nicht gespeicherter Scan ist noch da. Du kannst ihn speichern, sobald das Archiv geöffnet ist.</string>
     <string name="unsaved_import_gone">Der noch nicht gespeicherte Import ist nicht mehr da. Importiere das PDF noch einmal.</string>
-    <string name="unsaved_import_waiting">Dein noch nicht gespeicherter Import ist noch da. Du kannst ihn speichern, sobald das Archiv geöffnet ist.</string>
+    <string name="unsaved_import_waiting">Dein Import wartet. Du kannst ihn speichern, sobald das Archiv geöffnet ist.</string>
+    <string name="unsaved_import_before_setup">Dein PDF ist da. Du kannst es speichern, sobald du ein Verzeichnis für das Archiv gewählt hast.</string>
     <string name="scanner_opening">Scanner wird geöffnet …</string>
     <string name="scan_needs_folder">Erstelle oder wähle vor dem Scannen einen Ordner</string>
     <string name="save_needs_folder">Wähle einen Ordner für das Dokument</string>

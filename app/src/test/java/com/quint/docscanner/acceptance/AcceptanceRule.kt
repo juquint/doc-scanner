@@ -46,6 +46,7 @@ import com.quint.docscanner.ArchiveViewModel
 import com.quint.docscanner.ColorTheme
 import com.quint.docscanner.MainActivity
 import com.quint.docscanner.R
+import com.quint.docscanner.UiText
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.FolderColor
@@ -64,8 +65,10 @@ import org.junit.rules.TemporaryFolder
 import org.junit.rules.TestRule
 import org.junit.runner.Description
 import org.junit.runners.model.Statement
+import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowUIModeManager
 import java.io.File
@@ -148,6 +151,7 @@ class AcceptanceRule : TestRule {
     fun pickDirectory(@StringRes button: Int, uri: Uri) {
         val matcher = hasText(text(button)) or hasContentDescription(text(button))
         compose.waitUntil(TIMEOUT_MILLIS) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        shadowOf(RuntimeEnvironment.getApplication()).clearNextStartedActivities()
         compose.onNode(matcher).performScrollTo().performClick()
         val picker = shadowOf(compose.activity).nextStartedActivityForResult
         assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, picker.intent.action)
@@ -182,6 +186,12 @@ class AcceptanceRule : TestRule {
         }
     }
 
+    /** Continues from the moment the user has opened the scanner, which then lies in front of the app. */
+    fun openScanner() = compose.runOnUiThread { viewModel().scannerOpened() }
+
+    /** The user leaves the scanner without a scan. */
+    fun cancelScan() = compose.runOnUiThread { viewModel().scannerClosed(UiText(R.string.scan_cancelled)) }
+
     /** Taps the button for importing and picks the file at [uri] in place of the system's file picker, or none with null. */
     fun pickPdf(uri: Uri?) {
         val picker = openPdfPicker()
@@ -204,6 +214,17 @@ class AcceptanceRule : TestRule {
     fun importPdf(uri: Uri) {
         pickPdf(uri)
         waitForText(text(R.string.name_import_title))
+    }
+
+    /**
+     * What another app does when the user shares the file at [uri] with this one: Android starts the activity that
+     * takes it, and that brings the main screen to the front again.
+     */
+    fun share(uri: Uri?): ActivityController<out Activity> {
+        val intent = Intent(Intent.ACTION_SEND).setType("application/pdf").apply { uri?.let { putExtra(Intent.EXTRA_STREAM, it) } }
+        val target = RuntimeEnvironment.getApplication().packageManager.queryIntentActivities(intent, 0).single().activityInfo
+        val screen = Class.forName(target.name).asSubclass(Activity::class.java)
+        return Robolectric.buildActivity(screen, intent.setClassName(target.packageName, target.name)).setup().pause().stop()
     }
 
     /** The copies of files that are being imported. */
@@ -239,9 +260,9 @@ class AcceptanceRule : TestRule {
 
     private fun documents(): List<ArchiveDocument> = state().documents
 
-    private fun state(): ArchiveUiState = compose.runOnUiThread<ArchiveUiState> {
-        ViewModelProvider(compose.activity)[ArchiveViewModel::class.java].uiState
-    }
+    private fun state(): ArchiveUiState = compose.runOnUiThread<ArchiveUiState> { viewModel().uiState }
+
+    private fun viewModel() = ViewModelProvider(compose.activity)[ArchiveViewModel::class.java]
 
     /** A text of the app in the language it currently has. */
     fun text(@StringRes id: Int, vararg args: Any): String = compose.activity.getString(id, *args)

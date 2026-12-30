@@ -64,6 +64,7 @@ fun <T> SettingsChoice(
     var isOpen by rememberSaveable { mutableStateOf(false) }
     SettingsRow(title, optionName(selected), onClick = { isOpen = true })
     if (!isOpen) return
+    KeepImportsWaiting()
     AlertDialog(
         onDismissRequest = { isOpen = false },
         title = { Text(title) },

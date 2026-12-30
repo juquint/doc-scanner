@@ -276,7 +276,8 @@
     <string name="unsaved_scan_gone">The scan that was not saved yet is no longer there. Scan the document again.</string>
     <string name="unsaved_scan_waiting">Your unsaved scan is still here. You can save it once the archive is open.</string>
     <string name="unsaved_import_gone">The import that was not saved yet is no longer there. Import the PDF again.</string>
-    <string name="unsaved_import_waiting">Your unsaved import is still here. You can save it once the archive is open.</string>
+    <string name="unsaved_import_waiting">Your import is waiting. You can save it once the archive is open.</string>
+    <string name="unsaved_import_before_setup">Your PDF is here. You can save it as soon as you have chosen a directory for the archive.</string>
     <string name="scanner_opening">Opening scanner…</string>
     <string name="scan_needs_folder">Create or select a folder before scanning</string>
     <string name="save_needs_folder">Choose a folder for the document</string>

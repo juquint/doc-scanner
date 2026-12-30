@@ -256,6 +256,7 @@ private fun FailedDocuments(documents: List<FailedDocument>, onSkip: (paths: Lis
         }
     }
     askedAbout?.let { paths ->
+        KeepImportsWaiting()
         AlertDialog(
             onDismissRequest = { askedAbout = null },
             title = { Text(stringResource(R.string.backup_restore_skip_title)) },
@@ -278,6 +279,7 @@ private fun FailedDocuments(documents: List<FailedDocument>, onSkip: (paths: Lis
 /** Offers to restore the backup that is in the folder the user has just chosen. */
 @Composable
 fun RestoreDialog(backup: OtherBackup, onRestore: () -> Unit, onDecline: () -> Unit) {
+    KeepImportsWaiting()
     AlertDialog(
         onDismissRequest = onDecline,
         // It can open while the user is typing elsewhere.
@@ -300,6 +302,7 @@ private fun RemoveLocationButton(enabled: Boolean, onRemove: () -> Unit) {
     var isAsking by rememberSaveable { mutableStateOf(false) }
     TextButton(onClick = { isAsking = true }, enabled = enabled) { Text(stringResource(R.string.backup_remove)) }
     if (isAsking) {
+        KeepImportsWaiting()
         AlertDialog(
             onDismissRequest = { isAsking = false },
             title = { Text(stringResource(R.string.backup_remove_title)) },

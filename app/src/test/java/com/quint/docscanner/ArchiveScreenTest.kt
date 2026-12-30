@@ -1296,7 +1296,6 @@ private fun TestArchiveScreen(
     }
     ArchiveScreen(
         state = screenState,
-        isScannerOpening = false,
         onChooseRoot = {},
         newFolderActions = NewFolderActions({}, { _, _ -> }, {}, {}),
         onSelectFolder = {},

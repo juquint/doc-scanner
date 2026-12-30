@@ -1,5 +1,6 @@
 package com.quint.docscanner.data
 
+import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -148,6 +149,8 @@ class ImportStore(
 
     /** Only what the other app does wrong is about this one file. A failure to write concerns them all. */
     private fun fetch(original: Original, target: File, checkActive: () -> Unit) {
+        // Another app could name a file that only this one may read.
+        if (original.uri.scheme != ContentResolver.SCHEME_CONTENT) throw RefusedException(ImportProblem.NOT_FETCHED)
         val output = storing { openForWriting(target) }
         try {
             fetching { contentResolver.openInputStream(original.uri) ?: throw IOException("Nothing was opened") }.use { input ->

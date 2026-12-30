@@ -12,7 +12,7 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 - Dokumente kannst du jetzt teilen, aus der Liste und aus dem geöffneten Dokument
 - Mehrere Dokumente kannst du jetzt auf einmal teilen, verschieben oder löschen: Halte eines in der Liste gedrückt oder wähle „Auswählen“ in seinem Menü und tippe dann die anderen an. Das gestrichelte Quadrat oben wählt alles aus, was Suche und Filter gerade zeigen
 - Dein Backup kannst du jetzt am PC durchsuchen: Die App legt am Backup-Ort die Seite DocScanner.html neben deine PDFs. Öffne sie zum Beispiel über das Netzlaufwerk im Browser. Du findest Dokumente wie in der App über Suche, Ordner, Art, Absender und Datum und öffnest sie mit einem Klick, nur im Text der Dokumente sucht sie nicht. Die Seite zeigt nur an und ändert nichts, und sie braucht kein Internet. Hast du schon ein Backup, entsteht sie nach dem Update, sobald du die App öffnest
-- PDFs, die du schon auf dem Handy hast, legst du jetzt auch in deinem Archiv ab: Tippe auf „PDF importieren“ über „Scannen“ und wähle die Datei aus. Danach vergibst du Ordner, Angaben und Name wie nach dem Scannen. Das Original bleibt, wo es ist
+- PDFs, die du schon auf dem Handy hast, legst du jetzt auch in deinem Archiv ab: Tippe auf „PDF importieren“ über „Scannen“ und wähle die Datei aus, oder teile ein PDF aus einer anderen App, zum Beispiel aus einer E-Mail, mit DocScanner. Danach vergibst du Ordner, Angaben und Name wie nach dem Scannen. Das Original bleibt, wo es ist
 
 ### Geändert
 

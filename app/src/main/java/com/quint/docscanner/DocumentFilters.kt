@@ -101,6 +101,7 @@ fun FilterSheet(
     onSortOrderChange: (DocumentSortOrder) -> Unit,
     onDismiss: () -> Unit
 ) {
+    KeepImportsWaiting()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         // Half open, it would hide rows in a small window or with a large font.
