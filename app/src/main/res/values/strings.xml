@@ -15,8 +15,9 @@
     <string name="documents">Documents</string>
     <string name="folders">Folders</string>
     <string name="scan">Scan</string>
+    <string name="import_pdf">Import PDF</string>
     <string name="setup_title">Set up your archive</string>
-    <string name="setup_purpose">DocScanner scans your papers, files them as PDFs in your folders and helps you find them again quickly.</string>
+    <string name="setup_purpose">DocScanner scans your papers, imports PDFs you already have, files them all in your folders and helps you find them again quickly.</string>
     <string name="setup_storage">Your documents are only in the directory you choose here, and in your backup if you set one up.</string>
     <string name="setup_restore">If you already have a backup, choose an empty directory here. You can then restore the backup in the settings.</string>
     <string name="setup_choose">Choose archive directory</string>
@@ -53,7 +54,7 @@
     <string name="reading_goes_on">The app reads the rest in the background. If that fails for a document, the app tries again later.</string>
     <string name="reading_unreadable">The app cannot read these PDFs, for example because of a password or damage. The search finds them only by name and details:</string>
     <string name="learned_senders">Learned senders</string>
-    <string name="no_learned_senders">None yet. When you enter or correct a sender after scanning, the app learns it.</string>
+    <string name="no_learned_senders">None yet. When you enter or correct a sender after scanning or during an import, the app learns it.</string>
     <string name="learned_sender_delete">Delete learned sender %1$s</string>
     <string name="learned_sender_delete_title">Delete learned sender?</string>
     <string name="learned_sender_delete_text">The app forgets \'%1$s\' and everything it recognizes this sender by. Your documents stay as they are.</string>
@@ -211,6 +212,11 @@
     <string name="discard_scan_text">The scanned pages are not saved yet. If you discard them, you have to scan the document again.</string>
     <string name="discard">Discard</string>
     <string name="keep_scan">Keep scan</string>
+    <string name="name_import_title">Name imported PDF</string>
+    <string name="imported_from">From the file \'%1$s\'</string>
+    <string name="discard_import_title">Discard import?</string>
+    <string name="discard_import_text">The PDF is not saved in your archive yet. The original stays where it is, so you can import it again.</string>
+    <string name="keep_import">Keep import</string>
     <string name="rename_title">Rename document</string>
     <string name="pdf_name">PDF name</string>
     <string name="pdf_name_hint">.pdf is added automatically if omitted</string>
@@ -256,6 +262,7 @@
     <string name="folder_color_updated">Folder color updated</string>
     <string name="document_saved">Document saved as %1$s</string>
     <string name="document_saved_before">This scan was already saved as %1$s in folder \'%2$s\'</string>
+    <string name="import_saved_before">This import was already saved as %1$s in folder \'%2$s\'</string>
     <string name="document_renamed">Document renamed to %1$s</string>
     <string name="document_moved">Document moved to \'%1$s\'</string>
     <string name="documents_moved">%1$s documents moved to \'%2$s\'</string>
@@ -268,6 +275,8 @@
     <string name="scan_cancelled">Scan cancelled</string>
     <string name="unsaved_scan_gone">The scan that was not saved yet is no longer there. Scan the document again.</string>
     <string name="unsaved_scan_waiting">Your unsaved scan is still here. You can save it once the archive is open.</string>
+    <string name="unsaved_import_gone">The import that was not saved yet is no longer there. Import the PDF again.</string>
+    <string name="unsaved_import_waiting">Your unsaved import is still here. You can save it once the archive is open.</string>
     <string name="scanner_opening">Opening scanner…</string>
     <string name="scan_needs_folder">Create or select a folder before scanning</string>
     <string name="save_needs_folder">Choose a folder for the document</string>
@@ -277,6 +286,10 @@
     <!-- What failed. The cause follows after a colon, see error_with_cause -->
     <string name="failed_retain_access">Could not retain access to that folder</string>
     <string name="failed_open_scanner">Could not open scanner</string>
+    <string name="failed_import">Nothing was imported</string>
+    <string name="import_not_fetched">\'%1$s\' was not imported because the file could not be fetched completely</string>
+    <string name="import_empty">\'%1$s\' was not imported because the file is empty</string>
+    <string name="import_not_a_pdf">\'%1$s\' was not imported because it is not a PDF</string>
     <string name="failed_select_archive">Could not select archive</string>
     <string name="failed_open_archive">Could not open archive</string>
     <string name="failed_create_folder">Could not create folder</string>
@@ -312,8 +325,9 @@
     <string name="cause_document_not_moved">The storage provider did not move it. It may not be able to, or the document may be open on a computer. It is unchanged</string>
     <string name="cause_move_unconfirmed">The folders could not be checked, so it is not certain whether the document was moved</string>
     <string name="cause_move_not_noted">The phone could not store anything. Its storage may be full. The document is unchanged</string>
-    <string name="cause_pdf_not_saved">The PDF could not be saved, or this could not be confirmed. Save the scan again</string>
-    <string name="cause_scan_not_readable">Could not open scanned PDF</string>
+    <string name="cause_pdf_not_saved">The PDF could not be saved, or this could not be confirmed. Save it again</string>
+    <string name="cause_scan_not_readable">Could not open the PDF</string>
+    <string name="cause_no_room">There is not enough free space on this phone</string>
     <string name="cause_metadata_missing">Document metadata is unavailable</string>
     <string name="cause_metadata_not_indexed">Could not index document metadata</string>
     <string name="cause_access_lost">Android no longer grants access to this archive. Select the same directory again</string>

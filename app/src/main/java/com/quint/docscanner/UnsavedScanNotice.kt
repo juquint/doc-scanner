@@ -16,11 +16,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
-/** Says that a scan waits for the archive, or that it is gone. Shows nothing if neither is the case. */
+/** Says that a scan or an import waits for the archive, or that it is gone. Shows nothing if neither is the case. */
 @Composable
 fun UnsavedScanNotice(state: ArchiveUiState, onDismissLostScan: () -> Unit) {
     val isLost = state.lostScan != null
     if (!isLost && !state.isScanWaiting) return
+    val isImport = (if (isLost) state.lostScan.importedName else state.importedName) != null
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -30,7 +31,14 @@ fun UnsavedScanNotice(state: ArchiveUiState, onDismissLostScan: () -> Unit) {
     ) {
         Row {
             Text(
-                stringResource(if (isLost) R.string.unsaved_scan_gone else R.string.unsaved_scan_waiting),
+                stringResource(
+                    when {
+                        isLost && isImport -> R.string.unsaved_import_gone
+                        isLost -> R.string.unsaved_scan_gone
+                        isImport -> R.string.unsaved_import_waiting
+                        else -> R.string.unsaved_scan_waiting
+                    }
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f).padding(16.dp)
             )

@@ -72,7 +72,7 @@ import java.io.File
 
 /**
  * Runs the real [MainActivity] against a fresh [SampleArchive]. Only what needs a device is replaced: the folder picker
- * ([openSampleArchive]), the scanner ([finishScan]), reading the pages of a PDF ([pdfs]) and drawing them ([viewer]).
+ * ([openSampleArchive]), the file picker ([pickPdf]), the scanner ([finishScan]), reading the pages of a PDF ([pdfs]) and drawing them ([viewer]).
  */
 class AcceptanceRule : TestRule {
     val compose = createAndroidComposeRule<MainActivity>()
@@ -80,6 +80,10 @@ class AcceptanceRule : TestRule {
         private set
 
     lateinit var backupLocation: SampleBackupLocation
+        private set
+
+    /** What there is to import. */
+    lateinit var files: SampleFiles
         private set
 
     private var scans = 0
@@ -103,6 +107,7 @@ class AcceptanceRule : TestRule {
             forgetProcessSingletons()
             archive = SampleArchive(temporaryFolder.root)
             backupLocation = SampleBackupLocation(temporaryFolder.root)
+            files = SampleFiles(temporaryFolder.newFolder())
             // Runs background work only once a test says that its conditions are met.
             val configuration = Configuration.Builder()
                 .setExecutor(SynchronousExecutor())
@@ -176,6 +181,34 @@ class AcceptanceRule : TestRule {
             viewModel.prepareScannedPdf(Uri.fromFile(scan), listOf(Uri.fromFile(scan)))
         }
     }
+
+    /** Taps the button for importing and picks the file at [uri] in place of the system's file picker, or none with null. */
+    fun pickPdf(uri: Uri?) {
+        val picker = openPdfPicker()
+        compose.runOnUiThread { answerPdfPicker(picker, uri) }
+    }
+
+    /** What the button for importing asks Android for. */
+    fun openPdfPicker(): Intent {
+        compose.onNodeWithText(text(R.string.import_pdf)).performClick()
+        val picker = shadowOf(compose.activity).nextStartedActivityForResult.intent
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, picker.action)
+        return picker
+    }
+
+    fun answerPdfPicker(picker: Intent, uri: Uri?) = shadowOf(compose.activity).receiveResult(
+        picker, if (uri == null) Activity.RESULT_CANCELED else Activity.RESULT_OK, uri?.let { Intent().setData(it) }
+    )
+
+    /** Picks a PDF and waits for the dialog that names it. */
+    fun importPdf(uri: Uri) {
+        pickPdf(uri)
+        waitForText(text(R.string.name_import_title))
+    }
+
+    /** The copies of files that are being imported. */
+    fun importCopies(): List<File> =
+        File(RuntimeEnvironment.getApplication().noBackupFilesDir, "imports").listFiles().orEmpty().toList()
 
     /** What the app has stored about the document with this file name. */
     fun document(name: String): ArchiveDocument = documents().single { it.name == name }

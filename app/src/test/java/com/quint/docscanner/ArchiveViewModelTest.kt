@@ -13,6 +13,7 @@ import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.FolderUnconfirmedException
 import com.quint.docscanner.data.FolderExistsException
 import com.quint.docscanner.data.FolderAttempt
+import com.quint.docscanner.data.ImportStore
 import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.data.ReadingProgress
 import com.quint.docscanner.data.SavedScan
@@ -53,6 +54,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
 import org.mockito.Mockito.mock
 import org.robolectric.shadows.ShadowLog
 import java.io.IOException
@@ -2153,6 +2155,7 @@ class ArchiveViewModelTest {
         ),
         learnedSenders = learnedSenders,
         textSearch = textSearch,
+        importStore = ImportStore(RuntimeEnvironment.getApplication()),
         savedState = savedState,
         currentTime = { LocalDateTime.of(2026, 8, 30, 12, 34, 56) }
     )

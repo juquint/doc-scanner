@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
@@ -63,6 +65,7 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -120,6 +123,7 @@ import com.quint.docscanner.data.ArchiveFolder
 import com.quint.docscanner.data.ArchiveRepository
 import com.quint.docscanner.data.DocumentDetails
 import com.quint.docscanner.data.FolderColor
+import com.quint.docscanner.data.ImportStore
 import com.quint.docscanner.data.RoomLearnedSenders
 import com.quint.docscanner.reading.RoomTextSearch
 import com.quint.docscanner.recognition.DocumentRecognizer
@@ -177,6 +181,14 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocumentTree()
     ) { uri -> if (uri != null) backupViewModel.chooseLocation(uri) }
 
+    /** Whether the file picker was opened and has not answered yet. */
+    private var isPickerOpen = false
+
+    private val pdfLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        isPickerOpen = false
+        if (uri != null) archiveViewModel.importPdf(uri)
+    }
+
     private val scannerLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { activityResult ->
@@ -216,7 +228,8 @@ class MainActivity : ComponentActivity() {
                 ArchiveRepository(applicationContext),
                 DocumentRecognizer(MlKitPageTextReader(applicationContext)),
                 RoomLearnedSenders(ArchiveDatabase.getInstance(applicationContext).learnedSenderDao()),
-                RoomTextSearch(ArchiveDatabase.getInstance(applicationContext).documentTextDao())
+                RoomTextSearch(ArchiveDatabase.getInstance(applicationContext).documentTextDao()),
+                ImportStore(applicationContext)
             )
         )[ArchiveViewModel::class.java]
         backupViewModel = ViewModelProvider(
@@ -296,6 +309,7 @@ class MainActivity : ComponentActivity() {
                     onSelectFolder = archiveViewModel::selectFolder,
                     onUpdateFolderColor = archiveViewModel::updateFolderColor,
                     onScan = ::startScan,
+                    onImport = ::startImport,
                     documentActions = documentActions,
                     selectionActions = selectionActions,
                     pdfContent = pdfContent,
@@ -364,9 +378,18 @@ class MainActivity : ComponentActivity() {
         isUpdateUnseen = installedVersion.isUnseenUpdate()
     }
 
+    /** Whether a scan or an import can begin. It would replace one that has begun or is still to be saved. */
+    private fun canStartPending(): Boolean = !isPickerOpen &&
+        archiveViewModel.uiState.let { it.pendingScanUri == null && !it.isImporting }
+
+    private fun startImport() {
+        if (!canStartPending() || isScannerOpening) return
+        isPickerOpen = true
+        pdfLauncher.launch(arrayOf("application/pdf"))
+    }
+
     private fun startScan() {
-        // It would replace the one that is still to be saved.
-        if (archiveViewModel.uiState.pendingScanUri != null) return
+        if (!canStartPending()) return
         if (archiveViewModel.uiState.scanFolder == null) {
             archiveViewModel.showMessage(UiText(R.string.scan_needs_folder))
             return
@@ -452,6 +475,7 @@ fun ArchiveScreen(
     onSelectFolder: (ArchiveFolder) -> Unit,
     onUpdateFolderColor: (ArchiveFolder, FolderColor) -> Unit,
     onScan: () -> Unit,
+    onImport: () -> Unit,
     documentActions: DocumentActions,
     selectionActions: SelectionActions,
     /** What there is to show of the document in the viewer. */
@@ -495,12 +519,15 @@ fun ArchiveScreen(
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     // Opened through the notice. The settings open the page themselves, because it leads back to them.
     var whatsNewOpen by rememberSaveable { mutableStateOf(false) }
-    val busy = state.isLoading || isScannerOpening
+    val busy = state.isLoading || isScannerOpening || state.isImporting
     // On the page for reconnecting and on that with the folders, the selection waits until its list is back.
     val isSelecting =
         state.selection != null && destination == ArchiveDestination.DOCUMENTS && !state.archiveLoadFailed
     val showsScanButton = destination == ArchiveDestination.DOCUMENTS && !isSelecting &&
         state.scanFolder != null && !state.isScanWaiting
+    // Its dialog can create the first folder, but not before the archive is there.
+    val showsImportButton = showsScanButton || destination == ArchiveDestination.DOCUMENTS && !isSelecting &&
+        state.hasLoadedArchive && !state.archiveLoadFailed && !state.isScanWaiting
     val snackbarHostState = remember { SnackbarHostState() }
     val screenStates = rememberSaveableStateHolder()
     val resources = LocalResources.current
@@ -603,15 +630,23 @@ fun ArchiveScreen(
                     }
                 },
                 floatingActionButton = {
-                    if (showsScanButton) {
-                        ExtendedFloatingActionButton(
-                            onClick = onScan,
-                            expanded = !busy,
-                            containerColor = floatingButtonColor(),
-                            // As below, the text is not there for a screen reader.
-                            icon = { Icon(Icons.Default.Scanner, stringResource(R.string.scan)) },
-                            text = { Text(stringResource(R.string.scan)) }
-                        )
+                    if (showsImportButton) {
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            ImportButton(onImport)
+                            if (showsScanButton) {
+                                ExtendedFloatingActionButton(
+                                    onClick = onScan,
+                                    expanded = !busy,
+                                    containerColor = floatingButtonColor(),
+                                    // As below, the text is not there for a screen reader.
+                                    icon = { Icon(Icons.Default.Scanner, stringResource(R.string.scan)) },
+                                    text = { Text(stringResource(R.string.scan)) }
+                                )
+                            }
+                        }
                     }
                     if (destination == ArchiveDestination.FOLDERS && !state.archiveLoadFailed) {
                         ExtendedFloatingActionButton(
@@ -636,8 +671,8 @@ fun ArchiveScreen(
                             if (state.archiveLoadFailed) {
                                 ArchiveReconnectContent(
                                     onChooseRoot = onChooseRoot,
-                                    // The button is in front of the page.
-                                    bottomSpace = if (showsScanButton) 88.dp else 0.dp
+                                    // The buttons are in front of the page.
+                                    bottomSpace = if (showsScanButton) 140.dp else 0.dp
                                 )
                             } else key(state.rootUri) {
                                 // The place, an open filter and what is chosen in it belong to one archive.
@@ -726,6 +761,26 @@ fun ArchiveScreen(
     }
 }
 
+/** Smaller than the button for scanning, which is what the app is for. */
+@Composable
+private fun ImportButton(onClick: () -> Unit) {
+    FloatingActionButton(
+        onClick = onClick,
+        modifier = Modifier.height(40.dp),
+        shape = MaterialTheme.shapes.medium,
+        containerColor = MaterialTheme.colorScheme.secondaryContainer
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp)
+        ) {
+            Icon(Icons.Default.FileOpen, null, Modifier.size(20.dp))
+            Text(stringResource(R.string.import_pdf), style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
 @Composable
 private fun DocumentsContent(
     state: ArchiveUiState,
@@ -761,7 +816,8 @@ private fun DocumentsContent(
             start = 20.dp,
             top = 12.dp,
             end = 20.dp,
-            bottom = 100.dp
+            // For the buttons in front of the list.
+            bottom = 152.dp
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -1349,6 +1405,7 @@ private fun DocumentNameDialog(
 ) {
     val dates = dateFormats()
     val isNamingScan = state.scanToName != null
+    val importedName = state.importedName
     val isRenaming = state.documentBeingRenamed != null
     if (!isNamingScan && !isRenaming) return
 
@@ -1390,7 +1447,17 @@ private fun DocumentNameDialog(
         },
         // A tap next to it happens too easily for what a scan costs. The back gesture asks first.
         properties = DialogProperties(dismissOnClickOutside = !isNamingScan),
-        title = { Text(stringResource(if (isNamingScan) R.string.name_scan_title else R.string.rename_title)) },
+        title = {
+            Text(
+                stringResource(
+                    when {
+                        !isNamingScan -> R.string.rename_title
+                        importedName != null -> R.string.name_import_title
+                        else -> R.string.name_scan_title
+                    }
+                )
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // With the keyboard open, not everything fits. An error stays in view below.
@@ -1399,6 +1466,15 @@ private fun DocumentNameDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (isNamingScan) {
+                        if (importedName != null) {
+                            Text(
+                                stringResource(R.string.imported_from, importedName),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         FolderField(
                             folder = state.scanFolder,
                             folders = state.folders,
@@ -1503,21 +1579,30 @@ private fun DocumentNameDialog(
         )
     }
     if (isAskingToDiscard) {
-        DiscardScanDialog(busy, onDiscard = onCancelPendingScan, onKeep = { isAskingToDiscard = false })
+        DiscardScanDialog(
+            isImport = importedName != null,
+            busy = busy,
+            onDiscard = onCancelPendingScan,
+            onKeep = { isAskingToDiscard = false }
+        )
     }
 }
 
-/** Going back once more keeps the scan, so that one gesture too many cannot cost it. */
+/** Going back once more keeps the scan or the import, so that one gesture too many cannot cost it. */
 @Composable
-private fun DiscardScanDialog(busy: Boolean, onDiscard: () -> Unit, onKeep: () -> Unit) {
+private fun DiscardScanDialog(isImport: Boolean, busy: Boolean, onDiscard: () -> Unit, onKeep: () -> Unit) {
     AlertDialog(
         onDismissRequest = onKeep,
-        title = { Text(stringResource(R.string.discard_scan_title)) },
-        text = { Text(stringResource(R.string.discard_scan_text)) },
+        title = { Text(stringResource(if (isImport) R.string.discard_import_title else R.string.discard_scan_title)) },
+        text = { Text(stringResource(if (isImport) R.string.discard_import_text else R.string.discard_scan_text)) },
         confirmButton = {
             Button(onClick = onDiscard, enabled = !busy) { Text(stringResource(R.string.discard)) }
         },
-        dismissButton = { TextButton(onClick = onKeep) { Text(stringResource(R.string.keep_scan)) } }
+        dismissButton = {
+            TextButton(onClick = onKeep) {
+                Text(stringResource(if (isImport) R.string.keep_import else R.string.keep_scan))
+            }
+        }
     )
 }
 

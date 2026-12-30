@@ -41,6 +41,15 @@ fun suggestName(
     return firstFreeName(DocumentNamePolicy.cleanScanName(name), takenNames)
 }
 
+/**
+ * The name for an import about which nothing is known, made of the name the file had before. Gets a number
+ * if one of [takenNames] is already called that. Null if no usable character is left of it.
+ */
+fun importName(originalName: String, takenNames: Collection<String>): String? {
+    val fileName = DocumentNamePolicy.withExtension(DocumentNamePolicy.cleanScanName(originalName))
+    return fileName.dropLast(DocumentNamePolicy.EXTENSION.length).ifBlank { null }?.let { firstFreeName(it, takenNames) }
+}
+
 /** [name], with a number if one of [takenNames] is already called that. */
 internal fun firstFreeName(name: String, takenNames: Collection<String>): String =
     (sequenceOf(name) + generateSequence(2) { it + 1 }.map { "$name ($it)" }).first { candidate ->

@@ -5,8 +5,8 @@ import android.os.Bundle
 import java.time.LocalDateTime
 
 /**
- * What Android keeps of a pending scan, or of a lost one the user does not know about yet, when it ends the app
- * in the background. The dialog keeps what was typed.
+ * What Android keeps of a pending scan or import, or of a lost one the user does not know about yet, when it ends
+ * the app in the background. The dialog keeps what was typed.
  */
 class UnsavedScan(
     val uri: Uri,
@@ -14,7 +14,9 @@ class UnsavedScan(
     val scannedAt: LocalDateTime,
     /** The archive that the folder called [folderName] was chosen in. */
     val rootUri: Uri?,
-    val folderName: String?
+    val folderName: String?,
+    /** What the file was called before it was imported, or null for a scan. */
+    val importedName: String? = null
 ) {
     fun toBundle() = Bundle().apply {
         putString(URI, uri.toString())
@@ -22,6 +24,7 @@ class UnsavedScan(
         putString(SCANNED_AT, scannedAt.toString())
         putString(ROOT, rootUri?.toString())
         putString(FOLDER, folderName)
+        putString(IMPORTED_NAME, importedName)
     }
 
     companion object {
@@ -32,7 +35,8 @@ class UnsavedScan(
                 pages = bundle.getStringArrayList(PAGES).orEmpty().map(Uri::parse),
                 scannedAt = LocalDateTime.parse(bundle.getString(SCANNED_AT) ?: return null),
                 rootUri = bundle.getString(ROOT)?.let(Uri::parse),
-                folderName = bundle.getString(FOLDER)
+                folderName = bundle.getString(FOLDER),
+                importedName = bundle.getString(IMPORTED_NAME)
             )
         }
 
@@ -41,5 +45,6 @@ class UnsavedScan(
         private const val SCANNED_AT = "scanned_at"
         private const val ROOT = "root"
         private const val FOLDER = "folder"
+        private const val IMPORTED_NAME = "imported_name"
     }
 }

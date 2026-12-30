@@ -84,7 +84,7 @@ class ArchiveScreenTest {
         composeRule.onNodeWithText("Set up your archive").assertIsDisplayed()
         composeRule.onNodeWithText("Choose archive directory").assertIsDisplayed()
         composeRule.onNodeWithText(
-            "DocScanner scans your papers, files them as PDFs in your folders and helps you find them again quickly."
+            "DocScanner scans your papers, imports PDFs you already have, files them all in your folders and helps you find them again quickly."
         ).assertIsDisplayed()
     }
 
@@ -1302,6 +1302,7 @@ private fun TestArchiveScreen(
         onSelectFolder = {},
         onUpdateFolderColor = onUpdateFolderColor,
         onScan = {},
+        onImport = {},
         documentActions = DocumentActions({}, { _, _ -> }, {}, {}, onBeginRename, {}, onBeginEditDetails, onRequestDelete),
         selectionActions = SelectionActions({}, {}, {}, {}, {}, {}, {}, {}),
         pdfContent = PdfContent.Loading,
