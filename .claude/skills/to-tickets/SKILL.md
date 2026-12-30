@@ -31,6 +31,7 @@ Break the work into **tracer bullet** tickets.
 - A completed slice is demoable or verifiable on its own
 - Each slice is sized to fit in a single fresh context window
 - Any prefactoring should be done first
+- **Risky** work, as `implement-spec` defines it, is bundled into as few tickets as the other rules allow, the earliest where possible. The tickets after it reuse what it built. This keeps the delicate part in one place and leaves the rest to the cheaper model. `implement-spec` picks the model, so a ticket names none
 
 </vertical-slice-rules>
 
