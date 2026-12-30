@@ -127,6 +127,7 @@ import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.ImportStore
 import com.quint.docscanner.data.RoomLearnedSenders
 import com.quint.docscanner.reading.RoomTextSearch
+import com.quint.docscanner.reading.AndroidPdfPageDrawer
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.MlKitPageTextReader
 import com.quint.docscanner.recognition.kindShownIn
@@ -229,7 +230,8 @@ class MainActivity : ComponentActivity() {
                 DocumentRecognizer(MlKitPageTextReader(applicationContext)),
                 RoomLearnedSenders(ArchiveDatabase.getInstance(applicationContext).learnedSenderDao()),
                 RoomTextSearch(ArchiveDatabase.getInstance(applicationContext).documentTextDao()),
-                ImportStore(applicationContext)
+                ImportStore(applicationContext),
+                AndroidPdfPageDrawer()
             )
         )[ArchiveViewModel::class.java]
         backupViewModel = ViewModelProvider(
@@ -306,63 +308,65 @@ class MainActivity : ComponentActivity() {
                 if (viewerViewModel.contentOf(openDocument) is PdfContent.NotLoaded) archiveViewModel.lookForOpenDocument()
             }
             DocScannerTheme(colorTheme) {
-                WatchOwnDialogs(onChange = archiveViewModel::ownDialogsChanged) { ArchiveScreen(
-                    state = archiveViewModel.uiState,
-                    onChooseRoot = { archiveRootLauncher.launch(archiveViewModel.uiState.rootUri) },
-                    newFolderActions = newFolderActions,
-                    onSelectFolder = archiveViewModel::selectFolder,
-                    onUpdateFolderColor = archiveViewModel::updateFolderColor,
-                    onScan = ::startScan,
-                    onImport = ::startImport,
-                    documentActions = documentActions,
-                    selectionActions = selectionActions,
-                    pdfContent = pdfContent,
-                    onRetryOpening = viewerViewModel::retry,
-                    onCloseDocument = archiveViewModel::closeDocument,
-                    onChooseScanFolder = archiveViewModel::chooseScanFolder,
-                    onSavePendingScan = archiveViewModel::savePendingScan,
-                    onCancelPendingScan = archiveViewModel::cancelPendingScan,
-                    onRenameDocument = archiveViewModel::renameDocument,
-                    onCancelRename = archiveViewModel::cancelRename,
-                    moveActions = moveActions,
-                    onUpdateDocumentDetails = archiveViewModel::updateDocumentDetails,
-                    onCancelEditDetails = archiveViewModel::cancelEditDetails,
-                    onConfirmDelete = archiveViewModel::confirmDelete,
-                    onCancelDelete = archiveViewModel::cancelDelete,
-                    onSearchQueryChange = archiveViewModel::updateSearchQuery,
-                    onFolderFilterChange = archiveViewModel::updateFolderFilter,
-                    onSortOrderChange = archiveViewModel::updateSortOrder,
-                    onDateFilterChange = archiveViewModel::updateDateFilter,
-                    onKindFilterChange = archiveViewModel::updateKindFilter,
-                    onSenderFilterChange = archiveViewModel::updateSenderFilter,
-                    onResetFilters = archiveViewModel::resetFilters,
-                    language = language,
-                    onLanguageChange = {
-                        it.saveAsAppLanguage(this)
-                        language = it
-                    },
-                    appearance = appearance,
-                    onAppearanceChange = {
-                        it.save(this)
-                        appearance = it
-                    },
-                    colorTheme = colorTheme,
-                    onColorThemeChange = {
-                        it.save(this)
-                        colorTheme = it
-                    },
-                    onDeleteLearnedSender = archiveViewModel::deleteLearnedSender,
-                    backup = backupViewModel.uiState,
-                    backupActions = backupActions,
-                    installedVersion = installedVersion.name,
-                    isUpdateUnseen = isUpdateUnseen,
-                    onUpdateSeen = {
-                        installedVersion.markSeen()
-                        isUpdateUnseen = false
-                    },
-                    onMessageShown = archiveViewModel::messageShown,
-                    onDismissLostScan = archiveViewModel::forgetLostScan
-                ) }
+                WatchOwnDialogs(onChange = archiveViewModel::ownDialogsChanged) {
+                    ArchiveScreen(
+                        state = archiveViewModel.uiState,
+                        onChooseRoot = { archiveRootLauncher.launch(archiveViewModel.uiState.rootUri) },
+                        newFolderActions = newFolderActions,
+                        onSelectFolder = archiveViewModel::selectFolder,
+                        onUpdateFolderColor = archiveViewModel::updateFolderColor,
+                        onScan = ::startScan,
+                        onImport = ::startImport,
+                        documentActions = documentActions,
+                        selectionActions = selectionActions,
+                        pdfContent = pdfContent,
+                        onRetryOpening = viewerViewModel::retry,
+                        onCloseDocument = archiveViewModel::closeDocument,
+                        onChooseScanFolder = archiveViewModel::chooseScanFolder,
+                        onSavePendingScan = archiveViewModel::savePendingScan,
+                        onCancelPendingScan = archiveViewModel::cancelPendingScan,
+                        onRenameDocument = archiveViewModel::renameDocument,
+                        onCancelRename = archiveViewModel::cancelRename,
+                        moveActions = moveActions,
+                        onUpdateDocumentDetails = archiveViewModel::updateDocumentDetails,
+                        onCancelEditDetails = archiveViewModel::cancelEditDetails,
+                        onConfirmDelete = archiveViewModel::confirmDelete,
+                        onCancelDelete = archiveViewModel::cancelDelete,
+                        onSearchQueryChange = archiveViewModel::updateSearchQuery,
+                        onFolderFilterChange = archiveViewModel::updateFolderFilter,
+                        onSortOrderChange = archiveViewModel::updateSortOrder,
+                        onDateFilterChange = archiveViewModel::updateDateFilter,
+                        onKindFilterChange = archiveViewModel::updateKindFilter,
+                        onSenderFilterChange = archiveViewModel::updateSenderFilter,
+                        onResetFilters = archiveViewModel::resetFilters,
+                        language = language,
+                        onLanguageChange = {
+                            it.saveAsAppLanguage(this)
+                            language = it
+                        },
+                        appearance = appearance,
+                        onAppearanceChange = {
+                            it.save(this)
+                            appearance = it
+                        },
+                        colorTheme = colorTheme,
+                        onColorThemeChange = {
+                            it.save(this)
+                            colorTheme = it
+                        },
+                        onDeleteLearnedSender = archiveViewModel::deleteLearnedSender,
+                        backup = backupViewModel.uiState,
+                        backupActions = backupActions,
+                        installedVersion = installedVersion.name,
+                        isUpdateUnseen = isUpdateUnseen,
+                        onUpdateSeen = {
+                            installedVersion.markSeen()
+                            isUpdateUnseen = false
+                        },
+                        onMessageShown = archiveViewModel::messageShown,
+                        onDismissLostScan = archiveViewModel::forgetLostScan
+                    )
+                }
             }
         }
     }
@@ -1472,13 +1476,7 @@ private fun DocumentNameDialog(
                 ) {
                     if (isNamingScan) {
                         if (importedName != null) {
-                            Text(
-                                stringResource(R.string.imported_from, importedName),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            ImportedFile(importedName, state.firstPage, state.isRecognizing, state.isImportUnreadable)
                         }
                         FolderField(
                             folder = state.scanFolder,

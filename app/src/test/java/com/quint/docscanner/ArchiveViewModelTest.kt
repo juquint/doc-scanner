@@ -2156,6 +2156,7 @@ class ArchiveViewModelTest {
         learnedSenders = learnedSenders,
         textSearch = textSearch,
         importStore = ImportStore(RuntimeEnvironment.getApplication()),
+        pdfPageDrawer = { throw AssertionError("No test here imports a PDF") },
         savedState = savedState,
         currentTime = { LocalDateTime.of(2026, 8, 30, 12, 34, 56) }
     )

@@ -2,6 +2,7 @@ package com.quint.docscanner.data
 
 import android.content.ContentResolver
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.system.ErrnoException
@@ -47,6 +48,8 @@ class ImportStore(
     private val openForWriting: (File) -> FileOutputStream = ::FileOutputStream
 ) {
     private val directory = File(context.noBackupFilesDir, "imports")
+    /** For the images of pages, which only exist while they are recognised. */
+    private val pageDirectory = File(context.cacheDir, "import-pages")
     private val contentResolver = context.contentResolver
 
     /**
@@ -80,6 +83,24 @@ class ImportStore(
         }
     }
 
+    /** Runs [read] on files with the [images] of pages of [copy], and deletes them again. */
+    suspend fun <T> withPageImages(copy: Uri, images: List<Bitmap>, read: suspend (List<Uri>) -> T): T {
+        val files = images.indices.map { File(pageDirectory, "${copy.id}.$it.jpg") }
+        try {
+            withContext(Dispatchers.IO) {
+                if (!pageDirectory.isDirectory && !pageDirectory.mkdirs()) throw IOException("Could not create the folder for pages")
+                files.zip(images).forEach { (file, image) ->
+                    file.outputStream().use {
+                        if (!image.compress(Bitmap.CompressFormat.JPEG, IMAGE_QUALITY, it)) throw IOException("Could not write a page")
+                    }
+                }
+            }
+            return read(files.map(Uri::fromFile))
+        } finally {
+            files.forEach { it.delete() }
+        }
+    }
+
     suspend fun discard(copy: Uri) = withContext(Dispatchers.IO) { delete(copy) }
 
     /** Keeps [copy], which Android has kept the address of, from being deleted as a leftover. */
@@ -94,7 +115,10 @@ class ImportStore(
 
     /** Deletes what the app has left behind when it was ended. */
     suspend fun deleteLeftovers() = withContext(Dispatchers.IO) {
-        directory.listFiles().orEmpty().filterNot { it.nameWithoutExtension in inUse }.forEach { it.delete() }
+        listOf(directory, pageDirectory).flatMap { it.listFiles().orEmpty().asList() }
+            // Every name begins with the id of the copy.
+            .filterNot { it.name.substringBefore('.') in inUse }
+            .forEach { it.delete() }
     }
 
     private fun delete(copy: Uri) {
@@ -211,6 +235,7 @@ class ImportStore(
         const val TAG = "ImportStore"
         const val UNFINISHED = ".part"
         const val FINISHED = ".pdf"
+        const val IMAGE_QUALITY = 95
         const val BUFFER_SIZE = 64 * 1024
         const val PDF_MARK_WITHIN = 1024
 
