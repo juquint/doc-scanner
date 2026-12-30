@@ -186,9 +186,9 @@ class MainActivity : ComponentActivity() {
     /** Whether the file picker was opened and has not answered yet. */
     private var isPickerOpen = false
 
-    private val pdfLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    private val pdfLauncher = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         isPickerOpen = false
-        if (uri != null) archiveViewModel.importPdf(uri)
+        if (uris.isNotEmpty()) archiveViewModel.importPdfs(uris)
     }
 
     private val scannerLauncher = registerForActivityResult(
@@ -243,8 +243,8 @@ class MainActivity : ComponentActivity() {
             ViewerViewModel.Factory(PdfLoader(applicationContext, AndroidPdfOpener(applicationContext)))
         )[ViewerViewModel::class.java]
         lifecycleScope.launch {
-            SharedPdfs.collect { pdf ->
-                archiveViewModel.importPdf(pdf.uri).invokeOnCompletion { pdf.isTaken.complete(Unit) }
+            SharedPdfs.collect { files ->
+                archiveViewModel.importPdfs(files.uris).invokeOnCompletion { files.isTaken.complete(Unit) }
             }
         }
         appearance = Appearance.current(this)
@@ -325,6 +325,8 @@ class MainActivity : ComponentActivity() {
                         onChooseScanFolder = archiveViewModel::chooseScanFolder,
                         onSavePendingScan = archiveViewModel::savePendingScan,
                         onCancelPendingScan = archiveViewModel::cancelPendingScan,
+                        onSkipImport = archiveViewModel::skipImport,
+                        onCancelAllImports = archiveViewModel::cancelAllImports,
                         onRenameDocument = archiveViewModel::renameDocument,
                         onCancelRename = archiveViewModel::cancelRename,
                         moveActions = moveActions,
@@ -490,6 +492,8 @@ fun ArchiveScreen(
     onChooseScanFolder: (ArchiveFolder) -> Unit,
     onSavePendingScan: (name: String, details: DocumentDetails, suggestionSeen: Boolean) -> Unit,
     onCancelPendingScan: () -> Unit,
+    onSkipImport: () -> Unit,
+    onCancelAllImports: () -> Unit,
     onRenameDocument: (String) -> Unit,
     onCancelRename: () -> Unit,
     moveActions: MoveActions,
@@ -740,6 +744,8 @@ fun ArchiveScreen(
             onNewFolder = newFolderActions.onBegin,
             onSavePendingScan = onSavePendingScan,
             onCancelPendingScan = onCancelPendingScan,
+            onSkipImport = onSkipImport,
+            onCancelAllImports = onCancelAllImports,
             onRenameDocument = onRenameDocument,
             onCancelRename = onCancelRename
         )
@@ -1409,12 +1415,15 @@ private fun DocumentNameDialog(
     onNewFolder: () -> Unit,
     onSavePendingScan: (name: String, details: DocumentDetails, suggestionSeen: Boolean) -> Unit,
     onCancelPendingScan: () -> Unit,
+    onSkipImport: () -> Unit,
+    onCancelAllImports: () -> Unit,
     onRenameDocument: (String) -> Unit,
     onCancelRename: () -> Unit
 ) {
     val dates = dateFormats()
     val isNamingScan = state.scanToName != null
     val importedName = state.importedName
+    val row = state.importRow.takeIf { it.current != null && it.hasSeveral }
     val isRenaming = state.documentBeingRenamed != null
     if (!isNamingScan && !isRenaming) return
 
@@ -1457,15 +1466,24 @@ private fun DocumentNameDialog(
         // A tap next to it happens too easily for what a scan costs. The back gesture asks first.
         properties = DialogProperties(dismissOnClickOutside = !isNamingScan),
         title = {
-            Text(
-                stringResource(
-                    when {
-                        !isNamingScan -> R.string.rename_title
-                        importedName != null -> R.string.name_import_title
-                        else -> R.string.name_scan_title
-                    }
+            Column {
+                Text(
+                    stringResource(
+                        when {
+                            !isNamingScan -> R.string.rename_title
+                            importedName != null -> R.string.name_import_title
+                            else -> R.string.name_scan_title
+                        }
+                    )
                 )
-            )
+                if (row != null) {
+                    Text(
+                        stringResource(R.string.import_position, row.position, row.total),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1475,6 +1493,7 @@ private fun DocumentNameDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (isNamingScan) {
+                        state.noticesInDialog.forEach { Text(it.resolve(), style = MaterialTheme.typography.bodyMedium) }
                         if (importedName != null) {
                             ImportedFile(importedName, state.firstPage, state.isRecognizing, state.isImportUnreadable)
                         }
@@ -1564,10 +1583,18 @@ private fun DocumentNameDialog(
             ) { Text(stringResource(if (isNamingScan) R.string.save else R.string.rename)) }
         },
         dismissButton = {
-            TextButton(
-                onClick = { if (isNamingScan) onCancelPendingScan() else onCancelRename() },
-                enabled = !busy
-            ) { Text(stringResource(R.string.cancel)) }
+            if (row != null) {
+                TextButton(
+                    onClick = { if (row.left.size > 1) isAskingToDiscard = true else onCancelAllImports() },
+                    enabled = !busy
+                ) { Text(stringResource(R.string.cancel_all_imports)) }
+                TextButton(onClick = onSkipImport, enabled = !busy) { Text(stringResource(R.string.skip_import)) }
+            } else {
+                TextButton(
+                    onClick = { if (isNamingScan) onCancelPendingScan() else onCancelRename() },
+                    enabled = !busy
+                ) { Text(stringResource(R.string.cancel)) }
+            }
         }
     )
 
@@ -1583,27 +1610,38 @@ private fun DocumentNameDialog(
     }
     if (isAskingToDiscard) {
         DiscardScanDialog(
-            isImport = importedName != null,
+            imports = if (importedName != null) state.importRow.left.size else 0,
             busy = busy,
-            onDiscard = onCancelPendingScan,
+            onDiscard = if (importedName != null) onCancelAllImports else onCancelPendingScan,
             onKeep = { isAskingToDiscard = false }
         )
     }
 }
 
-/** Going back once more keeps the scan or the import, so that one gesture too many cannot cost it. */
+/**
+ * Asks before a scan or this number of [imports] is discarded. Going back once more keeps them, so that one gesture
+ * too many cannot cost them.
+ */
 @Composable
-private fun DiscardScanDialog(isImport: Boolean, busy: Boolean, onDiscard: () -> Unit, onKeep: () -> Unit) {
+private fun DiscardScanDialog(imports: Int, busy: Boolean, onDiscard: () -> Unit, onKeep: () -> Unit) {
+    @Composable
+    fun textFor(@StringRes scan: Int, @StringRes import: Int, @StringRes several: Int) = when (imports) {
+        0 -> stringResource(scan)
+        1 -> stringResource(import)
+        else -> stringResource(several, imports)
+    }
     AlertDialog(
         onDismissRequest = onKeep,
-        title = { Text(stringResource(if (isImport) R.string.discard_import_title else R.string.discard_scan_title)) },
-        text = { Text(stringResource(if (isImport) R.string.discard_import_text else R.string.discard_scan_text)) },
+        title = {
+            Text(textFor(R.string.discard_scan_title, R.string.discard_import_title, R.string.discard_imports_title))
+        },
+        text = { Text(textFor(R.string.discard_scan_text, R.string.discard_import_text, R.string.discard_imports_text)) },
         confirmButton = {
             Button(onClick = onDiscard, enabled = !busy) { Text(stringResource(R.string.discard)) }
         },
         dismissButton = {
             TextButton(onClick = onKeep) {
-                Text(stringResource(if (isImport) R.string.keep_import else R.string.keep_scan))
+                Text(textFor(R.string.keep_scan, R.string.keep_import, R.string.keep_imports))
             }
         }
     )

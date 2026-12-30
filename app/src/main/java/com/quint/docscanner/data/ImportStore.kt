@@ -26,18 +26,32 @@ import java.util.concurrent.ConcurrentHashMap
 class ImportedCopy(val uri: Uri, val originalName: String)
 
 /** Why a file was not taken. */
-enum class ImportProblem(@param:StringRes private val text: Int) {
-    NOT_FETCHED(R.string.import_not_fetched),
-    EMPTY(R.string.import_empty),
-    NOT_A_PDF(R.string.import_not_a_pdf);
+enum class ImportProblem(@param:StringRes private val text: Int, @param:StringRes private val textForSeveral: Int) {
+    NOT_FETCHED(R.string.import_not_fetched, R.string.imports_not_fetched),
+    EMPTY(R.string.import_empty, R.string.imports_empty),
+    NOT_A_PDF(R.string.import_not_a_pdf, R.string.imports_not_pdfs);
 
-    fun messageFor(name: String) = UiText(text, name)
+    /** Among many photos, for example, only the first ones are named. */
+    fun messageFor(names: List<String>): UiText {
+        if (names.size == 1) return UiText(text, names.single())
+        val shown = names.take(MAX_NAMES).joinToString()
+        val more = names.size - MAX_NAMES
+        return UiText(textForSeveral, if (more > 0) UiText(R.string.names_and_more, shown, more.toString()) else shown)
+    }
+
+    private companion object {
+        const val MAX_NAMES = 3
+    }
 }
 
 class RefusedImport(val originalName: String, val problem: ImportProblem)
 
 /** What became of the files that were to be imported, each in their order. */
-class TakenImports(val copies: List<ImportedCopy>, val refused: List<RefusedImport>)
+class TakenImports(val copies: List<ImportedCopy>, val refused: List<RefusedImport>) {
+    /** Says which were [refused], once for each reason. */
+    val problems: List<UiText>
+        get() = refused.groupBy({ it.problem }, { it.originalName }).map { (problem, names) -> problem.messageFor(names) }
+}
 
 /**
  * Keeps copies of the PDFs that are being imported, because access to the originals can end at any time. They

@@ -63,7 +63,7 @@ class ImportWalkthroughTest {
 
         val picker = app.openPdfPicker()
         assertEquals(listOf("application/pdf"), picker.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)?.toList())
-        app.compose.runOnUiThread { app.answerPdfPicker(picker, original) }
+        app.compose.runOnUiThread { app.answerPdfPicker(picker, listOf(original)) }
         app.waitForText(app.text(R.string.name_import_title))
         app.compose.onNodeWithText(app.text(R.string.imported_from, "Abrechnung Mai.pdf")).assertIsDisplayed()
         assertName("Abrechnung Mai")

@@ -1310,6 +1310,8 @@ private fun TestArchiveScreen(
         onChooseScanFolder = {},
         onSavePendingScan = onSavePendingScan,
         onCancelPendingScan = onCancelPendingScan,
+        onSkipImport = {},
+        onCancelAllImports = {},
         onRenameDocument = {},
         onCancelRename = {},
         moveActions = MoveActions({}, {}, {}),

@@ -35,7 +35,8 @@
         </activity>
         <!--
            Not offered for opening a PDF: the app would show an import instead of the document. It must not be
-           recreated while it waits, or it would lose the access to the PDF.
+           recreated while it waits, or it would lose the access to the PDF. For several files of different types,
+           other apps ask with any type, which matches this one too.
         -->
         <activity
             android:name=".ShareActivity"
@@ -48,6 +49,7 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
 
                 <category android:name="android.intent.category.DEFAULT" />
 

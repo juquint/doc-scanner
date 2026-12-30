@@ -214,6 +214,12 @@
     <string name="discard_import_title">Import verwerfen?</string>
     <string name="discard_import_text">Das PDF ist noch nicht in deinem Archiv gespeichert. Das Original bleibt, wo es ist, du kannst es also noch einmal importieren.</string>
     <string name="keep_import">Import behalten</string>
+    <string name="import_position">%1$s von %2$s</string>
+    <string name="skip_import">Überspringen</string>
+    <string name="cancel_all_imports">Alle abbrechen</string>
+    <string name="discard_imports_title">%1$s PDFs verwerfen?</string>
+    <string name="discard_imports_text">Sie sind noch nicht in deinem Archiv gespeichert. Was du schon gespeichert hast, bleibt dort. Die Originale bleiben, wo sie sind, du kannst sie also noch einmal importieren.</string>
+    <string name="keep_imports">PDFs behalten</string>
     <string name="rename_title">Dokument umbenennen</string>
     <string name="pdf_name">PDF-Name</string>
     <string name="pdf_name_hint">.pdf wird automatisch ergänzt, wenn es fehlt</string>
@@ -259,6 +265,8 @@
     <string name="document_saved">Dokument gespeichert als %1$s</string>
     <string name="document_saved_before">Dieser Scan war schon als %1$s im Ordner „%2$s“ gespeichert</string>
     <string name="import_saved_before">Dieser Import war schon als %1$s im Ordner „%2$s“ gespeichert</string>
+    <string name="imports_saved">%1$s PDFs gespeichert</string>
+    <string name="imports_saved_and_skipped">PDFs gespeichert: %1$s, übersprungen: %2$s</string>
     <string name="document_renamed">Dokument umbenannt in %1$s</string>
     <string name="document_moved">Dokument nach „%1$s“ verschoben</string>
     <string name="documents_moved">%1$s Dokumente nach „%2$s“ verschoben</string>
@@ -273,7 +281,7 @@
     <string name="unsaved_scan_waiting">Dein noch nicht gespeicherter Scan ist noch da. Du kannst ihn speichern, sobald das Archiv geöffnet ist.</string>
     <string name="unsaved_import_gone">Der noch nicht gespeicherte Import ist nicht mehr da. Importiere das PDF noch einmal.</string>
     <string name="unsaved_import_waiting">Dein Import wartet. Du kannst ihn speichern, sobald das Archiv geöffnet ist.</string>
-    <string name="unsaved_import_before_setup">Dein PDF ist da. Du kannst es speichern, sobald du ein Verzeichnis für das Archiv gewählt hast.</string>
+    <string name="unsaved_import_before_setup">Dein Import wartet. Du kannst ihn speichern, sobald du ein Verzeichnis für das Archiv gewählt hast.</string>
     <string name="scanner_opening">Scanner wird geöffnet …</string>
     <string name="scan_needs_folder">Erstelle oder wähle vor dem Scannen einen Ordner</string>
     <string name="save_needs_folder">Wähle einen Ordner für das Dokument</string>
@@ -287,6 +295,10 @@
     <string name="import_not_fetched">„%1$s“ wurde nicht importiert, weil sich die Datei nicht vollständig abrufen ließ</string>
     <string name="import_empty">„%1$s“ wurde nicht importiert, weil die Datei leer ist</string>
     <string name="import_not_a_pdf">„%1$s“ wurde nicht importiert, weil es kein PDF ist</string>
+    <string name="imports_not_fetched">Nicht importiert, weil sich die Dateien nicht vollständig abrufen ließen: %1$s</string>
+    <string name="imports_empty">Nicht importiert, weil die Dateien leer sind: %1$s</string>
+    <string name="imports_not_pdfs">Nicht importiert, weil es keine PDFs sind: %1$s</string>
+    <string name="names_and_more">%1$s und %2$s weitere</string>
     <string name="failed_select_archive">Das Archiv konnte nicht ausgewählt werden</string>
     <string name="failed_open_archive">Das Archiv konnte nicht geöffnet werden</string>
     <string name="failed_create_folder">Der Ordner konnte nicht erstellt werden</string>

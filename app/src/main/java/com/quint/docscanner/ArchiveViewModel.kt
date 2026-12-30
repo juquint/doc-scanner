@@ -79,20 +79,20 @@ data class ArchiveUiState(
     /** The name of the folder that the last scan in this archive was saved to, or null if none was yet. */
     val lastScanFolder: String? = null,
     val documents: List<ArchiveDocument> = emptyList(),
-    /** A scan that is not saved yet, or the copy of a PDF that is being imported, which takes its place. */
+    /** A scan that is not saved yet, or the copy of [ImportRow.current], which takes its place. */
     val pendingScanUri: Uri? = null,
-    /** What the file of the pending import was called before. Null if a scan is pending. */
-    val importedName: String? = null,
     /** Whether the scanner is opening or in front of the app. */
     val isScannerOpen: Boolean = false,
     /** Whether a dialog is open that only the screen knows of, such as one in the settings. */
     val isOwnDialogOpen: Boolean = false,
-    /** The imports that become pending one after the other, each as soon as nothing else is open. */
-    val waitingImports: List<ImportedCopy> = emptyList(),
-    /** Whether a file is being copied, after which it is one of [waitingImports]. */
+    /** The imports that become pending one after the other. */
+    val importRow: ImportRow = ImportRow(),
+    /** Whether files are being copied, after which they are at the end of [importRow]. */
     val isImporting: Boolean = false,
-    /** What went wrong with files that were to be imported, until each could be shown as the [message]. */
-    val importProblems: List<UiText> = emptyList(),
+    /** What the user has to know about imports, such as files that were refused, until it can be shown. */
+    val importNotices: List<UiText> = emptyList(),
+    /** Those of [importNotices] that the dialog of the pending import shows. */
+    val noticesInDialog: List<UiText> = emptyList(),
     /** A scan or import whose file was gone when the user returned, until they have taken note of it. */
     val lostScan: UnsavedScan? = null,
     /**
@@ -153,6 +153,9 @@ data class ArchiveUiState(
             ?: folders.find { it.name == lastScanFolder }
             ?: folders.firstOrNull()
 
+    /** What the file of the pending import was called before. Null if a scan is pending. */
+    val importedName: String? get() = importRow.current?.originalName
+
     /** The folder [document] is in, even if it is not listed any more. Changing the document then says that it is gone. */
     fun folderOf(document: ArchiveDocument): ArchiveFolder? =
         folders.find { it.name == document.folderName } ?: document.folderName?.let { ArchiveFolder(it) }
@@ -169,9 +172,9 @@ data class ArchiveUiState(
     /** Whether there is a scan that the user cannot save yet. Another one would replace it. */
     val isScanWaiting: Boolean get() = pendingScanUri != null && scanToName == null
 
-    /** Whether [waitingImports] cannot open because the archive is loading or cannot be read. */
+    /** Whether [importRow] cannot go on because the archive is loading or cannot be read. */
     private val isImportWaitingForArchive: Boolean
-        get() = waitingImports.isNotEmpty() && pendingScanUri == null && hasLoadedArchive && (isLoading || archiveLoadFailed)
+        get() = importRow.waiting.isNotEmpty() && pendingScanUri == null && hasLoadedArchive && (isLoading || archiveLoadFailed)
 
     /** Whether the user has to know that something is kept for them, which they cannot save before the archive is there. */
     val isWaitingForArchive: Boolean get() = isScanWaiting || isImportWaitingForArchive
@@ -183,15 +186,18 @@ data class ArchiveUiState(
             incompleteChange != null
 
     /**
-     * The first of [waitingImports] if it is its turn. Before the archive has been loaded, it becomes pending
+     * The next one of [importRow] if it is its turn. Before the archive has been loaded, it becomes pending
      * at once: that opens nothing yet, and Android keeps it.
      */
-    val nextImport: ImportedCopy? get() = waitingImports.firstOrNull()?.takeUnless { isOccupied || isImportWaitingForArchive }
+    val nextImport: ImportedCopy? get() = importRow.waiting.firstOrNull()?.takeUnless { isOccupied || isImportWaitingForArchive }
 
-    /** The first of [importProblems] if it would be seen now and replaces no other message. The setup page keeps its own. */
-    val nextImportProblem: UiText?
-        get() = importProblems.firstOrNull()?.takeUnless {
-            isOccupied || nextImport != null || isFindingArchive || rootUri != null && (isLoading || message != null)
+    /**
+     * The first of [importNotices] if it would be seen now and replaces no other message. The setup page keeps its
+     * own. If an import is left, its dialog shows them.
+     */
+    val nextImportNotice: UiText?
+        get() = importNotices.firstOrNull()?.takeUnless {
+            isOccupied || importRow.waiting.isNotEmpty() || isFindingArchive || rootUri != null && (isLoading || message != null)
         }
 
     /** Whether [openDocument] is as the archive has it. Otherwise its details are not known, or it may be gone. */
@@ -330,13 +336,13 @@ class ArchiveViewModel(
             textSearchRequest.value = value.textSearchRequest
             shownRoot.value = value.rootUri
             nextImport.value = value.nextImport
-            nextImportProblem.value = value.nextImportProblem
+            nextImportNotice.value = value.nextImportNotice
         }
 
     private val textSearchRequest = MutableStateFlow<TextSearchRequest?>(null)
     private val shownRoot = MutableStateFlow<Uri?>(null)
     private val nextImport = MutableStateFlow<ImportedCopy?>(null)
-    private val nextImportProblem = MutableStateFlow<UiText?>(null)
+    private val nextImportNotice = MutableStateFlow<UiText?>(null)
 
     private var recognition: Job? = null
 
@@ -355,7 +361,7 @@ class ArchiveViewModel(
     private var arrivalCount = 0
 
     /** The copy that is being saved. That goes on after the screen is gone. */
-    private var importBeingSaved: Uri? = null
+    private var importBeingSaved: ImportedCopy? = null
 
     /** Whether the last quiet reload has failed, so that what is shown may be outdated. */
     private var hasMissedReload = false
@@ -396,8 +402,8 @@ class ArchiveViewModel(
         }
         viewModelScope.launch {
             while (true) {
-                val problem = nextImportProblem.filterNotNull().first()
-                uiState = uiState.copy(importProblems = uiState.importProblems - problem, message = problem)
+                val notice = nextImportNotice.filterNotNull().first()
+                uiState = uiState.copy(importNotices = uiState.importNotices - notice, message = notice)
             }
         }
         returningScan?.takeIf { it.importedName != null }?.let { importStore.hold(it.uri) }
@@ -413,12 +419,12 @@ class ArchiveViewModel(
                         isLoading = false,
                         learnedSenders = uiState.learnedSenders,
                         pendingScanUri = uiState.pendingScanUri,
-                        importedName = uiState.importedName,
                         isScannerOpen = uiState.isScannerOpen,
                         isOwnDialogOpen = uiState.isOwnDialogOpen,
-                        waitingImports = uiState.waitingImports,
+                        importRow = uiState.importRow.copy(folder = null),
                         isImporting = uiState.isImporting,
-                        importProblems = uiState.importProblems,
+                        importNotices = uiState.importNotices,
+                        noticesInDialog = uiState.noticesInDialog,
                         scannedAt = uiState.scannedAt,
                         recognizedDocument = uiState.recognizedDocument,
                         isRecognizing = uiState.isRecognizing,
@@ -573,7 +579,7 @@ class ArchiveViewModel(
         if (uiState.pendingScanUri != null) return
         when (fate) {
             ScanFate.UNSAVED ->
-                if (scan.importedName != null) openPending(scan.uri, scan.importedName, scan.scannedAt)
+                if (scan.importedName != null) openPending(scan.uri, scan.scannedAt, ImportedCopy(scan.uri, scan.importedName))
                 else prepareScannedPdf(scan.uri, scan.pages, scan.scannedAt)
             ScanFate.GONE -> uiState = uiState.copy(lostScan = scan)
             ScanFate.SAVED -> Unit
@@ -608,11 +614,11 @@ class ArchiveViewModel(
     /** [pages] are images of the scanned pages, used only to recognise what the document is. */
     fun prepareScannedPdf(sourceUri: Uri, pages: List<Uri>, scannedAt: LocalDateTime = currentTime()) {
         // The user has just made the scan, so it comes first.
-        pendingImport?.takeIf { it != importBeingSaved }?.let { copy ->
-            val import = ImportedCopy(copy, uiState.importedName.orEmpty())
-            uiState = uiState.copy(waitingImports = listOf(import) + uiState.waitingImports)
-        }
-        openPending(sourceUri, importedName = null, scannedAt)
+        uiState = uiState.copy(
+            importRow = uiState.importRow.postponed(),
+            importNotices = uiState.noticesInDialog + uiState.importNotices
+        )
+        openPending(sourceUri, scannedAt, import = null)
         // Only now, or a waiting import would open before the scan.
         uiState = uiState.copy(isScannerOpen = false)
         scannedPages = pages
@@ -646,49 +652,50 @@ class ArchiveViewModel(
         }
     }
 
-    /** Copies the PDF at [source], which another app has. Then the import waits until it is its turn. */
-    fun importPdf(source: Uri): Job {
+    /** Copies the PDFs among the files at [sources], which other apps have. Then they are at the end of the row. */
+    fun importPdfs(sources: List<Uri>): Job {
         arrivalCount++
         uiState = uiState.copy(isImporting = true)
         return viewModelScope.launch {
             try {
-                val taken = arrivals.withLock { importStore.take(listOf(source)) }
-                uiState = uiState.copy(waitingImports = uiState.waitingImports + taken.copies)
-                addImportProblems(taken.refused.map { it.problem.messageFor(it.originalName) })
+                val taken = arrivals.withLock { importStore.take(sources) }
+                // At once, or the first dialog would open without the notices.
+                uiState = uiState.copy(
+                    importRow = uiState.importRow.copy(waiting = uiState.importRow.waiting + taken.copies),
+                    importNotices = uiState.importNotices + taken.problems
+                )
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                addImportProblems(listOf(failureText(R.string.failed_import, error)))
+                uiState = uiState.copy(importNotices = uiState.importNotices + failureText(R.string.failed_import, error))
             } finally {
                 arrivalCount--
-                uiState = uiState.copy(isImporting = arrivalCount > 0)
+                uiState = uiState.copy(isImporting = arrivalCount > 0).withoutEndedRow()
             }
         }
-    }
-
-    private fun addImportProblems(problems: List<UiText>) {
-        uiState = uiState.copy(importProblems = uiState.importProblems + problems)
     }
 
     private suspend fun openWaitingImports(): Nothing {
         while (true) {
             val import = nextImport.filterNotNull().first()
-            uiState = uiState.copy(waitingImports = uiState.waitingImports - import)
-            openPending(import.uri, import.originalName, currentTime())
+            openPending(import.uri, currentTime(), import)
         }
     }
 
-    /** Has the user file the scan or the import at [uri], in place of whatever dialog is open. */
-    private fun openPending(uri: Uri, importedName: String?, scannedAt: LocalDateTime) {
+    /** Has the user file the scan at [uri], or the [import] whose copy is there, in place of whatever dialog is open. */
+    private fun openPending(uri: Uri, scannedAt: LocalDateTime, import: ImportedCopy?) {
         recognition?.cancel()
         scannedPages = emptyList()
         uiState = uiState.withoutDialogs().copy(
             pendingScanUri = uri,
-            importedName = importedName,
+            importRow = if (import == null) uiState.importRow else uiState.importRow.beginning(import),
+            // Only a dialog for an import shows them.
+            importNotices = if (import == null) uiState.importNotices else emptyList(),
+            noticesInDialog = if (import == null) emptyList() else uiState.importNotices,
             // The user has scanned again. An import may be another one.
-            lostScan = uiState.lostScan.takeIf { importedName != null },
+            lostScan = uiState.lostScan.takeIf { import != null },
             // What was chosen for an earlier scan does not count.
-            chosenScanFolder = uiState.copy(chosenScanFolder = null).scanFolder,
+            chosenScanFolder = uiState.folderOfRow.takeIf { import != null } ?: uiState.copy(chosenScanFolder = null).scanFolder,
             scannedAt = scannedAt,
             suggestedDocumentName = null,
             recognizedDocument = RecognizedDocument(),
@@ -697,13 +704,13 @@ class ArchiveViewModel(
             isImportUnreadable = false,
             message = null
         )
-        if (importedName != null) recognizeImport(uri)
+        if (import != null) recognizeImport(uri)
     }
 
     /** Closes the dialog for the pending scan or import. */
     private fun ArchiveUiState.withoutPending() = copy(
         pendingScanUri = null,
-        importedName = null,
+        noticesInDialog = emptyList(),
         scannedAt = null,
         recognizedDocument = RecognizedDocument(),
         isRecognizing = false,
@@ -711,16 +718,39 @@ class ArchiveViewModel(
         isImportUnreadable = false
     )
 
-    /** The copy of the pending import, or null if a scan or nothing is pending. */
-    private val pendingImport: Uri? get() = uiState.pendingScanUri?.takeIf { uiState.importedName != null }
+    /**
+     * Where the next import of the row goes, whatever the list is filtered by. Null if none was saved yet, or if the
+     * folder is gone since.
+     */
+    private val ArchiveUiState.folderOfRow: ArchiveFolder?
+        get() = importRow.folder?.let { name ->
+            folders.find { it.name == name } ?: ArchiveFolder(name).takeUnless { areFoldersComplete }
+        }
+
+    /**
+     * After [copies] were saved or left out. Once none is left, the user learns what became of the row, or [outcome] if
+     * it was a single import.
+     */
+    private fun ArchiveUiState.withRowGoingOn(row: ImportRow, copies: List<ImportedCopy>, outcome: UiText? = null): ArchiveUiState {
+        val isCurrentDone = importRow.current in copies
+        val state = copy(importRow = row.without(copies)).let { if (isCurrentDone) it.withoutPending() else it }
+        if (state.importRow.left.isNotEmpty()) return state.copy(message = null)
+        val message = row.without(copies).summary() ?: outcome
+        // In the dialog of a scan, a message would look like an error.
+        return if (state.pendingScanUri == null) state.copy(message = message).withoutEndedRow()
+        else state.copy(importNotices = importNotices + listOfNotNull(message)).withoutEndedRow()
+    }
+
+    /** What arrives while the user saves the last one still belongs to the same row. */
+    private fun ArchiveUiState.withoutEndedRow() =
+        if (isImporting || importRow.left.isNotEmpty()) this else copy(importRow = ImportRow())
 
     /**
      * Only lets go of the copies: Android may have kept the import. If the app was closed instead, its next start
      * deletes them.
      */
     override fun onCleared() {
-        uiState.waitingImports.forEach { importStore.release(it.uri) }
-        pendingImport?.takeIf { it != importBeingSaved }?.let(importStore::release)
+        uiState.importRow.left.filterNot { it == importBeingSaved }.forEach { importStore.release(it.uri) }
     }
 
     /**
@@ -736,14 +766,14 @@ class ArchiveViewModel(
             return
         }
         // The second of two quick taps would not find the copy any more.
-        if (sourceUri == importBeingSaved) return
+        if (sourceUri == importBeingSaved?.uri) return
 
         // Taken now, because the recognition may still finish while the document is being saved.
         val marks = uiState.recognizedDocument.senderMarks
         val suggestion = uiState.senderSuggestion
-        val importedCopy = pendingImport
+        val import = uiState.importRow.current
 
-        importBeingSaved = importedCopy
+        importBeingSaved = import
         viewModelScope.launch {
             try {
                 runOperation(R.string.failed_save_document) {
@@ -757,29 +787,41 @@ class ArchiveViewModel(
                     if (details.sender != null && details.sender != suggestion?.sender) {
                         learnSender(details.sender, marks, replaced = suggestion?.learnedBy?.takeIf { suggestionSeen })
                     }
-                    finishAndReload(rootUri) {
-                        recognition?.cancel()
-                        it.withoutPending().copy(
-                            // The user may have chosen another archive meanwhile.
-                            lastScanFolder = if (rootUri == it.rootUri) saved.folderName else it.lastScanFolder,
-                            message = if (saved.isElsewhere) {
-                                UiText(
-                                    if (importedCopy != null) R.string.import_saved_before else R.string.document_saved_before,
-                                    saved.name,
-                                    saved.folderName
-                                )
-                            } else {
-                                UiText(R.string.document_saved, saved.name)
-                            }
+                    val outcome = if (saved.isElsewhere) {
+                        UiText(
+                            if (import != null) R.string.import_saved_before else R.string.document_saved_before,
+                            saved.name,
+                            saved.folderName
                         )
+                    } else {
+                        UiText(R.string.document_saved, saved.name)
+                    }
+                    finishAndReload(rootUri) {
+                        // Unless a scan has come in front of it meanwhile.
+                        if (it.pendingScanUri == sourceUri) recognition?.cancel()
+                        // The user may have chosen another archive meanwhile.
+                        val isSameArchive = rootUri == it.rootUri
+                        val state = if (isSameArchive) it.copy(lastScanFolder = saved.folderName) else it
+                        if (import == null) {
+                            if (it.pendingScanUri == sourceUri) state.withoutPending().copy(message = outcome) else state
+                        } else {
+                            val row = it.importRow
+                            // What the user has entered now does not count, so they learn that also in between.
+                            val notices = listOfNotNull(outcome.takeIf { saved.isElsewhere && row.hasSeveral })
+                            state.copy(importNotices = state.importNotices + notices).withRowGoingOn(
+                                row.copy(saved = row.saved + 1, folder = if (isSameArchive) saved.folderName else row.folder),
+                                listOf(import),
+                                outcome
+                            )
+                        }
                     }
                 }
             } finally {
                 importBeingSaved = null
-                if (importedCopy != null) {
-                    // If the save has failed, the import is still pending. If the app was closed, nobody shows it.
-                    if (!isActive) importStore.release(importedCopy)
-                    else if (pendingImport != importedCopy) importStore.discard(importedCopy)
+                if (import != null) {
+                    // If the save has failed, the import is still in the row. If the app was closed, nobody shows it.
+                    if (!isActive) importStore.release(import.uri)
+                    else if (import !in uiState.importRow.left) importStore.discard(import.uri)
                 }
             }
         }
@@ -810,10 +852,31 @@ class ArchiveViewModel(
     }
 
     fun cancelPendingScan() {
+        // Others may have come after a single import just now, and they stay.
+        if (uiState.importRow.current != null) return skipImport()
         recognition?.cancel()
-        val importedCopy = pendingImport
         uiState = uiState.withoutPending().copy(message = null)
-        if (importedCopy != null) viewModelScope.launch { importStore.discard(importedCopy) }
+    }
+
+    /** Leaves out the pending import and goes on with the next one. */
+    fun skipImport() = leaveOut(listOfNotNull(uiState.importRow.current))
+
+    /** Leaves out the pending import and all that wait behind it. */
+    fun cancelAllImports() {
+        // A scan in front of them hides the button.
+        if (uiState.importRow.current == null) return
+        leaveOut(uiState.importRow.left)
+        // What is arriving now begins another row.
+        if (uiState.importRow.left.isEmpty()) uiState = uiState.copy(importRow = ImportRow())
+    }
+
+    private fun leaveOut(copies: List<ImportedCopy>) {
+        // A tap can come just after the one that saves.
+        if (copies.isEmpty() || importBeingSaved in copies) return
+        recognition?.cancel()
+        val row = uiState.importRow
+        uiState = uiState.withRowGoingOn(row.copy(skipped = row.skipped + copies.size), copies)
+        viewModelScope.launch { copies.forEach { importStore.discard(it.uri) } }
     }
 
     /** Opens [document] in the viewer, at the page with the number [firstPage]. */
@@ -832,10 +895,10 @@ class ArchiveViewModel(
     }
 
     fun beginRename(document: ArchiveDocument) {
+        // A tap can come just when an import opens, which must not be lost.
+        if (uiState.pendingScanUri != null) return
         uiState = uiState.copy(
             documentBeingRenamed = document,
-            pendingScanUri = null,
-            importedName = null,
             documentBeingEdited = null,
             suggestedDocumentName = document.name,
             message = null
@@ -934,11 +997,10 @@ class ArchiveViewModel(
     }
 
     fun beginEditDetails(document: ArchiveDocument) {
+        if (uiState.pendingScanUri != null) return
         uiState = uiState.copy(
             documentBeingEdited = document,
             documentBeingRenamed = null,
-            pendingScanUri = null,
-            importedName = null,
             message = null
         )
     }
@@ -1246,6 +1308,7 @@ class ArchiveViewModel(
         folders = emptyList(),
         lastScanFolder = null,
         chosenScanFolder = null,
+        importRow = importRow.copy(folder = null),
         documents = emptyList(),
         newFolder = null,
         incompleteChange = null,

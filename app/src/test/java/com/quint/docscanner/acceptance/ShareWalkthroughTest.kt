@@ -53,6 +53,10 @@ class ShareWalkthroughTest {
             .map { it.loadLabel(RuntimeEnvironment.getApplication().packageManager).toString() }
         assertEquals(listOf(app.text(R.string.app_name)), offers(Intent.ACTION_SEND, "application/pdf"))
         assertEquals(emptyList<String>(), offers(Intent.ACTION_SEND, "image/jpeg"))
+        assertEquals(listOf(app.text(R.string.app_name)), offers(Intent.ACTION_SEND_MULTIPLE, "application/pdf"))
+        // What another app says if the selection holds more than PDFs.
+        assertEquals(listOf(app.text(R.string.app_name)), offers(Intent.ACTION_SEND_MULTIPLE, "*/*"))
+        assertEquals(emptyList<String>(), offers(Intent.ACTION_SEND_MULTIPLE, "image/jpeg"))
         assertEquals(emptyList<String>(), offers(Intent.ACTION_VIEW, "application/pdf"))
     }
 
@@ -85,9 +89,10 @@ class ShareWalkthroughTest {
         app.compose.onNodeWithText("Save").performClick()
         waitForName("Second")
         assertArrayEquals(samplePdf("Letter"), app.archive.file("Insurance/My letter.pdf").readBytes())
-        app.compose.onNodeWithText("Cancel").performClick()
+        app.compose.onNodeWithText("Skip").performClick()
         waitForName("Third")
-        save("Third.pdf")
+        app.compose.onNodeWithText("Save").performClick()
+        app.waitForText("PDFs saved: 2, skipped: 1")
         assertArrayEquals(samplePdf("Third"), app.archive.file("Insurance/Third.pdf").readBytes())
         assertFalse(app.archive.file("Insurance/Second.pdf").exists())
         waitUntil { app.importCopies().isEmpty() }
@@ -344,12 +349,9 @@ class ShareWalkthroughTest {
         enterName("My scan")
         app.share(app.files.put("Empty.pdf", ByteArray(0)))
         app.share(app.files.put("Page.pdf", "<html></html>".toByteArray()))
-        share("Letter")
-        waitUntil { app.importCopies().size == 1 }
+        app.compose.waitForIdle()
         assertDialogShows("My scan")
         app.compose.onNodeWithText(app.text(R.string.import_empty, "Empty.pdf")).assertDoesNotExist()
-        tapCancel()
-        waitForName("Letter")
         tapCancel()
         app.waitForText(app.text(R.string.import_empty, "Empty.pdf"))
         app.waitForText(app.text(R.string.import_not_a_pdf, "Page.pdf"))
@@ -399,12 +401,10 @@ class ShareWalkthroughTest {
     fun ifTheAppIsNotRunning_theSharedPdfAppearsOnceItIsOpen() {
         app.openSampleArchive()
         app.compose.activityRule.scenario.close()
-        share("Letter")
-        app.share(app.files.put("Empty.pdf", ByteArray(0)))
+        app.shareSeveral(listOf(app.files.put("Letter.pdf", samplePdf("Letter")), app.files.put("Empty.pdf", ByteArray(0))))
         ActivityScenario.launch(MainActivity::class.java).use {
             waitForName("Letter")
             assertEquals(1, app.importCopies().size)
-            tapCancel()
             app.waitForText(refusalOf("Empty.pdf"))
         }
     }
@@ -434,7 +434,9 @@ class ShareWalkthroughTest {
         app.compose.onNodeWithText("Save").performClick()
         waitForName("Second")
         assertArrayEquals(samplePdf("First"), app.archive.file("Insurance/Changed.pdf").readBytes())
-        save("Second.pdf")
+        app.compose.onNodeWithText("Save").performClick()
+        app.waitForText("2 PDFs saved")
+        assertTrue(app.archive.file("Insurance/Second.pdf").exists())
         waitUntil { app.importCopies().isEmpty() }
     }
 

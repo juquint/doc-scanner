@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.LocaleManager
 import android.app.UiModeManager
 import android.content.Context
+import android.content.ClipData
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -218,9 +219,12 @@ class AcceptanceRule : TestRule {
     fun cancelScan() = compose.runOnUiThread { viewModel().scannerClosed(UiText(R.string.scan_cancelled)) }
 
     /** Taps the button for importing and picks the file at [uri] in place of the system's file picker, or none with null. */
-    fun pickPdf(uri: Uri?) {
+    fun pickPdf(uri: Uri?) = pickPdfs(listOfNotNull(uri))
+
+    /** The same for several files, which the user can select there. */
+    fun pickPdfs(uris: List<Uri>) {
         val picker = openPdfPicker()
-        compose.runOnUiThread { answerPdfPicker(picker, uri) }
+        compose.runOnUiThread { answerPdfPicker(picker, uris) }
     }
 
     /** What the button for importing asks Android for. */
@@ -228,11 +232,21 @@ class AcceptanceRule : TestRule {
         compose.onNodeWithText(text(R.string.import_pdf)).performClick()
         val picker = shadowOf(compose.activity).nextStartedActivityForResult.intent
         assertEquals(Intent.ACTION_OPEN_DOCUMENT, picker.action)
+        assertTrue(picker.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false))
         return picker
     }
 
-    fun answerPdfPicker(picker: Intent, uri: Uri?) = shadowOf(compose.activity).receiveResult(
-        picker, if (uri == null) Activity.RESULT_CANCELED else Activity.RESULT_OK, uri?.let { Intent().setData(it) }
+    /** Like Android, which gives a single file in another place than several. */
+    fun answerPdfPicker(picker: Intent, uris: List<Uri>) = shadowOf(compose.activity).receiveResult(
+        picker,
+        if (uris.isEmpty()) Activity.RESULT_CANCELED else Activity.RESULT_OK,
+        when (uris.size) {
+            0 -> null
+            1 -> Intent().setData(uris.single())
+            else -> Intent().apply {
+                clipData = ClipData.newRawUri(null, uris.first()).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+            }
+        }
     )
 
     /** Picks a PDF and waits for the dialog that names it. */
@@ -245,8 +259,15 @@ class AcceptanceRule : TestRule {
      * What another app does when the user shares the file at [uri] with this one: Android starts the activity that
      * takes it, and that brings the main screen to the front again.
      */
-    fun share(uri: Uri?): ActivityController<out Activity> {
-        val intent = Intent(Intent.ACTION_SEND).setType("application/pdf").apply { uri?.let { putExtra(Intent.EXTRA_STREAM, it) } }
+    fun share(uri: Uri?): ActivityController<out Activity> =
+        share(Intent(Intent.ACTION_SEND).setType("application/pdf").apply { uri?.let { putExtra(Intent.EXTRA_STREAM, it) } })
+
+    /** The same for several files at once, which are of different types if not told otherwise. */
+    fun shareSeveral(uris: List<Uri>, type: String = "*/*"): ActivityController<out Activity> = share(
+        Intent(Intent.ACTION_SEND_MULTIPLE).setType(type).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+    )
+
+    private fun share(intent: Intent): ActivityController<out Activity> {
         val target = RuntimeEnvironment.getApplication().packageManager.queryIntentActivities(intent, 0).single().activityInfo
         val screen = Class.forName(target.name).asSubclass(Activity::class.java)
         return Robolectric.buildActivity(screen, intent.setClassName(target.packageName, target.name)).setup().pause().stop()
