@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.LocaleManager
 import android.app.UiModeManager
 import android.content.Context
+import android.content.ClipData
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -44,8 +45,13 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import com.quint.docscanner.ArchiveUiState
 import com.quint.docscanner.ArchiveViewModel
 import com.quint.docscanner.ColorTheme
+import com.quint.docscanner.data.ArchiveRepository
+import com.quint.docscanner.data.RoomLearnedSenders
+import com.quint.docscanner.reading.RoomTextSearch
+import com.quint.docscanner.data.ImportStore
 import com.quint.docscanner.MainActivity
 import com.quint.docscanner.R
+import com.quint.docscanner.UiText
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.FolderColor
@@ -64,15 +70,18 @@ import org.junit.rules.TemporaryFolder
 import org.junit.rules.TestRule
 import org.junit.runner.Description
 import org.junit.runners.model.Statement
+import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowUIModeManager
 import java.io.File
 
 /**
  * Runs the real [MainActivity] against a fresh [SampleArchive]. Only what needs a device is replaced: the folder picker
- * ([openSampleArchive]), the scanner ([finishScan]), reading the pages of a PDF ([pdfs]) and drawing them ([viewer]).
+ * ([openSampleArchive]), the file picker ([pickPdf]), the scanner ([finishScan]), reading the pages of a PDF ([pdfs]), drawing them
+ * for an import ([drawer]) and for the viewer ([viewer]).
  */
 class AcceptanceRule : TestRule {
     val compose = createAndroidComposeRule<MainActivity>()
@@ -82,6 +91,10 @@ class AcceptanceRule : TestRule {
     lateinit var backupLocation: SampleBackupLocation
         private set
 
+    /** What there is to import. */
+    lateinit var files: SampleFiles
+        private set
+
     private var scans = 0
 
     /** The file that the scanner returned last. It gives every scan a file of its own. */
@@ -89,6 +102,9 @@ class AcceptanceRule : TestRule {
 
     /** Reads the pages of saved PDFs in place of the recognition, which needs a device. */
     val pdfs = SamplePdfTextReader()
+
+    /** Draws the pages of imports and reads them, in place of Android and the recognition. */
+    val drawer = SamplePdfPageDrawer()
 
     /** Draws the PDFs in the viewer in place of Android, which needs a device. */
     val viewer = SamplePdfOpener()
@@ -103,27 +119,48 @@ class AcceptanceRule : TestRule {
             forgetProcessSingletons()
             archive = SampleArchive(temporaryFolder.root)
             backupLocation = SampleBackupLocation(temporaryFolder.root)
+            files = SampleFiles(temporaryFolder.newFolder())
             // Runs background work only once a test says that its conditions are met.
             val configuration = Configuration.Builder()
                 .setExecutor(SynchronousExecutor())
                 .setWorkerFactory(ReaderForWorkers(pdfs) { System.currentTimeMillis() + readingClockAhead })
                 .build()
             WorkManagerTestInitHelper.initializeTestWorkManager(RuntimeEnvironment.getApplication(), configuration)
-            RuntimeEnvironment.getApplication().registerActivityLifecycleCallbacks(useSampleViewer)
+            RuntimeEnvironment.getApplication().registerActivityLifecycleCallbacks(useStandIns)
         }
 
-        override fun after() = RuntimeEnvironment.getApplication().unregisterActivityLifecycleCallbacks(useSampleViewer)
+        override fun after() = RuntimeEnvironment.getApplication().unregisterActivityLifecycleCallbacks(useStandIns)
     }
 
     /** Each time the activity is created, before it shows anything. */
-    private val useSampleViewer = object : NoActivityCallbacks() {
-        override fun onActivityPostCreated(activity: Activity, savedInstanceState: Bundle?) {
-            val viewModel = ViewModelProvider(activity as? MainActivity ?: return)[ViewerViewModel::class.java]
-            ViewerViewModel::class.java.getDeclaredField("loader").apply {
-                isAccessible = true
-                set(viewModel, PdfLoader(activity.applicationContext, viewer))
-            }
+    private val useStandIns = object : NoActivityCallbacks() {
+        /**
+         * Creates the model before the activity does, which then gets this one. Replacing its parts later would
+         * be too late for an import that it brings back while it is created.
+         */
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+            val context = activity.applicationContext
+            val database = ArchiveDatabase.getInstance(context)
+            val factory = ArchiveViewModel.Factory(
+                ArchiveRepository(context),
+                DocumentRecognizer(drawer.reader),
+                RoomLearnedSenders(database.learnedSenderDao()),
+                RoomTextSearch(database.documentTextDao()),
+                ImportStore(context),
+                drawer
+            )
+            ViewModelProvider(activity as? MainActivity ?: return, factory)[ArchiveViewModel::class.java]
         }
+
+        override fun onActivityPostCreated(activity: Activity, savedInstanceState: Bundle?) {
+            val models = ViewModelProvider(activity as? MainActivity ?: return)
+            replace(models[ViewerViewModel::class.java], "loader", PdfLoader(activity.applicationContext, viewer))
+        }
+    }
+
+    private fun replace(owner: Any, field: String, value: Any) = owner.javaClass.getDeclaredField(field).run {
+        isAccessible = true
+        set(owner, value)
     }
 
     override fun apply(base: Statement, description: Description): Statement =
@@ -143,6 +180,7 @@ class AcceptanceRule : TestRule {
     fun pickDirectory(@StringRes button: Int, uri: Uri) {
         val matcher = hasText(text(button)) or hasContentDescription(text(button))
         compose.waitUntil(TIMEOUT_MILLIS) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        shadowOf(RuntimeEnvironment.getApplication()).clearNextStartedActivities()
         compose.onNode(matcher).performScrollTo().performClick()
         val picker = shadowOf(compose.activity).nextStartedActivityForResult
         assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, picker.intent.action)
@@ -169,13 +207,75 @@ class AcceptanceRule : TestRule {
             val recognizer = DocumentRecognizer({
                 readPages().mapIndexed { i, text -> TextLine(text, 0, i * 60, 900, i * 60 + 40) }
             })
-            ArchiveViewModel::class.java.getDeclaredField("documentRecognizer").apply {
-                isAccessible = true
-                set(viewModel, recognizer)
-            }
+            replace(viewModel, "documentRecognizer", recognizer)
             viewModel.prepareScannedPdf(Uri.fromFile(scan), listOf(Uri.fromFile(scan)))
         }
     }
+
+    /** Continues from the moment the user has opened the scanner, which then lies in front of the app. */
+    fun openScanner() = compose.runOnUiThread { viewModel().scannerOpened() }
+
+    /** The user leaves the scanner without a scan. */
+    fun cancelScan() = compose.runOnUiThread { viewModel().scannerClosed(UiText(R.string.scan_cancelled)) }
+
+    /** Taps the button for importing and picks the file at [uri] in place of the system's file picker, or none with null. */
+    fun pickPdf(uri: Uri?) = pickPdfs(listOfNotNull(uri))
+
+    /** The same for several files, which the user can select there. */
+    fun pickPdfs(uris: List<Uri>) {
+        val picker = openPdfPicker()
+        compose.runOnUiThread { answerPdfPicker(picker, uris) }
+    }
+
+    /** What the button for importing asks Android for. */
+    fun openPdfPicker(): Intent {
+        compose.onNodeWithText(text(R.string.import_pdf)).performClick()
+        val picker = shadowOf(compose.activity).nextStartedActivityForResult.intent
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, picker.action)
+        assertTrue(picker.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false))
+        return picker
+    }
+
+    /** Like Android, which gives a single file in another place than several. */
+    fun answerPdfPicker(picker: Intent, uris: List<Uri>) = shadowOf(compose.activity).receiveResult(
+        picker,
+        if (uris.isEmpty()) Activity.RESULT_CANCELED else Activity.RESULT_OK,
+        when (uris.size) {
+            0 -> null
+            1 -> Intent().setData(uris.single())
+            else -> Intent().apply {
+                clipData = ClipData.newRawUri(null, uris.first()).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+            }
+        }
+    )
+
+    /** Picks a PDF and waits for the dialog that names it. */
+    fun importPdf(uri: Uri) {
+        pickPdf(uri)
+        waitForText(text(R.string.name_import_title))
+    }
+
+    /**
+     * What another app does when the user shares the file at [uri] with this one: Android starts the activity that
+     * takes it, and that brings the main screen to the front again.
+     */
+    fun share(uri: Uri?): ActivityController<out Activity> =
+        share(Intent(Intent.ACTION_SEND).setType("application/pdf").apply { uri?.let { putExtra(Intent.EXTRA_STREAM, it) } })
+
+    /** The same for several files at once, which are of different types if not told otherwise. */
+    fun shareSeveral(uris: List<Uri>, type: String = "*/*"): ActivityController<out Activity> = share(
+        Intent(Intent.ACTION_SEND_MULTIPLE).setType(type).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+    )
+
+    private fun share(intent: Intent): ActivityController<out Activity> {
+        val target = RuntimeEnvironment.getApplication().packageManager.queryIntentActivities(intent, 0).single().activityInfo
+        val screen = Class.forName(target.name).asSubclass(Activity::class.java)
+        return Robolectric.buildActivity(screen, intent.setClassName(target.packageName, target.name)).setup().pause().stop()
+    }
+
+    /** The copies of files that are being imported. */
+    fun importCopies(): List<File> =
+        File(RuntimeEnvironment.getApplication().noBackupFilesDir, "imports").listFiles().orEmpty().toList()
 
     /** What the app has stored about the document with this file name. */
     fun document(name: String): ArchiveDocument = documents().single { it.name == name }
@@ -206,9 +306,9 @@ class AcceptanceRule : TestRule {
 
     private fun documents(): List<ArchiveDocument> = state().documents
 
-    private fun state(): ArchiveUiState = compose.runOnUiThread<ArchiveUiState> {
-        ViewModelProvider(compose.activity)[ArchiveViewModel::class.java].uiState
-    }
+    private fun state(): ArchiveUiState = compose.runOnUiThread<ArchiveUiState> { viewModel().uiState }
+
+    private fun viewModel() = ViewModelProvider(compose.activity)[ArchiveViewModel::class.java]
 
     /** A text of the app in the language it currently has. */
     fun text(@StringRes id: Int, vararg args: Any): String = compose.activity.getString(id, *args)

@@ -35,6 +35,7 @@ import com.quint.docscanner.backup.WorkManagerBackupScheduler
 import com.quint.docscanner.data.ArchiveDatabase
 import com.quint.docscanner.data.FolderColor
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -550,6 +551,20 @@ class BackupWalkthroughTest {
         app.compose.onNode(hasText(app.text(R.string.backup_remove)) and hasAnyAncestor(isDialog())).performClick()
         app.waitForText(app.text(R.string.backup_choose))
         assertTrue(runs().all { it.state.isFinished })
+    }
+
+    @Test
+    fun anImportedPdf_isBackedUpLikeAScan() {
+        app.openSampleArchive()
+        app.importPdf(app.files.put("Letter.pdf", samplePdf("Invoice")))
+        app.compose.onNodeWithText("Save").performClick()
+        app.waitForText("Document saved as Letter.pdf")
+        openSettings()
+        app.pickDirectory(R.string.backup_choose, app.backupLocation.uri)
+        waitUntilRunIsPlanned()
+        connect()
+        waitUntil { runs().all { it.state.isFinished } }
+        assertArrayEquals(samplePdf("Invoice"), app.backupLocation.file("Insurance/Letter.pdf").readBytes())
     }
 
     /**

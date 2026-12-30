@@ -3,6 +3,8 @@ package com.quint.docscanner
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.lifecycle.SavedStateHandle
+import com.quint.docscanner.acceptance.SampleFiles
+import com.quint.docscanner.acceptance.samplePdf
 import com.quint.docscanner.data.ArchiveDataSource
 import com.quint.docscanner.data.ArchiveDocument
 import com.quint.docscanner.data.ArchiveException
@@ -13,6 +15,7 @@ import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.FolderUnconfirmedException
 import com.quint.docscanner.data.FolderExistsException
 import com.quint.docscanner.data.FolderAttempt
+import com.quint.docscanner.data.ImportStore
 import com.quint.docscanner.data.LearnedSender
 import com.quint.docscanner.data.ReadingProgress
 import com.quint.docscanner.data.SavedScan
@@ -22,6 +25,7 @@ import com.quint.docscanner.data.LearnedSenders
 import com.quint.docscanner.data.Listing
 import com.quint.docscanner.data.SenderSuggestion
 import com.quint.docscanner.reading.TextSearch
+import com.quint.docscanner.reading.UnreadablePdfException
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.RecognizedDocument
 import com.quint.docscanner.recognition.SenderMark
@@ -52,18 +56,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
 import org.mockito.Mockito.mock
 import org.robolectric.shadows.ShadowLog
+import java.io.File
 import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(AndroidJUnit4::class)
 class ArchiveViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
+
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
 
     private lateinit var repository: FakeArchiveDataSource
     private val rootUri: Uri = mock(Uri::class.java)
@@ -2118,6 +2130,261 @@ class ArchiveViewModelTest {
         advanceUntilIdle()
     }
 
+    /** An archive with "Insurance" and "Taxes", which the list is filtered by none of. */
+    private fun TestScope.viewModelWithFolders(): ArchiveViewModel {
+        repository.folders = listOf(insurance, taxes)
+        repository.root.value = rootUri
+        return viewModel().also { advanceUntilIdle() }
+    }
+
+    /** Has the app import a PDF with each of these [names], and waits until it has the copies. */
+    private suspend fun TestScope.import(viewModel: ArchiveViewModel, vararg names: String) {
+        viewModel.importPdfs(names.map { files.put("$it.pdf", samplePdf(it)) }).join()
+        advanceUntilIdle()
+    }
+
+    private fun TestScope.save(viewModel: ArchiveViewModel, name: String = "Letter") {
+        viewModel.savePendingScan(name, DocumentDetails(), suggestionSeen = true)
+        advanceUntilIdle()
+    }
+
+    private val files by lazy { SampleFiles(temporaryFolder.newFolder()) }
+
+    private fun copies() = File(RuntimeEnvironment.getApplication().noBackupFilesDir, "imports").listFiles().orEmpty().size
+
+    /** They are deleted on another thread, one after the other. */
+    private fun TestScope.assertCopiesBecome(expected: Int) {
+        val end = System.currentTimeMillis() + 5_000
+        while (copies() != expected && System.currentTimeMillis() < end) {
+            Thread.sleep(10)
+            advanceUntilIdle()
+        }
+        assertEquals(expected, copies())
+    }
+
+    private fun ArchiveViewModel.shownImport() = uiState.importRow.run { current?.let { "${it.originalName} $position/$total" } }
+
+    @Test
+    fun `imports come in their order, and later ones at the end`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithFolders()
+        import(viewModel, "A", "B")
+        assertEquals("A.pdf 1/2", viewModel.shownImport())
+        import(viewModel, "C")
+        assertEquals("A.pdf 1/3", viewModel.shownImport())
+        save(viewModel)
+        assertEquals("B.pdf 2/3", viewModel.shownImport())
+        assertNull(viewModel.shownMessage())
+        viewModel.skipImport()
+        advanceUntilIdle()
+        assertEquals("C.pdf 3/3", viewModel.shownImport())
+        assertCopiesBecome(1)
+        save(viewModel)
+        assertEquals("PDFs saved: 2, skipped: 1", viewModel.shownMessage())
+        assertEquals(ImportRow(), viewModel.uiState.importRow)
+        assertCopiesBecome(0)
+    }
+
+    @Test
+    fun `the next import goes to the folder of the previous one, not to the one of the filter`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithFolders()
+            viewModel.updateFolderFilter("Insurance")
+            import(viewModel, "A", "B")
+            assertEquals("Insurance", viewModel.uiState.scanFolder?.name)
+            viewModel.chooseScanFolder(taxes)
+            save(viewModel)
+            assertEquals("Taxes", viewModel.uiState.scanFolder?.name)
+            // What was only chosen does not count.
+            viewModel.chooseScanFolder(insurance)
+            import(viewModel, "C")
+            viewModel.skipImport()
+            advanceUntilIdle()
+            assertEquals("Taxes", viewModel.uiState.scanFolder?.name)
+            save(viewModel)
+
+            import(viewModel, "D")
+            assertEquals("Insurance", viewModel.uiState.scanFolder?.name)
+        }
+
+    @Test
+    fun `a scan between two imports follows its own rule for the folder`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithFolders()
+        viewModel.updateFolderFilter("Insurance")
+        import(viewModel, "A", "B")
+        viewModel.chooseScanFolder(taxes)
+        save(viewModel)
+        viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+        advanceUntilIdle()
+        assertEquals("Insurance", viewModel.uiState.scanFolder?.name)
+        assertNull(viewModel.shownImport())
+        save(viewModel, "Scan")
+        assertEquals("B.pdf 2/2", viewModel.shownImport())
+        assertEquals("Taxes", viewModel.uiState.scanFolder?.name)
+    }
+
+    @Test
+    fun `another archive does not get the folder of the row`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithFolders()
+        import(viewModel, "A", "B")
+        viewModel.chooseScanFolder(taxes)
+        save(viewModel)
+        repository.root.value = mock(Uri::class.java)
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.importRow.folder)
+        assertEquals("B.pdf 2/2", viewModel.shownImport())
+        assertEquals("Insurance", viewModel.uiState.scanFolder?.name)
+    }
+
+    @Test
+    fun `cancelling all leaves a scan in front of the row alone`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithFolders()
+        import(viewModel, "A", "B")
+        viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+        viewModel.cancelAllImports()
+        viewModel.skipImport()
+        advanceUntilIdle()
+        assertSame(scanUri, viewModel.uiState.pendingScanUri)
+        assertEquals(2, viewModel.uiState.importRow.left.size)
+        viewModel.cancelPendingScan()
+        advanceUntilIdle()
+        assertEquals("A.pdf 1/2", viewModel.shownImport())
+        assertEquals(2, copies())
+
+        viewModel.cancelAllImports()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.pendingScanUri)
+        assertEquals("PDFs saved: 0, skipped: 2", viewModel.shownMessage())
+        assertCopiesBecome(0)
+    }
+
+    @Test
+    fun `cancelling a single import says nothing`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithFolders()
+        import(viewModel, "A")
+        viewModel.cancelPendingScan()
+        advanceUntilIdle()
+        assertNull(viewModel.shownMessage())
+        import(viewModel, "B")
+        assertEquals("B.pdf 1/1", viewModel.shownImport())
+        assertCopiesBecome(1)
+    }
+
+    @Test
+    fun `while an import is being saved, it cannot be left out`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithFolders()
+        import(viewModel, "A", "B")
+        val gate = CompletableDeferred<Unit>()
+        repository.beforeSaving = { gate.await() }
+        save(viewModel)
+        viewModel.skipImport()
+        viewModel.cancelAllImports()
+        advanceUntilIdle()
+        assertEquals("A.pdf 1/2", viewModel.shownImport())
+        assertEquals(2, copies())
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("B.pdf 2/2", viewModel.shownImport())
+        assertCopiesBecome(1)
+    }
+
+    @Test
+    fun `a scan that returns while an import is being saved stays open`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithFolders()
+        import(viewModel, "A")
+        val gate = CompletableDeferred<Unit>()
+        repository.beforeSaving = { gate.await() }
+        save(viewModel)
+        viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertSame(scanUri, viewModel.uiState.pendingScanUri)
+        // It would look like an error in the dialog of the scan, which stays open.
+        assertNull(viewModel.shownMessage())
+        assertCopiesBecome(0)
+        viewModel.cancelPendingScan()
+        advanceUntilIdle()
+        assertEquals("Document saved as Letter.pdf", viewModel.shownMessage())
+    }
+
+    @Test
+    fun `an import that could not be saved behind a scan is not lost`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithFolders()
+        import(viewModel, "A", "B")
+        val gate = CompletableDeferred<Unit>()
+        repository.beforeSaving = { gate.await() }
+        repository.saveFailure = IOException("disk error")
+        save(viewModel)
+        viewModel.prepareScannedPdf(scanUri, listOf(pageUri))
+        gate.complete(Unit)
+        advanceUntilIdle()
+        viewModel.cancelPendingScan()
+        advanceUntilIdle()
+        assertEquals("A.pdf 1/2", viewModel.shownImport())
+        assertEquals(2, copies())
+    }
+
+    @Test
+    fun `an import that arrives while the last one is being decided belongs to the same row`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModelWithFolders()
+            import(viewModel, "A")
+            val gate = CountDownLatch(1)
+            files.onRead = { gate.await(20, TimeUnit.SECONDS) }
+            val arrival = viewModel.importPdfs(listOf(files.put("B.pdf", samplePdf("B"))))
+            save(viewModel)
+            assertEquals("Document saved as Letter.pdf", viewModel.shownMessage())
+            gate.countDown()
+            arrival.join()
+            advanceUntilIdle()
+            assertEquals("B.pdf 2/2", viewModel.shownImport())
+            save(viewModel)
+            assertEquals("2 PDFs saved", viewModel.shownMessage())
+        }
+
+    @Test
+    fun `an import that arrives after all were cancelled begins another row`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithFolders()
+        import(viewModel, "A", "B")
+        val gate = CountDownLatch(1)
+        files.onRead = { gate.await(20, TimeUnit.SECONDS) }
+        val arrival = viewModel.importPdfs(listOf(files.put("C.pdf", samplePdf("C"))))
+        viewModel.cancelAllImports()
+        gate.countDown()
+        arrival.join()
+        advanceUntilIdle()
+        assertEquals("C.pdf 1/1", viewModel.shownImport())
+    }
+
+    /** The answer to the first attempt was lost, and the user has entered something else since. */
+    @Test
+    fun `an import of a row that was saved before is named with its place`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithFolders()
+        import(viewModel, "A", "B")
+        repository.isSavedElsewhere = true
+        save(viewModel, "First")
+        assertEquals("B.pdf 2/2", viewModel.shownImport())
+        val notice = "This import was already saved as First.pdf in folder 'Insurance'"
+        assertEquals(listOf(notice), viewModel.uiState.noticesInDialog.map { it.resolve(contextFor("en-US").resources) })
+        repository.isSavedElsewhere = false
+        save(viewModel)
+        assertEquals("2 PDFs saved", viewModel.shownMessage())
+        assertEquals(emptyList<UiText>(), viewModel.uiState.noticesInDialog)
+    }
+
+    @Test
+    fun `a tap on a document just when an import opens does not close it`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModelWithFolders()
+        import(viewModel, "A")
+        val document = ArchiveDocument("Policy.pdf", documentUri, 10L)
+        viewModel.beginRename(document)
+        viewModel.beginEditDetails(document)
+        assertEquals("A.pdf 1/1", viewModel.shownImport())
+        assertNull(viewModel.uiState.documentBeingRenamed)
+        assertNull(viewModel.uiState.documentBeingEdited)
+        save(viewModel)
+        assertCopiesBecome(0)
+    }
+
     /** Creates a folder through the dialog. */
     private fun ArchiveViewModel.createFolder(name: String, color: FolderColor = FolderColor.BLUE) {
         beginNewFolder()
@@ -2153,6 +2420,9 @@ class ArchiveViewModelTest {
         ),
         learnedSenders = learnedSenders,
         textSearch = textSearch,
+        importStore = ImportStore(RuntimeEnvironment.getApplication()),
+        // What is on the pages of an import makes no difference here.
+        pdfPageDrawer = { throw UnreadablePdfException() },
         savedState = savedState,
         currentTime = { LocalDateTime.of(2026, 8, 30, 12, 34, 56) }
     )
@@ -2198,6 +2468,7 @@ class ArchiveViewModelTest {
         /** What each request to create a folder said about an earlier attempt. */
         val folderAttempts = mutableListOf<FolderAttempt?>()
         var saveFailure: Exception? = null
+        var isSavedElsewhere = false
         var renameFailure: Exception? = null
         var deleteFailure: Exception? = null
         var lastRequestedSaveName: String? = null
@@ -2285,7 +2556,7 @@ class ArchiveViewModelTest {
             val savedUri = mock(Uri::class.java)
             documents[folder.name] = listOf(ArchiveDocument(savedName, savedUri, 2L))
             storedDetails += savedUri.toString()
-            return SavedScan(savedName, folder.name, isElsewhere = false)
+            return SavedScan(savedName, folder.name, isElsewhere = isSavedElsewhere)
         }
 
         override suspend fun readUnreadDocuments(rootUri: Uri) = Unit

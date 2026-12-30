@@ -1,6 +1,6 @@
 # DocScanner
 
-An Android app that scans paper documents to PDF and files them in folders the user controls.
+An Android app that scans paper documents to PDF, imports PDFs that exist already, and files them in folders the user controls.
 
 ## Language
 
@@ -9,6 +9,10 @@ An Android app that scans paper documents to PDF and files them in folders the u
 **Archive**:
 The directory the user has chosen to hold all their folders and PDFs.
 _Avoid_: Library, root, storage
+
+**Import**:
+Taking a copy of a PDF that exists already, for example from an email, into the **Archive**. It is not a scan, but leads to a document like any other.
+_Avoid_: Upload, download, add
 
 **Document date**:
 The day the sender issued a document. It is never the due date, the service period or the day it was scanned, and a document can have none.
@@ -19,7 +23,7 @@ The organisation or person who issued a document. It is never the recipient. A s
 _Avoid_: Issuer, author, company
 
 **Learned sender**:
-A **Sender** the user has entered or corrected after a scan, which the app recognises on later documents by its **Sender marks**.
+A **Sender** the user has entered or corrected after a scan or during an **Import**, which the app recognises on later documents by its **Sender marks**.
 _Avoid_: Known sender, contact, correction
 
 **Sender mark**:
@@ -31,7 +35,7 @@ What a document is, such as "Rechnung" or "Steuerbescheid". The app recognises t
 _Avoid_: Type, category, document class
 
 **Suggested name**:
-The name the app proposes for a new scan, made of its **Document date**, **Kind** and **Sender** as far as they are known, whether the app recognised them or the user entered them.
+The name the app proposes for a new scan or an **Import**, made of its **Document date**, **Kind** and **Sender** as far as they are known, whether the app recognised them or the user entered them.
 _Avoid_: Default name, generated title
 
 **Document text**:

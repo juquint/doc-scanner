@@ -88,7 +88,7 @@ class FirstStartWalkthroughTest {
         )
     }
 
-    /** The button for scanning is only on the page with the documents. */
+    /** The buttons for scanning and importing are only on the page with the documents. */
     @Test
     fun thePageForReconnecting_isCentredOnTheFolderPage() {
         app.openSampleArchive()
@@ -101,7 +101,7 @@ class FirstStartWalkthroughTest {
         app.compose.onNode(hasText(app.text(R.string.folders)) and hasClickAction()).performClick()
 
         app.compose.onNodeWithContentDescription(app.text(R.string.scan)).assertDoesNotExist()
-        assertEquals(44f, (top() - withButton).value, 1f)
+        assertEquals(70f, (top() - withButton).value, 1f)
         app.screenshot("reconnect-folders")
     }
 

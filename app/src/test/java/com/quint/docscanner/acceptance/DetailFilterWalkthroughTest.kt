@@ -153,6 +153,8 @@ class DetailFilterWalkthroughTest {
         listOf("Apply", "Cancel").forEach { app.compose.onNodeWithText(it).assertIsDisplayed() }
         app.screenshot("filter-small-options")
         applyFilter()
+        // Until the message in front of the filter is gone.
+        app.compose.mainClock.advanceTimeBy(15_000)
         app.screenshot("filter-small-active")
         app.compose.onNode(hasText("Musterschutz") and hasClickAction()).performClick()
         app.screenshot("filter-small-clear")

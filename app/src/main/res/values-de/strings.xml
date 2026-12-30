@@ -11,8 +11,9 @@
     <string name="documents">Dokumente</string>
     <string name="folders">Ordner</string>
     <string name="scan">Scannen</string>
+    <string name="import_pdf">PDF importieren</string>
     <string name="setup_title">Richte dein Archiv ein</string>
-    <string name="setup_purpose">DocScanner scannt deine Papiere, legt sie als PDF in deinen Ordnern ab und hilft dir, sie schnell wiederzufinden.</string>
+    <string name="setup_purpose">DocScanner scannt deine Papiere, importiert PDFs, die du schon hast, legt alles in deinen Ordnern ab und hilft dir, es schnell wiederzufinden.</string>
     <string name="setup_storage">Deine Dokumente liegen nur in dem Verzeichnis, das du hier auswählst, und in deinem Backup, falls du eines einrichtest.</string>
     <string name="setup_restore">Hast du schon ein Backup, wähle hier ein leeres Verzeichnis. Danach kannst du das Backup in den Einstellungen wiederherstellen.</string>
     <string name="setup_choose">Archivverzeichnis auswählen</string>
@@ -49,7 +50,7 @@
     <string name="reading_goes_on">Den Rest liest die App im Hintergrund. Klappt das bei einem Dokument nicht, versucht sie es später noch einmal.</string>
     <string name="reading_unreadable">Diese PDFs kann die App nicht lesen, zum Beispiel wegen eines Passworts oder weil sie beschädigt sind. Die Suche findet sie nur über Name und Details:</string>
     <string name="learned_senders">Gelernte Absender</string>
-    <string name="no_learned_senders">Noch keine. Wenn du nach dem Scannen einen Absender einträgst oder korrigierst, lernt ihn die App.</string>
+    <string name="no_learned_senders">Noch keine. Wenn du nach dem Scannen oder beim Importieren einen Absender einträgst oder korrigierst, lernt ihn die App.</string>
     <string name="learned_sender_delete">Gelernten Absender %1$s löschen</string>
     <string name="learned_sender_delete_title">Gelernten Absender löschen?</string>
     <string name="learned_sender_delete_text">Die App vergisst „%1$s“ und alles, woran sie diesen Absender erkennt. Deine Dokumente bleiben, wie sie sind.</string>
@@ -205,6 +206,20 @@
     <string name="discard_scan_text">Die gescannten Seiten sind noch nicht gespeichert. Verwirfst du sie, musst du das Dokument noch einmal scannen.</string>
     <string name="discard">Verwerfen</string>
     <string name="keep_scan">Scan behalten</string>
+    <string name="name_import_title">Importiertes PDF benennen</string>
+    <string name="imported_from">Aus der Datei „%1$s“</string>
+    <string name="first_page">Erste Seite</string>
+    <string name="enlarge_first_page">Erste Seite vergrößern</string>
+    <string name="import_unreadable">Die App kann dieses PDF weder anzeigen noch durchsuchen, zum Beispiel wegen eines Passworts oder Schadens. Du kannst es trotzdem unverändert speichern.</string>
+    <string name="discard_import_title">Import verwerfen?</string>
+    <string name="discard_import_text">Das PDF ist noch nicht in deinem Archiv gespeichert. Das Original bleibt, wo es ist, du kannst es also noch einmal importieren.</string>
+    <string name="keep_import">Import behalten</string>
+    <string name="import_position">%1$s von %2$s</string>
+    <string name="skip_import">Überspringen</string>
+    <string name="cancel_all_imports">Alle abbrechen</string>
+    <string name="discard_imports_title">%1$s PDFs verwerfen?</string>
+    <string name="discard_imports_text">Sie sind noch nicht in deinem Archiv gespeichert. Was du schon gespeichert hast, bleibt dort. Die Originale bleiben, wo sie sind, du kannst sie also noch einmal importieren.</string>
+    <string name="keep_imports">PDFs behalten</string>
     <string name="rename_title">Dokument umbenennen</string>
     <string name="pdf_name">PDF-Name</string>
     <string name="pdf_name_hint">.pdf wird automatisch ergänzt, wenn es fehlt</string>
@@ -249,6 +264,9 @@
     <string name="folder_color_updated">Ordnerfarbe geändert</string>
     <string name="document_saved">Dokument gespeichert als %1$s</string>
     <string name="document_saved_before">Dieser Scan war schon als %1$s im Ordner „%2$s“ gespeichert</string>
+    <string name="import_saved_before">Dieser Import war schon als %1$s im Ordner „%2$s“ gespeichert</string>
+    <string name="imports_saved">%1$s PDFs gespeichert</string>
+    <string name="imports_saved_and_skipped">PDFs gespeichert: %1$s, übersprungen: %2$s</string>
     <string name="document_renamed">Dokument umbenannt in %1$s</string>
     <string name="document_moved">Dokument nach „%1$s“ verschoben</string>
     <string name="documents_moved">%1$s Dokumente nach „%2$s“ verschoben</string>
@@ -261,6 +279,9 @@
     <string name="scan_cancelled">Scan abgebrochen</string>
     <string name="unsaved_scan_gone">Der noch nicht gespeicherte Scan ist nicht mehr da. Scanne das Dokument noch einmal.</string>
     <string name="unsaved_scan_waiting">Dein noch nicht gespeicherter Scan ist noch da. Du kannst ihn speichern, sobald das Archiv geöffnet ist.</string>
+    <string name="unsaved_import_gone">Der noch nicht gespeicherte Import ist nicht mehr da. Importiere das PDF noch einmal.</string>
+    <string name="unsaved_import_waiting">Dein Import wartet. Du kannst ihn speichern, sobald das Archiv geöffnet ist.</string>
+    <string name="unsaved_import_before_setup">Dein Import wartet. Du kannst ihn speichern, sobald du ein Verzeichnis für das Archiv gewählt hast.</string>
     <string name="scanner_opening">Scanner wird geöffnet …</string>
     <string name="scan_needs_folder">Erstelle oder wähle vor dem Scannen einen Ordner</string>
     <string name="save_needs_folder">Wähle einen Ordner für das Dokument</string>
@@ -270,6 +291,14 @@
     <!-- What failed. The cause follows after a colon, see error_with_cause -->
     <string name="failed_retain_access">Der Zugriff auf diesen Ordner konnte nicht dauerhaft gesichert werden</string>
     <string name="failed_open_scanner">Der Scanner konnte nicht geöffnet werden</string>
+    <string name="failed_import">Es wurde nichts importiert</string>
+    <string name="import_not_fetched">„%1$s“ wurde nicht importiert, weil sich die Datei nicht vollständig abrufen ließ</string>
+    <string name="import_empty">„%1$s“ wurde nicht importiert, weil die Datei leer ist</string>
+    <string name="import_not_a_pdf">„%1$s“ wurde nicht importiert, weil es kein PDF ist</string>
+    <string name="imports_not_fetched">Nicht importiert, weil sich die Dateien nicht vollständig abrufen ließen: %1$s</string>
+    <string name="imports_empty">Nicht importiert, weil die Dateien leer sind: %1$s</string>
+    <string name="imports_not_pdfs">Nicht importiert, weil es keine PDFs sind: %1$s</string>
+    <string name="names_and_more">%1$s und %2$s weitere</string>
     <string name="failed_select_archive">Das Archiv konnte nicht ausgewählt werden</string>
     <string name="failed_open_archive">Das Archiv konnte nicht geöffnet werden</string>
     <string name="failed_create_folder">Der Ordner konnte nicht erstellt werden</string>
@@ -305,8 +334,9 @@
     <string name="cause_document_not_moved">Der Speicheranbieter hat es nicht verschoben. Vielleicht kann er das nicht, oder das Dokument ist gerade am PC geöffnet. Es ist unverändert</string>
     <string name="cause_move_unconfirmed">Die Ordner ließen sich nicht prüfen. Deshalb ist nicht sicher, ob das Dokument verschoben wurde</string>
     <string name="cause_move_not_noted">Das Handy konnte sich nichts merken. Vielleicht ist sein Speicher voll. Das Dokument ist unverändert</string>
-    <string name="cause_pdf_not_saved">Das PDF wurde nicht gespeichert, oder das ließ sich nicht bestätigen. Speichere den Scan noch einmal</string>
-    <string name="cause_scan_not_readable">Das gescannte PDF konnte nicht geöffnet werden</string>
+    <string name="cause_pdf_not_saved">Das PDF wurde nicht gespeichert, oder das ließ sich nicht bestätigen. Speichere es noch einmal</string>
+    <string name="cause_scan_not_readable">Das PDF konnte nicht geöffnet werden</string>
+    <string name="cause_no_room">Auf diesem Handy ist nicht genug Speicherplatz frei</string>
     <string name="cause_metadata_missing">Die Angaben zum Dokument fehlen</string>
     <string name="cause_metadata_not_indexed">Die Angaben zum Dokument konnten nicht gespeichert werden</string>
     <string name="cause_access_lost">Android gewährt keinen Zugriff mehr auf dieses Archiv. Wähle dasselbe Verzeichnis noch einmal aus</string>

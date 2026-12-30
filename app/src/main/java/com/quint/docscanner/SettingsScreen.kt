@@ -196,6 +196,7 @@ private fun LearnedSendersSection(senders: List<LearnedSender>, onDelete: (Long)
     }
 
     senders.firstOrNull { it.id == idToDelete }?.let { sender ->
+        KeepImportsWaiting()
         AlertDialog(
             onDismissRequest = { idToDelete = null },
             title = { Text(stringResource(R.string.learned_sender_delete_title)) },
