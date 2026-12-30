@@ -1,5 +1,6 @@
 package com.quint.docscanner
 
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -33,7 +34,10 @@ import com.quint.docscanner.data.importName
 import com.quint.docscanner.data.scanTimeName
 import com.quint.docscanner.data.suggestName
 import com.quint.docscanner.data.suggestSender
+import com.quint.docscanner.reading.PdfPageDrawer
 import com.quint.docscanner.reading.TextSearch
+import com.quint.docscanner.reading.UnreadablePdfException
+import com.quint.docscanner.reading.drawFirstAndLastPage
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.Kind
 import com.quint.docscanner.recognition.RecognizedDocument
@@ -51,6 +55,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.File
 import java.time.LocalDateTime
 
 /** Everything that decides which documents the search finds in the texts. */
@@ -108,6 +113,10 @@ data class ArchiveUiState(
     /** What was recognised on the pending scan. Empty while recognising. */
     val recognizedDocument: RecognizedDocument = RecognizedDocument(),
     val isRecognizing: Boolean = false,
+    /** The image of the first page of the pending import. Null for a scan, and until it is drawn. */
+    val firstPage: Bitmap? = null,
+    /** Whether the pending import has a password or damage, so that the app can neither show nor search it. */
+    val isImportUnreadable: Boolean = false,
     /** What the app has learned in any archive. */
     val learnedSenders: List<LearnedSender> = emptyList(),
     val searchFilter: DocumentSearchFilter = DocumentSearchFilter(),
@@ -264,6 +273,7 @@ class ArchiveViewModel(
     private val learnedSenders: LearnedSenders,
     private val textSearch: TextSearch,
     private val importStore: ImportStore,
+    private val pdfPageDrawer: PdfPageDrawer,
     /** Keeps an unsaved scan, and the open document or the selection with the search, when Android ends the app. */
     private val savedState: SavedStateHandle,
     private val currentTime: () -> LocalDateTime = LocalDateTime::now
@@ -356,6 +366,8 @@ class ArchiveViewModel(
                         scannedAt = uiState.scannedAt,
                         recognizedDocument = uiState.recognizedDocument,
                         isRecognizing = uiState.isRecognizing,
+                        firstPage = uiState.firstPage,
+                        isImportUnreadable = uiState.isImportUnreadable,
                         lostScan = uiState.lostScan
                     )
                 } else {
@@ -528,14 +540,29 @@ class ArchiveViewModel(
     fun prepareScannedPdf(sourceUri: Uri, pages: List<Uri>, scannedAt: LocalDateTime = currentTime()) {
         openPending(sourceUri, importedName = null, scannedAt)
         scannedPages = pages
+        recognize { documentRecognizer.recognize(pages) }
+    }
+
+    /** Draws the pages of the pending import, of which there are no images yet, and recognises it from them. */
+    private fun recognizeImport(copy: Uri) = recognize {
+        val pages = pdfPageDrawer.drawFirstAndLastPage(File(copy.path.orEmpty()))
+        uiState = uiState.copy(firstPage = pages.first())
+        importStore.withPageImages(copy, pages) { documentRecognizer.recognize(it) }
+    }
+
+    /** Fills in what [read] finds out about the pending scan or import, unless that is closed before. */
+    private fun recognize(read: suspend () -> RecognizedDocument) {
         uiState = uiState.copy(isRecognizing = true)
         recognition = viewModelScope.launch {
             val recognized = try {
-                documentRecognizer.recognize(pages)
+                read()
             } catch (error: CancellationException) {
                 throw error
+            } catch (error: UnreadablePdfException) {
+                uiState = uiState.copy(isImportUnreadable = true)
+                RecognizedDocument()
             } catch (error: Exception) {
-                // The user can still name and date the scan by hand, so this is not worth a message.
+                // The user can still name and date the document by hand, so this is not worth a message.
                 Log.w(TAG, "Could not recognise the document", error)
                 RecognizedDocument()
             }
@@ -577,8 +604,11 @@ class ArchiveViewModel(
             suggestedDocumentName = null,
             recognizedDocument = RecognizedDocument(),
             isRecognizing = false,
+            firstPage = null,
+            isImportUnreadable = false,
             message = null
         )
+        if (importedName != null) recognizeImport(uri)
     }
 
     /** Closes the dialog for the pending scan or import. */
@@ -587,7 +617,9 @@ class ArchiveViewModel(
         importedName = null,
         scannedAt = null,
         recognizedDocument = RecognizedDocument(),
-        isRecognizing = false
+        isRecognizing = false,
+        firstPage = null,
+        isImportUnreadable = false
     )
 
     /** The copy of the pending import, or null if a scan or nothing is pending. */
@@ -1337,7 +1369,8 @@ class ArchiveViewModel(
         private val documentRecognizer: DocumentRecognizer,
         private val learnedSenders: LearnedSenders,
         private val textSearch: TextSearch,
-        private val importStore: ImportStore
+        private val importStore: ImportStore,
+        private val pdfPageDrawer: PdfPageDrawer
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
@@ -1345,7 +1378,8 @@ class ArchiveViewModel(
                 "Unknown ViewModel class: ${modelClass.name}"
             }
             return ArchiveViewModel(
-                repository, documentRecognizer, learnedSenders, textSearch, importStore, extras.createSavedStateHandle()
+                repository, documentRecognizer, learnedSenders, textSearch, importStore, pdfPageDrawer,
+                extras.createSavedStateHandle()
             ) as T
         }
     }

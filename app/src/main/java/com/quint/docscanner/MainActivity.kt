@@ -126,6 +126,7 @@ import com.quint.docscanner.data.FolderColor
 import com.quint.docscanner.data.ImportStore
 import com.quint.docscanner.data.RoomLearnedSenders
 import com.quint.docscanner.reading.RoomTextSearch
+import com.quint.docscanner.reading.AndroidPdfPageDrawer
 import com.quint.docscanner.recognition.DocumentRecognizer
 import com.quint.docscanner.recognition.MlKitPageTextReader
 import com.quint.docscanner.recognition.kindShownIn
@@ -229,7 +230,8 @@ class MainActivity : ComponentActivity() {
                 DocumentRecognizer(MlKitPageTextReader(applicationContext)),
                 RoomLearnedSenders(ArchiveDatabase.getInstance(applicationContext).learnedSenderDao()),
                 RoomTextSearch(ArchiveDatabase.getInstance(applicationContext).documentTextDao()),
-                ImportStore(applicationContext)
+                ImportStore(applicationContext),
+                AndroidPdfPageDrawer()
             )
         )[ArchiveViewModel::class.java]
         backupViewModel = ViewModelProvider(
@@ -1467,13 +1469,7 @@ private fun DocumentNameDialog(
                 ) {
                     if (isNamingScan) {
                         if (importedName != null) {
-                            Text(
-                                stringResource(R.string.imported_from, importedName),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            ImportedFile(importedName, state.firstPage, state.isRecognizing, state.isImportUnreadable)
                         }
                         FolderField(
                             folder = state.scanFolder,

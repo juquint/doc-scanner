@@ -214,6 +214,9 @@
     <string name="keep_scan">Keep scan</string>
     <string name="name_import_title">Name imported PDF</string>
     <string name="imported_from">From the file \'%1$s\'</string>
+    <string name="first_page">First page</string>
+    <string name="enlarge_first_page">Enlarge first page</string>
+    <string name="import_unreadable">The app can neither show nor search this PDF, for example because of a password or damage. You can still save it unchanged.</string>
     <string name="discard_import_title">Discard import?</string>
     <string name="discard_import_text">The PDF is not saved in your archive yet. The original stays where it is, so you can import it again.</string>
     <string name="keep_import">Keep import</string>

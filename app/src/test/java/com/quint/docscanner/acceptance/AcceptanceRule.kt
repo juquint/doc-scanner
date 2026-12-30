@@ -44,6 +44,10 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import com.quint.docscanner.ArchiveUiState
 import com.quint.docscanner.ArchiveViewModel
 import com.quint.docscanner.ColorTheme
+import com.quint.docscanner.data.ArchiveRepository
+import com.quint.docscanner.data.RoomLearnedSenders
+import com.quint.docscanner.reading.RoomTextSearch
+import com.quint.docscanner.data.ImportStore
 import com.quint.docscanner.MainActivity
 import com.quint.docscanner.R
 import com.quint.docscanner.data.ArchiveDatabase
@@ -72,7 +76,8 @@ import java.io.File
 
 /**
  * Runs the real [MainActivity] against a fresh [SampleArchive]. Only what needs a device is replaced: the folder picker
- * ([openSampleArchive]), the file picker ([pickPdf]), the scanner ([finishScan]), reading the pages of a PDF ([pdfs]) and drawing them ([viewer]).
+ * ([openSampleArchive]), the file picker ([pickPdf]), the scanner ([finishScan]), reading the pages of a PDF ([pdfs]), drawing them
+ * for an import ([drawer]) and for the viewer ([viewer]).
  */
 class AcceptanceRule : TestRule {
     val compose = createAndroidComposeRule<MainActivity>()
@@ -94,6 +99,9 @@ class AcceptanceRule : TestRule {
     /** Reads the pages of saved PDFs in place of the recognition, which needs a device. */
     val pdfs = SamplePdfTextReader()
 
+    /** Draws the pages of imports and reads them, in place of Android and the recognition. */
+    val drawer = SamplePdfPageDrawer()
+
     /** Draws the PDFs in the viewer in place of Android, which needs a device. */
     val viewer = SamplePdfOpener()
 
@@ -114,21 +122,41 @@ class AcceptanceRule : TestRule {
                 .setWorkerFactory(ReaderForWorkers(pdfs) { System.currentTimeMillis() + readingClockAhead })
                 .build()
             WorkManagerTestInitHelper.initializeTestWorkManager(RuntimeEnvironment.getApplication(), configuration)
-            RuntimeEnvironment.getApplication().registerActivityLifecycleCallbacks(useSampleViewer)
+            RuntimeEnvironment.getApplication().registerActivityLifecycleCallbacks(useStandIns)
         }
 
-        override fun after() = RuntimeEnvironment.getApplication().unregisterActivityLifecycleCallbacks(useSampleViewer)
+        override fun after() = RuntimeEnvironment.getApplication().unregisterActivityLifecycleCallbacks(useStandIns)
     }
 
     /** Each time the activity is created, before it shows anything. */
-    private val useSampleViewer = object : NoActivityCallbacks() {
-        override fun onActivityPostCreated(activity: Activity, savedInstanceState: Bundle?) {
-            val viewModel = ViewModelProvider(activity as? MainActivity ?: return)[ViewerViewModel::class.java]
-            ViewerViewModel::class.java.getDeclaredField("loader").apply {
-                isAccessible = true
-                set(viewModel, PdfLoader(activity.applicationContext, viewer))
-            }
+    private val useStandIns = object : NoActivityCallbacks() {
+        /**
+         * Creates the model before the activity does, which then gets this one. Replacing its parts later would
+         * be too late for an import that it brings back while it is created.
+         */
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+            val context = activity.applicationContext
+            val database = ArchiveDatabase.getInstance(context)
+            val factory = ArchiveViewModel.Factory(
+                ArchiveRepository(context),
+                DocumentRecognizer(drawer.reader),
+                RoomLearnedSenders(database.learnedSenderDao()),
+                RoomTextSearch(database.documentTextDao()),
+                ImportStore(context),
+                drawer
+            )
+            ViewModelProvider(activity as? MainActivity ?: return, factory)[ArchiveViewModel::class.java]
         }
+
+        override fun onActivityPostCreated(activity: Activity, savedInstanceState: Bundle?) {
+            val models = ViewModelProvider(activity as? MainActivity ?: return)
+            replace(models[ViewerViewModel::class.java], "loader", PdfLoader(activity.applicationContext, viewer))
+        }
+    }
+
+    private fun replace(owner: Any, field: String, value: Any) = owner.javaClass.getDeclaredField(field).run {
+        isAccessible = true
+        set(owner, value)
     }
 
     override fun apply(base: Statement, description: Description): Statement =
@@ -174,10 +202,7 @@ class AcceptanceRule : TestRule {
             val recognizer = DocumentRecognizer({
                 readPages().mapIndexed { i, text -> TextLine(text, 0, i * 60, 900, i * 60 + 40) }
             })
-            ArchiveViewModel::class.java.getDeclaredField("documentRecognizer").apply {
-                isAccessible = true
-                set(viewModel, recognizer)
-            }
+            replace(viewModel, "documentRecognizer", recognizer)
             viewModel.prepareScannedPdf(Uri.fromFile(scan), listOf(Uri.fromFile(scan)))
         }
     }

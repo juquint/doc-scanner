@@ -208,6 +208,9 @@
     <string name="keep_scan">Scan behalten</string>
     <string name="name_import_title">Importiertes PDF benennen</string>
     <string name="imported_from">Aus der Datei „%1$s“</string>
+    <string name="first_page">Erste Seite</string>
+    <string name="enlarge_first_page">Erste Seite vergrößern</string>
+    <string name="import_unreadable">Die App kann dieses PDF weder anzeigen noch durchsuchen, zum Beispiel wegen eines Passworts oder Schadens. Du kannst es trotzdem unverändert speichern.</string>
     <string name="discard_import_title">Import verwerfen?</string>
     <string name="discard_import_text">Das PDF ist noch nicht in deinem Archiv gespeichert. Das Original bleibt, wo es ist, du kannst es also noch einmal importieren.</string>
     <string name="keep_import">Import behalten</string>
