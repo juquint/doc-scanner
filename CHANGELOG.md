@@ -4,6 +4,8 @@ Was sich für die Nutzer der App ändert. Neue Einträge kommen unter „Unrelea
 
 ## Unreleased
 
+## 1.9.0 - 2027-01-01
+
 ### Neu
 
 - Deine Dokumente siehst du jetzt direkt in der App: Ein Tipp öffnet das PDF, ohne dass du in eine andere App wechselst. Dort kannst du es auch umbenennen, seine Details bearbeiten und es löschen
